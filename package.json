@@ -1,0 +1,13 @@
+{
+  "name": "crypto-kansen-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check api/market.js && node --check lib/analyzer.js && node --check lib/technical.js && node --check public/app.js",
+    "monitor:code": "node scripts/code-quality-audit.js"
+  }
+}

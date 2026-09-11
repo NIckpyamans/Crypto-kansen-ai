@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Objectieve fictieve crypto-handelscontrole voor Nick." />
+    <title>Crypto Kansen AI</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">Fictieve proef · geen echte orders</p>
+          <h1>Crypto Kansen AI</h1>
+          <p class="intro">Marktregime, liquide EUR-munten en risicobewaking in één apart systeem.</p>
+        </div>
+        <button id="refresh">Vernieuwen</button>
+      </header>
+      <section class="grid summary" aria-label="Marktsamenvatting">
+        <article><span>Marktregime</span><strong id="regime">Laden…</strong></article>
+        <article><span>BTC 24 uur</span><strong id="btc-change">—</strong></article>
+        <article><span>Marktbreedte</span><strong id="breadth">—</strong></article>
+        <article><span>Fictieve cash</span><strong>€20,00</strong></article>
+      </section>
+      <section class="panel" aria-label="Botstatus">
+        <h2>Handelsbot voorbereiden</h2>
+        <p id="bot-status">Voorbereidingsmodus · echte orders uitgeschakeld. Continu bewaken en telefoonmeldingen zijn nog niet aangesloten.</p>
+        <p>Fictief risicobudget: maximaal 2% per trade. Maximale looptijd: 72 uur. Een stop kan bij een koerssprong meer verlies geven.</p>
+        <button id="export-ledger">Download fictief register</button>
+        <p id="ledger-status" role="status"></p>
+      </section>
+      <section class="panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">Voorselectie</p><h2>Liquide kandidaten</h2></div>
+          <p id="updated">Nog niet geladen</p>
+        </div>
+        <p class="notice">Een hoge score is nog geen koopactie. Een positie telt pas na een vooraf gemeld en werkelijk geraakt instapniveau.</p>
+        <div id="candidates" class="candidate-list"></div>
+      </section>
+      <section class="grid two">
+        <article class="panel">
+          <p class="eyebrow">Vaste posities</p>
+          <h2>Apart bewaakt</h2>
+          <p><strong>XRP en ONDO</strong> zijn uitgesloten van automatische kortetermijnhandel.</p>
+          <p>Persoonlijke rekeninggegevens worden niet openbaar getoond.</p>
+        </article>
+        <article class="panel">
+          <p class="eyebrow">Kwaliteitslaag</p>
+          <h2>Wat het systeem blokkeert</h2>
+          <ul>
+            <li>Risk-off markt of zwakke breedte</li>
+            <li>Verticale stijging vanaf ongeveer 8%</li>
+            <li>Onvoldoende liquiditeit of netto R:R onder 1:2</li>
+            <li>Geen bevestiging op 1u, 4u en 1d</li>
+          </ul>
+        </article>
+      </section>
+      <p id="error" role="alert"></p>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

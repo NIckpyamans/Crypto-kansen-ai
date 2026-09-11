@@ -1,0 +1,42 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #07100d;
+  color: #eefbf4;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 15% 0, #123c2c 0, #07100d 42%); }
+main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 54px 0 80px; }
+header, .section-heading, .candidate { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+h1 { font-size: clamp(2.5rem, 7vw, 5.5rem); line-height: .92; margin: 8px 0 18px; letter-spacing: -.065em; }
+h2 { margin: 5px 0 16px; }
+h3 { margin: 5px 0; }
+.intro, .notice, .candidate p, li { color: #a9beb4; line-height: 1.6; }
+.eyebrow { color: #69e6a6; font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; margin: 0; }
+button { border: 1px solid #4fea9a; border-radius: 999px; padding: 12px 20px; background: #4fea9a; color: #052415; font-weight: 800; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+.grid { display: grid; gap: 14px; }
+.summary { grid-template-columns: repeat(4, 1fr); margin: 42px 0 14px; }
+.summary article, .panel { border: 1px solid #244537; background: rgba(9, 27, 20, .82); border-radius: 20px; padding: 22px; box-shadow: 0 22px 70px rgba(0, 0, 0, .2); }
+.summary span { display: block; color: #8ba99a; font-size: .8rem; margin-bottom: 10px; }
+.summary strong { font-size: 1.25rem; text-transform: capitalize; }
+.panel { margin-top: 14px; }
+.notice { border-left: 3px solid #f4b942; padding-left: 14px; }
+.candidate-list { display: grid; gap: 10px; margin-top: 20px; }
+.candidate { padding: 17px 18px; background: #0b2118; border-radius: 14px; border: 1px solid #1e4332; }
+.candidate p { margin: 4px 0 0; font-size: .87rem; }
+.rank { color: #4fea9a; font-weight: 800; font-size: .78rem; }
+.quote { display: grid; text-align: right; gap: 4px; }
+.quote small { color: #789889; }
+.positive { color: #69e6a6; }
+.negative { color: #ff8b8b; }
+.two { grid-template-columns: 1fr 1fr; }
+#error { color: #ff9898; padding: 14px 0; }
+@media (max-width: 760px) {
+  main { padding-top: 28px; }
+  header, .section-heading { align-items: flex-start; flex-direction: column; }
+  .summary { grid-template-columns: 1fr 1fr; }
+  .two { grid-template-columns: 1fr; }
+  .candidate { align-items: flex-start; }
+  .quote { min-width: 120px; }
+}

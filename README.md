@@ -1,5 +1,28 @@
 # Crypto Kansen AI
 
-Crypto watchlist en fictieve handelskern. Geen echte orders. Zie PREPARED.md voor mogelijkheden en ontbrekende productieonderdelen.
+Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo. Dit project staat volledig los van andere projecten.
 
-Node 24: `node --test`, daarna `npm start` voor lokaal gebruik.
+## Veiligheidsregels
+
+- Alleen openbare marktdata; geen Bitvavo API-sleutel en geen echte orders.
+- Zeven dagen paperhandel, daarna automatisch pauzeren en evalueren. Livehandel kan niet automatisch worden ingeschakeld.
+- XRP en ONDO worden uitsluitend als bestaande posities gevolgd.
+- ONDO wordt niet gebruikt voor kortetermijnhandel; XRP wordt niet als kortetermijnverkoop geadviseerd.
+- Een kandidaat is pas een fictief koopsignaal na een vooraf gemelde koopzone, bevestigde activatie en netto risico-rendement van minimaal 1:2.
+- De standaardweergave is een analyse of watchlist, geen koopopdracht.
+
+## Databronnen
+
+- CoinGecko voor marktbreedte, prijzen, volume en 24-uursverandering.
+- Bitvavo voor verhandelbare EUR-markten en uitvoerbare EUR-midprijzen.
+- Geen ongeverifieerde sociale-mediafeeds.
+
+## Productie-instellingen
+
+Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. De cronroute controleert ieder uur de markt en accepteert uitsluitend Vercels bearer-secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
+
+Een Vercel-abonnement dat uur-crons ondersteunt is nodig. Na de eerste geslaagde croncontrole begint de proefweek. Stort nog geen geld en maak nog geen handels-API-sleutel aan.
+
+## Controle
+
+Gebruik npm test, npm run check en npm run monitor:code.

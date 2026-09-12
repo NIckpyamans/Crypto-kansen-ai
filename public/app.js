@@ -33,15 +33,35 @@ document.querySelector('#export-ledger').addEventListener('click', async () => {
   } catch {status.textContent='Register niet beschikbaar. Start de zelfstandige server voor het opgeslagen register.';}
 });
 
+function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL") : "—"; }
+
+async function loadStatus() {
+  const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
+  const ledger = data.ledger;
+  document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
+  document.querySelector("#bot-status").textContent = data.ready
+    ? ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? "Autonome papercontrole actief · geen echte orders." : "Klaar; de eerste geplande controle start de proefweek."
+    : "Nog niet actief: " + data.blocker;
+  document.querySelector("#trial-period").textContent = ledger.startedAt
+    ? `Proef: ${dateTime(ledger.startedAt)} t/m ${dateTime(ledger.endsAt)} · resultaat ${euro.format(ledger.realized)} · ${ledger.wins} winst / ${ledger.losses} verlies.`
+    : "Beginsaldo €5,00 · proefduur zeven dagen.";
+  const tracked = ledger.position || ledger.pending;
+  document.querySelector("#position").innerHTML = tracked
+    ? `<p class="notice"><strong>${escapeHtml(tracked.symbol)}</strong> · ${ledger.position ? "fictief geopend" : "vooraf gepubliceerde koopzone"} · stop ${euro.format(tracked.stop)} · doel ${euro.format(tracked.target)}</p>`
+    : "<p>Geen open fictieve positie of actieve koopzone.</p>";
+}
+
 async function load() {
   const button = document.querySelector("#refresh");
   const error = document.querySelector("#error");
   button.disabled = true;
   error.textContent = "";
   try {
-    const response = await fetch("/api/market", { headers: { Accept: "application/json" } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || "Marktdata is tijdelijk niet beschikbaar.");
+    const [marketResponse] = await Promise.all([fetch("/api/market", { headers: { Accept: "application/json" } }), loadStatus()]);
+    const data = await marketResponse.json();
+    if (!marketResponse.ok) throw new Error(data.message || "Marktdata is tijdelijk niet beschikbaar.");
     document.querySelector("#regime").textContent = data.regime;
     document.querySelector("#btc-change").textContent = pct.format(data.btcChange) + "%";
     document.querySelector("#breadth").textContent = Math.round(data.breadth * 100) + "% stijgend";

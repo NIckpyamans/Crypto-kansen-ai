@@ -1,5 +1,13 @@
 {
   "framework": null,
+  "functions": { "api/app.js": { "includeFiles": "public/**" } },
+  "rewrites": [
+    { "source": "/", "destination": "/api/app?asset=index.html" },
+    { "source": "/index.html", "destination": "/api/app?asset=index.html" },
+    { "source": "/app.js", "destination": "/api/app?asset=app.js" },
+    { "source": "/styles.css", "destination": "/api/app?asset=styles.css" }
+  ],
+  "crons": [{ "path": "/api/cron", "schedule": "0 * * * *" }],
   "headers": [
     {
       "source": "/api/(.*)",

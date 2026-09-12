@@ -7,7 +7,6 @@
     { "source": "/app.js", "destination": "/api/app?asset=app.js" },
     { "source": "/styles.css", "destination": "/api/app?asset=styles.css" }
   ],
-  "crons": [{ "path": "/api/cron", "schedule": "0 * * * *" }],
   "headers": [
     {
       "source": "/api/(.*)",

@@ -10,7 +10,8 @@ const files = {
 export default function handler(request, response) {
   if (!requireOwner(request, response)) return;
   if (request.method !== "GET") return response.status(405).send("method_not_allowed");
-  const asset = files[new URL(request.url, "https://local.invalid").searchParams.get("asset")];
+  const requestedAsset = request.query?.asset || new URL(request.url, "https://local.invalid").searchParams.get("asset");
+  const asset = files[requestedAsset];
   if (!asset) return response.status(404).send("not_found");
   response.setHeader("Content-Type", asset[1]);
   response.setHeader("Cache-Control", "private, no-store");

@@ -1,19 +1,11 @@
 {
   "framework": null,
   "functions": { "api/app.js": { "includeFiles": "public/**" } },
-  "rewrites": [
-    { "source": "/", "destination": "/api/app?asset=index.html" },
-    { "source": "/index.html", "destination": "/api/app?asset=index.html" },
-    { "source": "/app.js", "destination": "/api/app?asset=app.js" },
-    { "source": "/styles.css", "destination": "/api/app?asset=styles.css" }
-  ],
-  "headers": [
-    {
-      "source": "/api/(.*)",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-store" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" }
-      ]
-    }
+  "routes": [
+    { "src": "/", "dest": "/api/app?asset=index.html" },
+    { "src": "/index.html", "dest": "/api/app?asset=index.html" },
+    { "src": "/app.js", "dest": "/api/app?asset=app.js" },
+    { "src": "/styles.css", "dest": "/api/app?asset=styles.css" },
+    { "src": "/api/(.*)", "dest": "/api/$1", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }
   ]
 }

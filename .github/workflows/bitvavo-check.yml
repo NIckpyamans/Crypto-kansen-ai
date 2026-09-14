@@ -1,0 +1,23 @@
+name: Bitvavo connection check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bitvavo-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check HTTP status only and discard all response data
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          code=$(curl --silent --output /dev/null --max-time 40 --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            "https://crypto-kansen-ai.vercel.app/api/bitvavo")
+          echo "Connection HTTP status: $code"
+          test "$code" = "200"

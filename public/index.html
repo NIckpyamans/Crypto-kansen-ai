@@ -17,6 +17,11 @@
         </div>
         <button id="refresh">Vernieuwen</button>
       </header>
+      <nav class="view-tabs" aria-label="Pagina kiezen">
+        <button type="button" data-view="overview" aria-pressed="true">Overzicht</button>
+        <button type="button" data-view="history" aria-pressed="false">Handelingen</button>
+      </nav>
+      <div id="view-overview">
       <section class="grid summary" aria-label="Marktsamenvatting">
         <article><span>Marktregime</span><strong id="regime">Laden…</strong></article>
         <article><span>BTC 24 uur</span><strong id="btc-change">—</strong></article>
@@ -64,6 +69,20 @@
             <li>Geen bevestiging op 1u, 4u en 1d</li>
           </ul>
         </article>
+      </section>
+      </div>
+      <section id="view-history" class="panel" hidden aria-label="Handelingen">
+        <h2>Handelingen</h2>
+        <p>Fictieve proef · geen uitgevoerde Bitvavo-orders. Bedragen zijn inclusief de gesimuleerde handelskosten; winst/verlies wordt pas bij verkoop gerealiseerd.</p>
+        <p id="history-summary" role="status">Register laden…</p>
+        <div class="table-scroll"><table>
+          <caption>Aankopen en verkopen · tijden in Nederland</caption>
+          <thead><tr><th>Munt</th><th>Ingekocht</th><th>Verkocht</th><th>Aantal</th><th>Koopkoers</th><th>Verkoopkoers</th><th>Netto winst/verlies</th><th>Status / reden</th></tr></thead>
+          <tbody id="trade-rows"></tbody>
+        </table></div>
+        <h3>Alle gebeurtenissen</h3>
+        <div id="event-history"></div>
+        <p>Echte handel is nog uitgeschakeld. Gewenst startbudget: €5, met hergebruik van gerealiseerde winst en aftrek van verliezen en kosten. Dit budget is nog niet als live handelslimiet geactiveerd.</p>
       </section>
       <p id="error" role="alert"></p>
     </main>

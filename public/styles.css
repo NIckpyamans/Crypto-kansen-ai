@@ -40,3 +40,11 @@ button:disabled { opacity: .55; cursor: wait; }
   .candidate { align-items: flex-start; }
   .quote { min-width: 120px; }
 }
+
+[hidden] { display: none !important; }
+.view-tabs { display: flex; gap: 12px; margin: 20px 0; }
+.view-tabs [aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 3px; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+caption { text-align: left; padding: 12px 0; }
+th, td { text-align: left; padding: 12px; border-bottom: 1px solid #465166; white-space: nowrap; }

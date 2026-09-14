@@ -33,13 +33,14 @@ document.querySelector('#export-ledger').addEventListener('click', async () => {
   } catch {status.textContent='Register niet beschikbaar. Start de zelfstandige server voor het opgeslagen register.';}
 });
 
-function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL") : "—"; }
+function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" }) : "—"; }
 
 async function loadStatus() {
   const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
+  renderHistory(ledger);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
     ? ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? "Autonome papercontrole actief · geen echte orders." : "Klaar; de eerste geplande controle start de proefweek."
@@ -101,3 +102,53 @@ async function load() {
 document.querySelector("#refresh").addEventListener("click", load);
 load();
 
+
+function historyTrades(events) {
+  const trades = [];
+  let open = null;
+  for (const event of events) {
+    if (event.type === 'opened') {
+      open = {symbol: event.symbol, openedAt: event.at, entry: event.price, units: event.units};
+      trades.push(open);
+    } else if (event.type === 'closed') {
+      const trade = open && open.symbol === event.symbol ? open : {symbol: event.symbol};
+      if (trade !== open) trades.push(trade);
+      Object.assign(trade, {closedAt: event.at, exit: event.price, net: event.net, reason: event.reason});
+      open = null;
+    }
+  }
+  return trades;
+}
+
+function renderHistory(ledger) {
+  const events = Array.isArray(ledger.events) ? ledger.events : [];
+  const reasons = {'stop':'Stop geraakt', 'target':'Doel bereikt', 'timeout':'Maximale looptijd', 'trend-break':'Trend gebroken'};
+  const amount = value => Number.isFinite(value) ? euro.format(value) : '—';
+  document.querySelector('#history-summary').textContent =
+    'Cash ' + amount(ledger.cash) + ' · gerealiseerd resultaat ' + amount(ledger.realized) +
+    ' · ' + (ledger.position ? '1 open fictieve positie' : 'geen open fictieve positie');
+  const trades = historyTrades(events);
+  document.querySelector('#trade-rows').innerHTML = trades.length ? trades.slice().reverse().map(t =>
+    '<tr><td>' + escapeHtml(t.symbol) + '</td><td>' + dateTime(t.openedAt) + '</td><td>' + dateTime(t.closedAt) +
+    '</td><td>' + (Number.isFinite(t.units) ? t.units.toLocaleString('nl-NL', {maximumFractionDigits: 8}) : '—') +
+    '</td><td>' + amount(t.entry) + '</td><td>' + amount(t.exit) + '</td><td class="' +
+    (t.net > 0 ? 'positive' : t.net < 0 ? 'negative' : '') + '">' +
+    (t.closedAt ? amount(t.net) : 'Nog niet gerealiseerd') + '</td><td>' +
+    escapeHtml(t.closedAt ? (reasons[t.reason] || t.reason || 'Verkocht') : 'Open · fictief') + '</td></tr>'
+  ).join('') : '<tr><td colspan="8">Nog geen fictieve aankopen of verkopen geregistreerd.</td></tr>';
+  const labels = {'trial-started':'Proef gestart', published:'Koopzone gepubliceerd (nog geen aankoop)',
+    opened:'Fictief ingekocht', closed:'Fictief verkocht', expired:'Koopzone verlopen',
+    invalidated:'Koopzone ongeldig geworden', 'trial-finished':'Proef gepauzeerd voor beoordeling'};
+  document.querySelector('#event-history').innerHTML = events.length ? events.slice().reverse().map(e =>
+    '<p>' + dateTime(e.at) + ' · ' + escapeHtml(labels[e.type] || e.type) +
+    (e.symbol || e.signal?.symbol ? ' · ' + escapeHtml(e.symbol || e.signal.symbol) : '') + '</p>'
+  ).join('') : '<p>Nog geen gebeurtenissen geregistreerd.</p>';
+}
+
+document.querySelectorAll('[data-view]').forEach(button => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+    document.querySelector('#view-overview').hidden = button.dataset.view !== 'overview';
+    document.querySelector('#view-history').hidden = button.dataset.view !== 'history';
+  });
+});

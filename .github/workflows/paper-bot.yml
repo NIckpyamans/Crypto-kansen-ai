@@ -15,12 +15,15 @@ jobs:
     steps:
       - name: Run secured paper check
         env:
-          PAPER_BOT_URL: ${{ secrets.PAPER_BOT_URL }}
+          PAPER_BOT_URL: ${{ vars.PAPER_BOT_URL || secrets.PAPER_BOT_URL || 'https://crypto-kansen-ai.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           test -n "$PAPER_BOT_URL"
-          test -n "$CRON_SECRET"
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET ontbreekt in GitHub Actions repository secrets."
+            exit 1
+          fi
           curl --fail --silent --show-error \
             --retry 2 --retry-all-errors \
             --header "Authorization: Bearer $CRON_SECRET" \
-            "$PAPER_BOT_URL/api/cron"
+            "${PAPER_BOT_URL%/}/api/cron"

@@ -1,6 +1,10 @@
 name: Paper bot hourly check
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/paper-bot.yml'
   schedule:
     - cron: "7 * * * *"
   workflow_dispatch:

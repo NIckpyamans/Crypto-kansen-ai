@@ -53,13 +53,35 @@ async function loadStatus() {
     : "<p>Geen open fictieve positie of actieve koopzone.</p>";
 }
 
+async function loadAccount() {
+  const status = document.querySelector('#account-status');
+  document.querySelector('#account-balances').textContent = '';
+  document.querySelector('#account-orders').textContent = '';
+  try {
+    const response = await fetch('/api/bitvavo');
+    if (!response.ok) {
+      let data = {}; try { data = await response.json(); } catch {}
+      throw Error(data.error || 'bitvavo_unavailable');
+    }
+    const data = await response.json();
+    status.textContent = 'Verbonden · bijgewerkt ' + dateTime(data.checkedAt) + ' · echte handel uitgeschakeld';
+    document.querySelector('#account-balances').innerHTML = data.balances.length
+      ? data.balances.map(b => '<p><strong>' + escapeHtml(b.symbol) + '</strong> · beschikbaar ' + escapeHtml(b.available) + ' · gereserveerd in orders ' + escapeHtml(b.inOrder) + '</p>').join('')
+      : '<p>Geen positief saldo gerapporteerd.</p>';
+    document.querySelector('#account-orders').innerHTML = data.orders === null
+      ? '<p>Open orders niet beschikbaar met deze verbinding (' + escapeHtml(data.ordersError) + '). Bitvavo vereist hiervoor ook handelsrechten; die hoef je voor saldo-inzage niet aan te zetten.</p>'
+      : data.orders.length ? '<h3>Open orders</h3>' + data.orders.map(o => '<p>' + escapeHtml(o.market) + ' · ' + escapeHtml(o.side) + ' · ' + escapeHtml(o.orderType) + ' · resterend ' + escapeHtml(o.amountRemaining ?? '—') + ' · prijs ' + escapeHtml(o.price ?? '—') + '</p>').join('')
+      : '<p>Geen open orders.</p>';
+  } catch(error) { status.textContent = 'Bitvavo niet verbonden: ' + error.message + '. Controleer de sleutel, activatie en weergavetoegang.'; }
+}
+
 async function load() {
   const button = document.querySelector("#refresh");
   const error = document.querySelector("#error");
   button.disabled = true;
   error.textContent = "";
   try {
-    const [marketResponse] = await Promise.all([fetch("/api/market", { headers: { Accept: "application/json" } }), loadStatus()]);
+    const [marketResponse] = await Promise.all([fetch("/api/market", { headers: { Accept: "application/json" } }), loadStatus(), loadAccount()]);
     const data = await marketResponse.json();
     if (!marketResponse.ok) throw new Error(data.message || "Marktdata is tijdelijk niet beschikbaar.");
     document.querySelector("#regime").textContent = data.regime;
@@ -78,3 +100,4 @@ async function load() {
 
 document.querySelector("#refresh").addEventListener("click", load);
 load();
+

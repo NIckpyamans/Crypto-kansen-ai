@@ -40,6 +40,20 @@
         <button id="export-ledger">Download fictief register</button>
         <p id="ledger-status" role="status"></p>
       </section>
+      <section class="panel" aria-label="Fictieve handelsmonitor">
+        <div class="section-heading">
+          <div><p class="eyebrow">Uitvoering</p><h2>Fictieve handelsmonitor</h2></div>
+          <p id="paper-activity">Koersdata laden…</p>
+        </div>
+        <div class="grid trading-summary">
+          <article><span>Huidig vermogen</span><strong id="paper-equity">€5,00</strong><small id="paper-equity-detail">Inclusief open positie</small></article>
+          <article><span>Open winst/verlies</span><strong id="paper-open-pnl">—</strong><small id="paper-open-pnl-detail">Geen open positie</small></article>
+          <article><span>Handelsstatus</span><strong id="paper-trade-status">Wachten</strong><small id="paper-trade-detail">Geen actief signaal</small></article>
+        </div>
+        <div class="trade-chart-wrap"><h3 id="price-chart-title">Koersgrafiek</h3><div id="price-chart" class="trade-chart" role="img" aria-labelledby="price-chart-title"></div></div>
+        <div class="trade-chart-wrap"><h3 id="equity-chart-title">Vermogenscurve</h3><div id="equity-chart" class="trade-chart" role="img" aria-labelledby="equity-chart-title"></div></div>
+        <p class="notice">Groene en rode markers zijn uitsluitend afgeronde fictieve aankopen en verkopen uit het paperregister; het zijn geen voorspellingen of echte orders.</p>
+      </section>
       <section class="panel" aria-label="Bitvavo account">
         <h2>Mijn Bitvavo · echt saldo</h2>
         <p>Alleen uitlezen. Dit saldo staat los van de fictieve proef. XRP en ONDO blijven beschermd.</p>

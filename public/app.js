@@ -1,5 +1,8 @@
 const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 4 });
 const pct = new Intl.NumberFormat("nl-NL", { signDisplay: "always", maximumFractionDigits: 2 });
+const EXECUTION_COST_RATE = 0.005;
+let latestLedger = null;
+let latestMarket = null;
 
 function candidateCard(item) {
   item = {...item, symbol: escapeHtml(item.symbol), name: escapeHtml(item.name)};
@@ -19,6 +22,77 @@ function candidateCard(item) {
 }
 
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function chartScale(values, top, height) {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const range = Math.max(high - low, Math.abs(high) * 0.01, 0.000001);
+  return { low, high, y: value => top + height - ((value - low) / range) * height };
+}
+
+function markerX(candles, at, left, width) {
+  const closest = candles.reduce((best, candle, index) => Math.abs(candle.timestamp - at) < Math.abs(candles[best].timestamp - at) ? index : best, 0);
+  return left + (closest + .5) * (width / candles.length);
+}
+
+function renderPriceChart(market, ledger) {
+  const target = document.querySelector("#price-chart");
+  const chart = market.chart;
+  const candles = chart?.candles || [];
+  if (!candles.length) { target.innerHTML = '<p class="chart-empty">Geen bruikbare koerskaarsen beschikbaar voor de handelsgrafiek.</p>'; return; }
+  const width = 900, height = 320, left = 58, right = 18, top = 24, bottom = 34, plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const scale = chartScale(candles.flatMap(candle => [candle.low, candle.high]), top, plotHeight);
+  const candleWidth = Math.max(2, plotWidth / candles.length * .62);
+  const quote = market.quotes?.[chart.symbol];
+  const grid = Array.from({ length: 5 }, (_, index) => {
+    const value = scale.low + (scale.high - scale.low) * index / 4;
+    const y = scale.y(value);
+    return `<path class="chart-grid" d="M${left} ${y}H${width - right}"/><text class="chart-axis" x="4" y="${y + 4}">${euro.format(value)}</text>`;
+  }).join("");
+  const bars = candles.map((candle, index) => {
+    const x = left + (index + .5) * (plotWidth / candles.length), up = candle.close >= candle.open;
+    const color = up ? "#4fea9a" : "#ff8b8b", bodyTop = scale.y(Math.max(candle.open, candle.close)), bodyHeight = Math.max(2, Math.abs(scale.y(candle.open) - scale.y(candle.close)));
+    return `<path stroke="${color}" d="M${x} ${scale.y(candle.high)}V${scale.y(candle.low)}"/><rect fill="${color}" x="${x - candleWidth / 2}" y="${bodyTop}" width="${candleWidth}" height="${bodyHeight}"/>`;
+  }).join("");
+  const markers = (ledger.events || []).filter(event => (event.type === "opened" || event.type === "closed") && event.symbol === chart.symbol).map(event => {
+    const buy = event.type === "opened", x = markerX(candles, event.at, left, plotWidth), y = scale.y(event.price), labelY = Math.max(16, buy ? y + 28 : y - 12);
+    return `<path stroke="${buy ? '#4fea9a' : '#ff6b6b'}" d="M${x} ${y}V${labelY - (buy ? 13 : -3)}"/><rect fill="${buy ? '#2bbf6d' : '#d84646'}" x="${x - 20}" y="${labelY - 14}" width="40" height="18" rx="4"/><text fill="#07100d" font-size="10" font-weight="800" text-anchor="middle" x="${x}" y="${labelY - 1}">${buy ? "BUY" : "SELL"}</text>`;
+  }).join("");
+  const current = quote ? `<path class="chart-price" d="M${left} ${scale.y(quote.bid)}H${width - right}"/><text class="chart-axis" x="${width - right}" y="${scale.y(quote.bid) - 6}" text-anchor="end">Nu ${euro.format(quote.bid)}</text>` : "";
+  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="${escapeHtml(chart.symbol)} koerskaarsen met fictieve koop- en verkoopmarkers"><title>${escapeHtml(chart.symbol)} · 1 uur koerskaarsen</title>${grid}${current}${bars}${markers}<text class="chart-axis" x="${left}" y="${height - 10}">${new Date(candles[0].timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short" })}</text><text class="chart-axis" x="${width - right}" y="${height - 10}" text-anchor="end">${new Date(candles.at(-1).timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short", hour: "2-digit" })}</text></svg>`;
+}
+
+function renderEquityChart(market, ledger) {
+  const target = document.querySelector("#equity-chart"), events = ledger.events || [];
+  let balance = ledger.initialCash, points = [{ at: ledger.startedAt || Date.now(), value: balance }];
+  for (const event of events) if (event.type === "closed") { balance += event.net; points.push({ at: event.at, value: balance }); }
+  const position = ledger.position, quote = position && market.quotes?.[position.symbol];
+  if (position && quote) points.push({ at: Date.now(), value: ledger.cash + position.units * quote.bid * (1 - EXECUTION_COST_RATE) });
+  if (points.length === 1) points.push({ at: Date.now(), value: balance });
+  const width = 900, height = 210, left = 58, right = 18, top = 24, bottom = 30, plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const scale = chartScale(points.map(point => point.value), top, plotHeight);
+  const path = points.map((point, index) => `${index ? "L" : "M"}${left + index * (plotWidth / Math.max(1, points.length - 1))} ${scale.y(point.value)}`).join(" ");
+  const labels = [scale.low, (scale.low + scale.high) / 2, scale.high].map(value => `<text class="chart-axis" x="4" y="${scale.y(value) + 4}">${euro.format(value)}</text>`).join("");
+  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="Vermogenscurve van fictieve handel"><title>Vermogenscurve</title><path class="chart-grid" d="M${left} ${top}V${height - bottom}H${width - right}"/>${labels}<path class="chart-equity" d="${path}"/><circle fill="#4fea9a" cx="${left + plotWidth}" cy="${scale.y(points.at(-1).value)}" r="5"/><text class="chart-axis" x="${width - right}" y="${height - 9}" text-anchor="end">${euro.format(points.at(-1).value)}</text></svg>`;
+}
+
+function renderTradingMonitor(market, ledger) {
+  const position = ledger.position, quote = position && market.quotes?.[position.symbol];
+  const marketValue = position && quote ? position.units * quote.bid * (1 - EXECUTION_COST_RATE) : 0;
+  const openPnl = position && quote ? marketValue - position.allocation : null;
+  const equity = ledger.cash + marketValue;
+  document.querySelector("#paper-equity").textContent = euro.format(equity);
+  document.querySelector("#paper-equity-detail").textContent = position ? "Cash plus actuele fictieve positie" : "Gerealiseerd saldo na kosten";
+  document.querySelector("#paper-open-pnl").textContent = openPnl === null ? "—" : euro.format(openPnl);
+  document.querySelector("#paper-open-pnl").className = openPnl > 0 ? "positive" : openPnl < 0 ? "negative" : "";
+  document.querySelector("#paper-open-pnl-detail").textContent = position ? `${position.symbol} · instap ${euro.format(position.entry)}` : "Geen open fictieve positie";
+  const pending = ledger.pending;
+  document.querySelector("#paper-trade-status").textContent = position ? "Fictief gekocht" : pending ? "Koopzone actief" : ledger.reviewedAt ? "Proef afgerond" : "Wachten";
+  document.querySelector("#paper-trade-detail").textContent = position ? `${position.symbol} · doel ${euro.format(position.target)}` : pending ? `${pending.symbol} · wacht op instap` : "Alleen bevestigde signalen";
+  document.querySelector("#paper-activity").textContent = market.chart?.candles?.length ? `${market.chart.symbol} · gesloten ${market.chart.interval}-kaarsen` : "Koersgrafiek niet beschikbaar";
+  renderPriceChart(market, ledger);
+  renderEquityChart(market, ledger);
+}
 
 document.querySelector('#export-ledger').addEventListener('click', async () => {
   const status=document.querySelector('#ledger-status');
@@ -40,6 +114,7 @@ async function loadStatus() {
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
+  latestLedger = ledger;
   const health = ledger.lastCheck;
   const delayed = health && Date.now() - health.checkedAt > 10 * 60000;
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
@@ -62,6 +137,8 @@ async function loadStatus() {
   document.querySelector("#position").innerHTML = tracked
     ? `<p class="notice"><strong>${escapeHtml(tracked.symbol)}</strong> · ${ledger.position ? "fictief geopend" : "vooraf gepubliceerde koopzone"} · stop ${euro.format(tracked.stop)} · doel ${euro.format(tracked.target)}</p>`
     : "<p>Geen open fictieve positie of actieve koopzone.</p>";
+  if (latestMarket) renderTradingMonitor(latestMarket, ledger);
+  return data;
 }
 
 async function runPaperCheck() {
@@ -98,7 +175,7 @@ async function load() {
   button.disabled = true;
   error.textContent = "";
   try {
-    const [marketResponse] = await Promise.all([fetch("/api/market", { headers: { Accept: "application/json" } }), loadStatus(), loadAccount()]);
+    const [marketResponse, status] = await Promise.all([fetch("/api/market", { headers: { Accept: "application/json" } }), loadStatus(), loadAccount()]);
     const data = await marketResponse.json();
     if (!marketResponse.ok) throw new Error(data.message || "Marktdata is tijdelijk niet beschikbaar.");
     document.querySelector("#regime").textContent = data.regime;
@@ -108,6 +185,8 @@ async function load() {
     document.querySelector("#candidates").innerHTML = data.candidates.length
       ? data.candidates.slice(0, 5).map(candidateCard).join("")
       : "<p>Geen geschikte liquide kandidaten.</p>";
+    latestMarket = data;
+    if (status?.ledger) renderTradingMonitor(data, status.ledger);
   } catch (loadError) {
     error.textContent = loadError.message;
   } finally {

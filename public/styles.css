@@ -31,12 +31,25 @@ button:disabled { opacity: .55; cursor: wait; }
 .positive { color: #69e6a6; }
 .negative { color: #ff8b8b; }
 .two { grid-template-columns: 1fr 1fr; }
+.trading-summary { grid-template-columns: repeat(3, 1fr); margin: 18px 0; }
+.trading-summary article { border: 1px solid #244537; background: #0b2118; border-radius: 14px; padding: 16px; }
+.trading-summary span, .trading-summary small { display: block; color: #8ba99a; }
+.trading-summary strong { display: block; font-size: 1.2rem; margin: 8px 0 4px; }
+.trade-chart-wrap { margin-top: 22px; }
+.trade-chart { min-height: 220px; overflow-x: auto; background: #07150f; border-radius: 14px; border: 1px solid #1e4332; }
+.trade-chart svg { display: block; width: 100%; min-width: 620px; height: auto; }
+.chart-grid { stroke: #244537; stroke-width: 1; }
+.chart-axis { fill: #8ba99a; font-size: 12px; }
+.chart-price { stroke: #f4b942; stroke-width: 1; stroke-dasharray: 4 4; }
+.chart-equity { fill: none; stroke: #4fea9a; stroke-width: 3; }
+.chart-empty { color: #a9beb4; padding: 28px; }
 #error { color: #ff9898; padding: 14px 0; }
 @media (max-width: 760px) {
   main { padding-top: 28px; }
   header, .section-heading { align-items: flex-start; flex-direction: column; }
   .summary { grid-template-columns: 1fr 1fr; }
   .two { grid-template-columns: 1fr; }
+  .trading-summary { grid-template-columns: 1fr; }
   .candidate { align-items: flex-start; }
   .quote { min-width: 120px; }
 }

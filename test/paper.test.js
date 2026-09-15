@@ -42,3 +42,10 @@ test("week review waits for an open paper position to receive an exit quote", ()
   assert.equal(atEnd.reviewedAt, null);
   assert.ok(atEnd.position);
 });
+
+test("paper profits can be reinvested while retaining the two percent risk limit", () => {
+  const state = { ...initialLedger(), cash: 5.2 };
+  const reinvested = publish(state, { ...signal, allocation: 5.2 }, 1000);
+  assert.equal(reinvested.pending.allocation, 5.2);
+  assert.ok(reinvested.pending.estimatedLoss <= state.cash * 0.02);
+});

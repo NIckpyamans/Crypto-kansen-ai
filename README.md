@@ -19,7 +19,7 @@ Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo
 
 ## Productie-instellingen
 
-Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. GitHub Actions roept de beveiligde cronroute ieder uur aan; dit werkt ook met Vercel Hobby. Zet dezelfde cronwaarde en de productie-URL als GitHub Actions Secrets. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
+Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Een geopend dashboard voert direct en vervolgens iedere vijf minuten een beveiligde papercontrole uit; GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
 
 Na de eerste geslaagde croncontrole begint de proefweek. Stort nog geen geld en maak nog geen handels-API-sleutel aan.
 

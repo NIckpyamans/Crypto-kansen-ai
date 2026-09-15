@@ -14,7 +14,7 @@ Eén positie tegelijk; stop/doel/trendbreuk/72 uur; actuele biedprijs bij uitsta
 SQLite-nulmeting en JSON-export. Er worden geen historische trades verzonnen.
 
 ## Nog niet actief
-De paperkern is verbonden met een beveiligde Vercel-uurtaak, maar wordt pas actief wanneer
+De paperkern is verbonden met een beveiligde controle iedere vijf minuten via GitHub Actions, maar wordt pas actief wanneer
 Upstash-opslag en `CRON_SECRET` in Vercel zijn ingesteld. Geen pushmeldingen of echte orders.
 Nog vereist voor productie: atomische vergrendeling bij overlappende workers, nieuwscontrole,
 notificatie-outbox met herlevering en meer dan één week paperresultaten.

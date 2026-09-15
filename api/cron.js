@@ -1,11 +1,11 @@
 import { advancePaperTrial } from "../lib/engine.js";
 import { collectMarket } from "../lib/market.js";
 import { initialLedger } from "../lib/paper.js";
-import { requireCron } from "../lib/security.js";
+import { requirePaperCheck } from "../lib/security.js";
 import { loadState, saveState, storeAvailable } from "../lib/store.js";
 
 export default async function handler(request, response) {
-  if (!requireCron(request, response)) return;
+  if (!requirePaperCheck(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
   try {

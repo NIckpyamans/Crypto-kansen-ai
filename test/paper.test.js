@@ -32,3 +32,13 @@ test("seven day review pauses and never enables live trading", () => {
   assert.equal(reviewed.paused, true);
   assert.equal(reviewed.review.liveEligible, false);
 });
+
+test("week review waits for an open paper position to receive an exit quote", () => {
+  let state = startTrial(initialLedger(), 1000);
+  state = publish(state, { ...signal, expiresAt: 20000 }, 1000);
+  state = observe(state, { symbol: "BTC", at: 2000, bid: 99.7, ask: 99.8, valid: true }, 2000);
+  const atEnd = finishTrial(state, state.endsAt);
+  assert.equal(atEnd.paused, false);
+  assert.equal(atEnd.reviewedAt, null);
+  assert.ok(atEnd.position);
+});

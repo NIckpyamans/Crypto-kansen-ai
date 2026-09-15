@@ -64,6 +64,12 @@ async function loadStatus() {
     : "<p>Geen open fictieve positie of actieve koopzone.</p>";
 }
 
+async function runPaperCheck() {
+  const response = await fetch("/api/cron", { headers: { Accept: "application/json", "X-Paper-Check": "1" } });
+  if (!response.ok) throw new Error("Fictieve marktcontrole is tijdelijk niet gelukt.");
+  await loadStatus();
+}
+
 async function loadAccount() {
   const status = document.querySelector('#account-status');
   document.querySelector('#account-balances').textContent = '';
@@ -112,6 +118,9 @@ async function load() {
 document.querySelector("#refresh").addEventListener("click", load);
 load();
 setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Botstatus momenteel niet bereikbaar.'; }); }, 60000);
+setInterval(() => { if (!document.hidden) runPaperCheck().catch(() => { document.querySelector('#data-status').textContent = 'Fictieve marktcontrole tijdelijk niet beschikbaar; nieuwe poging volgt automatisch.'; }); }, 5 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) runPaperCheck().catch(() => {}); });
+runPaperCheck().catch(() => {});
 
 
 function historyTrades(events) {

@@ -1,13 +1,15 @@
-name: Paper bot hourly check
+name: Paper bot five-minute check
 
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/paper-bot.yml'
+    paths: ['.github/workflows/paper-bot.yml']
   schedule:
-    - cron: "7 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: paper-bot
@@ -16,18 +18,31 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - name: Run secured paper check
+      - name: Run secured paper check without automatic retries
         env:
-          PAPER_BOT_URL: ${{ vars.PAPER_BOT_URL || secrets.PAPER_BOT_URL || 'https://crypto-kansen-ai.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          test -n "$PAPER_BOT_URL"
-          if [ -z "$CRON_SECRET" ]; then
-            echo "::error::CRON_SECRET ontbreekt in GitHub Actions repository secrets."
-            exit 1
-          fi
-          curl --fail --silent --show-error \
-            --retry 2 --retry-all-errors \
+          test -n "$CRON_SECRET"
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          export PAPER_CHECK_REPORT="$report"
+          code=$(curl --silent --output "$report" --max-time 60 --write-out '%{http_code}' \
             --header "Authorization: Bearer $CRON_SECRET" \
-            "${PAPER_BOT_URL%/}/api/cron"
+            'https://crypto-kansen-ai.vercel.app/api/cron')
+          echo "Paper check HTTP status: $code"
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ['PAPER_CHECK_REPORT']) as f:
+              data = json.load(f)
+          health = data.get('health', {})
+          print('Data healthy:', health.get('ok', False))
+          for symbol, frames in health.get('frames', {}).items():
+              if symbol not in {'BTC','ETH','SOL','LINK','ADA','AVAX','DOT','LTC','UNI'}:
+                  continue
+              print(symbol, {k: bool(frames.get(k, {}).get('available')) for k in ('oneHour','fourHour','oneDay')})
+          assert data.get('mode') == 'paper' and data.get('liveTrading') is False
+          assert health.get('ok') is True and health.get('frames')
+          PY
+          test "$code" = "200"

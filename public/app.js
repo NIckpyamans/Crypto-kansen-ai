@@ -40,6 +40,16 @@ async function loadStatus() {
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
+  const health = ledger.lastCheck;
+  const delayed = health && Date.now() - health.checkedAt > 10 * 60000;
+  document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
+    'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: langer dan 10 minuten geleden' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
+  const frameNames = {oneHour:'1u', fourHour:'4u', oneDay:'1d'};
+  document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) =>
+    '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + Object.entries(frameNames).map(([key,label]) => {
+      const frame = technical[key];
+      return label + ': ' + (frame?.available ? 'OK (gesloten ' + dateTime(frame.closedAt) + ')' : 'niet beschikbaar (' + escapeHtml(frame?.reason || 'onbekend') + ')');
+    }).join(' · ') + '</p>').join('');
   renderHistory(ledger);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
@@ -101,6 +111,7 @@ async function load() {
 
 document.querySelector("#refresh").addEventListener("click", load);
 load();
+setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Botstatus momenteel niet bereikbaar.'; }); }, 60000);
 
 
 function historyTrades(events) {

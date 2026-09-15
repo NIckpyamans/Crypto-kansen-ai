@@ -10,10 +10,12 @@ export default async function handler(request, response) {
   if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
   try {
     const now = Date.now();
-    const [state, market] = await Promise.all([loadState(initialLedger), collectMarket(now)]);
+    const state = await loadState(initialLedger);
+    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean));
     const next = advancePaperTrial(state, market, now);
+    next.lastCheck = market.health;
     await saveState(next);
-    return response.status(200).json({ ok: true, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
+    return response.status(market.health.ok ? 200 : 503).json({ ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
     console.error("paper_cron_failed", error);
     return response.status(503).json({ error: "paper_cron_failed", message: error.message });

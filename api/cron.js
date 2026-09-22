@@ -20,7 +20,7 @@ export default async function handler(request, response) {
     const state = heartbeat(prepareWeek(await loadState(initialLedger)), now, trustedScheduler);
     if (!scanDue(state, now)) {
       await saveState(state, lock);
-      return response.status(200).json({ mode: 'paper', liveTrading: false, skipped: true, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
+      return response.status(state.lastCheck?.ok ? 200 : 503).json({ mode: 'paper', liveTrading: false, health: state.lastCheck, skipped: true, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean));
     if (state.awaitingScheduler && state.cadence.ready && market.health.ok) state.awaitingScheduler = false;

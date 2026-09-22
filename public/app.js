@@ -9,7 +9,7 @@ function candidateCard(item) {
   const reasons = [
     item.liquid ? "voldoende liquiditeit" : "liquiditeit onvoldoende",
     item.verticalMove ? "verticale beweging: niet najagen" : "geen verticale 24u-piek",
-    item.technical?.aligned ? "1u/4u/1d uitgelijnd" : "1u/4u/1d nog niet uitgelijnd",
+    item.technical?.aligned ? "5m/15m bevestigd met steun op 1u/4u/1d" : "tijdframes nog niet uitgelijnd",
     item.technical?.volumeConfirmed ? "volume bevestigd" : "volume nog onder bevestiging"
   ];
   return '<article class="candidate"><div><span class="rank">' + item.symbol +
@@ -115,7 +115,7 @@ async function loadStatus() {
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
   const diag = ledger.diagnostics;
-  const labels = {awaiting_scheduler:'Wacht op minuutplanner',market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
+  const labels = {awaiting_scheduler:'Wacht op minuutplanner',market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cross_exchange_divergence:'Kraken wijkt af',market_data_incomplete:'Marktdata onvolledig',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
   document.querySelector('#decision-status').textContent = diag
     ? 'Diagnostiek sinds ' + dateTime(diag.since) + ': ' + diag.checks + ' controles; ' + diag.incomplete + ' onvolledig; ' + diag.delayed + ' vertraagde controle-intervallen. ' + (diag.lastDecisions || []).map(d => d.symbol + ': ' + (d.reasons.length ? d.reasons.map(r=>labels[r]||r).join(', ') : 'voorwaarden bevestigd')).join(' · ')
     : 'Historische afwijsredenen zijn niet volledig geregistreerd; nieuwe controles bouwen dit overzicht op.';
@@ -175,6 +175,18 @@ async function loadAccount() {
   } catch(error) { status.textContent = 'Bitvavo niet verbonden: ' + error.message + '. Controleer de sleutel, activatie en weergavetoegang.'; }
 }
 
+function renderSources(data) {
+  const u=data.universe || {}, context=data.context || {};
+  document.querySelector('#universe-status').textContent = `${u.activeEurMarkets || 0} actieve Bitvavo EUR-markten; ${u.coveredCoins || 0} munten in CoinGecko-voorselectie; ${u.matchedCoins || 0} gekoppeld; ${u.eligibleCount || 0} door identiteit-, categorie-, volume- en spreadfilter. Maximaal 12 krijgen volledige koersreeksen per scan.`;
+  document.querySelector('#source-budget').textContent = 'CoinGecko-context elk uur gedeeld opgeslagen; maximaal 8 aanvragen per verversing (circa 5.760 per 30 dagen). Tarieflimieten en storingen kunnen beschikbaarheid beperken.';
+  document.querySelector('#source-status').innerHTML = Object.entries(context.sources || {}).map(([name,r]) => '<p><strong>'+escapeHtml(name)+'</strong>: '+(r.fresh?'binnen geldigheid':'ontbreekt/verouderd')+' · opgehaald '+dateTime(r.fetchedAt)+(r.error?' · laatste fout: '+escapeHtml(r.error):'')+'</p>').join('');
+  const labels={consistent:'koersen sluiten aan',divergent:'afwijking boven 2%: blokkeert nieuwe instap',unavailable:'niet beschikbaar',not_covered:'geen eenduidige EUR-koppeling'};
+  document.querySelector('#cross-checks').innerHTML=Object.entries(data.health?.externalChecks||{}).map(([symbol,c])=>'<p>'+escapeHtml(symbol)+' · '+escapeHtml(labels[c.status]||c.status)+(Number.isFinite(c.differencePercent)?' · afwijking '+pct.format(c.differencePercent)+'%':'')+' · '+dateTime(c.checkedAt)+'</p>').join('')+'<p>Referentiecontrole; uitsluitend Bitvavo bied/laat wordt gebruikt voor fictieve transacties. Ontbrekende Kraken-dekking telt niet als bevestiging.</p>';
+  document.querySelector('#trending-context').textContent='Trending: '+((context.trending||[]).map(c=>c.name+' ('+c.symbol+')').join(', ')||'niet beschikbaar');
+  document.querySelector('#sector-context').textContent='Sectoren (24u marktkapitalisatie): '+((context.sectors||[]).slice(0,5).map(c=>c.name+' '+(Number.isFinite(c.change24h)?pct.format(c.change24h)+'%':'onbekend')).join(' · ')||'niet beschikbaar');
+  document.querySelector('#news-context').innerHTML=(context.news||[]).map(feed=>'<div><strong>'+escapeHtml(feed.name)+'</strong> · gecontroleerd '+dateTime(feed.checkedAt)+(feed.ok?'':' · niet beschikbaar: '+escapeHtml(feed.error))+(feed.items||[]).map(n=>'<p><a href="'+escapeHtml(n.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(n.title)+'</a> · gepubliceerd '+dateTime(n.publishedAt)+'</p>').join('')+(feed.ok&&!feed.items.length?'<p>Geen recente berichten in deze feed.</p>':'')+'</div>').join('')||'<p>Nog geen bronverversing geregistreerd.</p>';
+}
+
 async function load() {
   const button = document.querySelector("#refresh");
   const error = document.querySelector("#error");
@@ -191,6 +203,7 @@ async function load() {
     document.querySelector("#candidates").innerHTML = data.candidates.length
       ? data.candidates.slice(0, 5).map(candidateCard).join("")
       : "<p>Geen geschikte liquide kandidaten.</p>";
+    renderSources(data);
     latestMarket = data;
     if (status?.ledger) renderTradingMonitor(data, status.ledger);
   } catch (loadError) {
@@ -241,7 +254,7 @@ function renderHistory(ledger) {
     (t.closedAt ? amount(t.net) : 'Nog niet gerealiseerd') + '</td><td>' +
     escapeHtml(t.closedAt ? (reasons[t.reason] || t.reason || 'Verkocht') : 'Open · fictief') + '</td></tr>'
   ).join('') : '<tr><td colspan="8">Nog geen fictieve aankopen of verkopen geregistreerd.</td></tr>';
-  const labels = {'trial-started':'Proef gestart', published:'Koopzone gepubliceerd (nog geen aankoop)',
+  const labels = {'sources-updated':'Bronnenuitbreiding geactiveerd', 'trial-started':'Proef gestart', published:'Koopzone gepubliceerd (nog geen aankoop)',
     opened:'Fictief ingekocht', closed:'Fictief verkocht', expired:'Koopzone verlopen',
     invalidated:'Koopzone ongeldig geworden', 'trial-finished':'Proef gepauzeerd voor beoordeling'};
   document.querySelector('#event-history').innerHTML = events.length ? events.slice().reverse().map(e =>

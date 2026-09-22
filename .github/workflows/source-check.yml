@@ -1,0 +1,18 @@
+name: Public source connectivity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['lib/public-http.js', 'lib/news.js', 'scripts/source-probe.mjs', '.github/workflows/source-check.yml']
+permissions:
+  contents: read
+jobs:
+  public-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node scripts/source-probe.mjs

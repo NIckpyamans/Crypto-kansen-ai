@@ -115,7 +115,7 @@ async function loadStatus() {
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
   const diag = ledger.diagnostics;
-  const labels = {market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
+  const labels = {awaiting_scheduler:'Wacht op minuutplanner',market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
   document.querySelector('#decision-status').textContent = diag
     ? 'Diagnostiek sinds ' + dateTime(diag.since) + ': ' + diag.checks + ' controles; ' + diag.incomplete + ' onvolledig; ' + diag.delayed + ' vertraagde controle-intervallen. ' + (diag.lastDecisions || []).map(d => d.symbol + ': ' + (d.reasons.length ? d.reasons.map(r=>labels[r]||r).join(', ') : 'voorwaarden bevestigd')).join(' · ')
     : 'Historische afwijsredenen zijn niet volledig geregistreerd; nieuwe controles bouwen dit overzicht op.';

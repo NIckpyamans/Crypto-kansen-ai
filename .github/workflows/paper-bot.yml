@@ -39,9 +39,7 @@ jobs:
           health = data.get('health', {})
           print('Data healthy:', health.get('ok', False))
           for symbol, frames in health.get('frames', {}).items():
-              if symbol not in {'BTC','ETH','SOL','LINK','ADA','AVAX','DOT','LTC','UNI'}:
-                  continue
-              print(symbol, {k: bool(frames.get(k, {}).get('available')) for k in ('fiveMinute','fifteenMinute','oneHour','fourHour','oneDay')})
+              print(symbol, {k: {'available': bool(frames.get(k, {}).get('available')), 'reason': frames.get(k, {}).get('reason')} for k in ('fiveMinute','fifteenMinute','oneHour','fourHour','oneDay')})
           assert data.get('mode') == 'paper' and data.get('liveTrading') is False
           print('Cadence:', data.get('cadence'))
           print('Awaiting scheduler:', data.get('awaitingScheduler'))

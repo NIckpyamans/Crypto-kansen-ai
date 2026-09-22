@@ -12,7 +12,7 @@ test('unknown trend cannot fill; tracked coin outside ranking can fill and close
   state = advancePaperTrial(state,market,2000);
   assert.equal(state.position,null);
   assert.ok(state.pending);
-  market.tracked = {BTC:{technical:{available:true,oneHour:{bullish:true},fourHour:{bullish:true}}}};
+  market.tracked = {BTC:{technical:{available:true,fiveMinute:{bullish:true},fifteenMinute:{bullish:true},oneHour:{bullish:true},fourHour:{bullish:true}}}};
   market.quotes.BTC.at=3000;
   state=advancePaperTrial(state,market,3000);
   assert.ok(state.position);

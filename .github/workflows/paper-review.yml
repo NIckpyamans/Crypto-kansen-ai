@@ -29,6 +29,6 @@ jobs:
           import json,os
           with open(os.environ['PAPER_REVIEW_REPORT']) as f: d=json.load(f)
           assert d.get('mode')=='paper' and d.get('liveTrading') is False
-          keys=['startedAt','endsAt','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable']
+          keys=['cadence','awaitingScheduler','strategyVersion','previousTrials','startedAt','endsAt','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable']
           print('PAPER_REVIEW='+json.dumps({k:d.get(k) for k in keys}))
           PY

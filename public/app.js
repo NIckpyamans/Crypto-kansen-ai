@@ -117,14 +117,15 @@ async function loadStatus() {
   const diag = ledger.diagnostics;
   const labels = {market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
   document.querySelector('#decision-status').textContent = diag
-    ? 'Diagnostiek sinds ' + dateTime(diag.since) + ': ' + diag.checks + ' controles; ' + diag.incomplete + ' onvolledig; ' + diag.delayed + ' intervallen langer dan 10 minuten. ' + (diag.lastDecisions || []).map(d => d.symbol + ': ' + (d.reasons.length ? d.reasons.map(r=>labels[r]||r).join(', ') : 'voorwaarden bevestigd')).join(' · ')
+    ? 'Diagnostiek sinds ' + dateTime(diag.since) + ': ' + diag.checks + ' controles; ' + diag.incomplete + ' onvolledig; ' + diag.delayed + ' vertraagde controle-intervallen. ' + (diag.lastDecisions || []).map(d => d.symbol + ': ' + (d.reasons.length ? d.reasons.map(r=>labels[r]||r).join(', ') : 'voorwaarden bevestigd')).join(' · ')
     : 'Historische afwijsredenen zijn niet volledig geregistreerd; nieuwe controles bouwen dit overzicht op.';
   latestLedger = ledger;
   const health = ledger.lastCheck;
-  const delayed = health && Date.now() - health.checkedAt > 10 * 60000;
+  const overdueMs = ledger.position || ledger.pending ? 75000 : 315000;
+  const delayed = health && Date.now() - health.checkedAt > overdueMs;
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
-    'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: langer dan 10 minuten geleden' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
-  const frameNames = {oneHour:'1u', fourHour:'4u', oneDay:'1d'};
+    'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
+  const frameNames = {fiveMinute:'5m', fifteenMinute:'15m', oneHour:'1u', fourHour:'4u', oneDay:'1d'};
   document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) =>
     '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + Object.entries(frameNames).map(([key,label]) => {
       const frame = technical[key];
@@ -133,7 +134,7 @@ async function loadStatus() {
   renderHistory(ledger);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
-    ? ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? "Autonome papercontrole actief · geen echte orders." : "Klaar; de eerste geplande controle start de proefweek."
+    ? ledger.awaitingScheduler ? "Nieuwe fictieve week voorbereid; wacht op zes servercontroles met maximaal 75 seconden tussenruimte." : ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? "Autonome papercontrole actief · geen echte orders." : "Klaar; de eerste geplande controle start de proefweek."
     : "Nog niet actief: " + data.blocker;
   document.querySelector("#trial-period").textContent = ledger.startedAt
     ? `Proef: ${dateTime(ledger.startedAt)} t/m ${dateTime(ledger.endsAt)} · resultaat ${euro.format(ledger.realized)} · ${ledger.wins} winst / ${ledger.losses} verlies.`

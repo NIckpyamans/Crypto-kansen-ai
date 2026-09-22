@@ -85,3 +85,14 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
   if(env.token===undefined)delete process.env.UPSTASH_REDIS_REST_TOKEN;else process.env.UPSTASH_REDIS_REST_TOKEN=env.token;
  }
 });
+
+test('public feed redirects stay on the configured origin',async()=>{
+ const {publicFetch}=await import('../lib/public-http.js');
+ const original=globalThis.fetch;let calls=0;
+ try {
+  globalThis.fetch=async()=> ++calls===1?{status:301,headers:{get:()=>'/en/feed.xml'}}:{status:200,ok:true,text:async()=>'<rss></rss>'};
+  assert.equal(await publicFetch('https://blog.ethereum.org/feed.xml',{text:true}),'<rss></rss>');
+  globalThis.fetch=async()=>({status:302,headers:{get:()=> 'https://other.test/feed'}});
+  await assert.rejects(publicFetch('https://blog.ethereum.org/feed.xml',{text:true}),/cross_origin_redirect/);
+ } finally{globalThis.fetch=original;}
+});

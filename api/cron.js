@@ -11,10 +11,14 @@ export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
+  const send = response.json.bind(response);
+  response.json = body => send(request.headers['x-paper-scheduler'] === '1' && !body.error
+    ? {mode:'paper',liveTrading:false,executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,contextRefresh:body.contextRefresh?.status}
+    : body);
   let lock;
   try {
     lock = await acquirePaperLock();
-    if (!lock) return response.status(409).json({error:'paper_check_in_progress'});
+    if (!lock) return response.status(200).json({mode:'paper',liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
     const now = Date.now();
     const trustedScheduler = request.headers['x-paper-scheduler'] === '1' &&
       request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
@@ -23,7 +27,7 @@ export default async function handler(request, response) {
       await saveState(state, lock);
       await releasePaperLock(lock); lock = null;
       const contextRefresh = await refreshContext().catch(() => ({status:"refresh_failed"}));
-      return response.status(state.lastCheck?.ok ? 200 : 503).json({ mode: 'paper', liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
+      return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean), {trackedOnly:Boolean(state.position || state.pending)});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
@@ -31,15 +35,16 @@ export default async function handler(request, response) {
     const next = advancePaperTrial(state, market, evaluatedAt);
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
-    recordCheck(next, market, now);
+    recordCheck(next, market, now, state);
     next.lastCheck = market.health;
     if (next.sourceVersion !== 'sources-1') next.events.push({type:'sources-updated',at:evaluatedAt,version:'sources-1',reason:'Dynamic universe, cached context and independent public sources; no trial reset'});
     next.sourceVersion = "sources-1";
     await saveState(next, lock);
     // Prices/positions are evaluated and persisted before any slow context/news work.
     await releasePaperLock(lock); lock = null;
-    const contextRefresh = await refreshContext().catch(() => ({status:"refresh_failed"}));
-    return response.status(market.health.ok ? 200 : 503).json({ contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
+    const contextRefresh = trustedScheduler && !next.position && !next.pending ? {status:"deferred_to_heartbeat"} : await refreshContext().catch(() => ({status:"refresh_failed"}));
+    console.info("paper_check", JSON.stringify({at:now,mode:market.health.scanMode,dataHealthy:market.health.ok,durationMs:evaluatedAt-now}));
+    return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
     console.error("paper_cron_failed", error);
     return response.status(503).json({ error: "paper_cron_failed", message: error.message });
@@ -47,3 +52,4 @@ export default async function handler(request, response) {
     if (lock) await releasePaperLock(lock).catch(() => console.error('paper_lock_release_failed'));
   }
 }
+

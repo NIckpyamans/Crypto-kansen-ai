@@ -131,10 +131,11 @@ async function loadStatus() {
       const frame = technical[key];
       return label + ': ' + (frame?.available ? 'OK (gesloten ' + dateTime(frame.closedAt) + ')' : 'niet beschikbaar (' + escapeHtml(frame?.reason || 'onbekend') + ')');
     }).join(' · ') + '</p>').join('');
+  if (ledger.timingAudit) document.querySelector('#data-status').textContent += ' · Gemeten sinds ' + dateTime(ledger.timingAudit.since) + ': ' + ledger.timingAudit.checks + ' scans, ' + ledger.timingAudit.missed + ' gemiste verwachte scans (geen uitgevoerde controles).';
   renderHistory(ledger);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
-    ? ledger.awaitingScheduler ? "Nieuwe fictieve week voorbereid; wacht op zes servercontroles met maximaal 75 seconden tussenruimte." : ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? "Autonome papercontrole actief · geen echte orders." : "Klaar; de eerste geplande controle start de proefweek."
+    ? ledger.awaitingScheduler ? "Nieuwe fictieve week voorbereid; wacht op zes servercontroles met maximaal 75 seconden tussenruimte." : ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? (delayed ? "Papercontrole achterstallig · planner controleren." : "Autonome papercontrole actief · geen echte orders.") : "Klaar; de eerste geplande controle start de proefweek."
     : "Nog niet actief: " + data.blocker;
   document.querySelector("#trial-period").textContent = ledger.startedAt
     ? `Proef: ${dateTime(ledger.startedAt)} t/m ${dateTime(ledger.endsAt)} · resultaat ${euro.format(ledger.realized)} · ${ledger.wins} winst / ${ledger.losses} verlies.`
@@ -270,3 +271,4 @@ document.querySelectorAll('[data-view]').forEach(button => {
     document.querySelector('#view-history').hidden = button.dataset.view !== 'history';
   });
 });
+

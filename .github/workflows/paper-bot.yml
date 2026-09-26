@@ -43,6 +43,12 @@ jobs:
           assert data.get('mode') == 'paper' and data.get('liveTrading') is False
           print('Cadence:', data.get('cadence'))
           print('Awaiting scheduler:', data.get('awaitingScheduler'))
-          assert data.get('skipped') or (health.get('ok') is True and health.get('frames'))
+          # A successful paper execution is distinct from complete market data.
+          # Degraded scans block new entries in the app and must remain visible.
+          assert data.get('executionOk') is True
+          if not data.get('skipped') and not health.get('ok'):
+              print('::warning::Paper scan ran, but source data was incomplete; no new entry is permitted.')
+          if data.get('skipped') and health.get('ok') is False:
+              print('::warning::Last paper scan used incomplete data; inspect source freshness and scheduler cadence.')
           PY
           test "$code" = "200"

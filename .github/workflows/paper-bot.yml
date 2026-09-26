@@ -44,7 +44,7 @@ jobs:
           print('Cadence:', data.get('cadence'))
           print('Awaiting scheduler:', data.get('awaitingScheduler'))
           # A successful paper execution is distinct from complete market data.
-          # Degraded scans block new entries in the app and must remain visible.
+          # Data warnings remain visible; entry guards are candidate-specific.
           assert data.get('executionOk') is True
           if not data.get('skipped') and not health.get('ok'):
               print('::warning::Paper scan ran, but at least one monitored series was incomplete; entry eligibility is evaluated separately per candidate.')

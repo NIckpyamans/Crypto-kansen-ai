@@ -1,5 +1,5 @@
 import { refreshContext } from "../lib/source-context.js";
-import { prepareWeek, heartbeat, scanDue } from "../lib/cadence.js";
+import { prepareWeek, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { collectMarket } from "../lib/market.js";
 import { initialLedger } from "../lib/paper.js";
@@ -22,7 +22,7 @@ export default async function handler(request, response) {
     const now = Date.now();
     const trustedScheduler = request.headers['x-paper-scheduler'] === '1' &&
       request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
-    const state = heartbeat(prepareWeek(await loadState(initialLedger)), now, trustedScheduler);
+    const state = heartbeat(extendCurrentTrial(prepareWeek(await loadState(initialLedger)), now), now, trustedScheduler);
     if (!scanDue(state, now)) {
       await saveState(state, lock);
       await releasePaperLock(lock); lock = null;
@@ -42,7 +42,7 @@ export default async function handler(request, response) {
     await saveState(next, lock);
     // Prices/positions are evaluated and persisted before any slow context/news work.
     await releasePaperLock(lock); lock = null;
-    const contextRefresh = trustedScheduler && !next.position && !next.pending ? {status:"deferred_to_heartbeat"} : await refreshContext().catch(() => ({status:"refresh_failed"}));
+    const contextRefresh = trustedScheduler ? {status:"deferred_to_heartbeat"} : await refreshContext().catch(() => ({status:"refresh_failed"}));
     console.info("paper_check", JSON.stringify({at:now,mode:market.health.scanMode,dataHealthy:market.health.ok,durationMs:evaluatedAt-now}));
     return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
@@ -52,4 +52,3 @@ export default async function handler(request, response) {
     if (lock) await releasePaperLock(lock).catch(() => console.error('paper_lock_release_failed'));
   }
 }
-

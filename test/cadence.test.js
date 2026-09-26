@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareWeek, heartbeat, scanDue } from '../lib/cadence.js';
+import { prepareWeek, extendCurrentTrial, heartbeat, scanDue } from '../lib/cadence.js';
 import { initialLedger } from '../lib/paper.js';
 import { advancePaperTrial } from '../lib/engine.js';
 
@@ -30,4 +30,19 @@ test('idle scans five minutes; pending and open positions one minute', () => {
   assert.equal(scanDue(state,301000),true);
   assert.equal(scanDue({...state,position:{}},61000),true);
   assert.equal(scanDue({...state,pending:{}},61000),true);
+});
+
+test('approved extra week is idempotent and preserves the live €5 ledger', () => {
+  const originalEnd=Date.parse('2026-09-29T12:11:07.512Z');
+  const original={...initialLedger(),startedAt:Date.parse('2026-09-22T12:11:07.512Z'),endsAt:originalEnd,cash:4.49,realized:-0.51,wins:0,losses:8,events:[{type:'opened',symbol:'BTC'}]};
+  const extended=extendCurrentTrial(original,Date.parse('2026-09-26T15:20:00Z'));
+  assert.equal(extended.endsAt,Date.parse('2026-10-06T12:11:07.512Z'));
+  assert.equal(extended.cash,original.cash);
+  assert.equal(extended.realized,original.realized);
+  assert.equal(extended.losses,8);
+  assert.deepEqual(extended.events[0],original.events[0]);
+  assert.equal(extended.events[1].type,'trial-extended');
+  assert.deepEqual(extendCurrentTrial(extended,Date.now()),extended);
+  assert.equal(original.endsAt,originalEnd);
+  assert.equal(extendCurrentTrial({...original,endsAt:originalEnd+1},Date.now()).endsAt,originalEnd+1);
 });

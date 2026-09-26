@@ -47,7 +47,7 @@ jobs:
           # Degraded scans block new entries in the app and must remain visible.
           assert data.get('executionOk') is True
           if not data.get('skipped') and not health.get('ok'):
-              print('::warning::Paper scan ran, but source data was incomplete; no new entry is permitted.')
+              print('::warning::Paper scan ran, but at least one monitored series was incomplete; entry eligibility is evaluated separately per candidate.')
           if data.get('skipped') and health.get('ok') is False:
               print('::warning::Last paper scan used incomplete data; inspect source freshness and scheduler cadence.')
           PY

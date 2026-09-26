@@ -17,7 +17,7 @@ Het gratis cron-job.org-account ondersteunt eenmaal per minuut en toont de laats
 ## Interpretatie en herstel
 
 - `HTTP 200`, `executionOk: true`, `dataHealthy: true`: endpoint en gegevens voor die controle waren in orde. Een `skipped` heartbeat is geen vijfminutenscan.
-- `HTTP 200`, `dataHealthy: false`: controle draaide, maar een bron ontbrak of was verouderd. Nieuwe instappen worden geblokkeerd. Bekijk `api/review` voor `health.sources`, `health.frames` en `sourceContext.sourceStatus`.
+- `HTTP 200`, `dataHealthy: false`: controle draaide, maar minstens één bewaakte bron of koersreeks was onvolledig. Dit kan ook een niet-geselecteerde munt zijn. Nieuwe instappen vereisen afzonderlijk verse basiscontext (`entryReady: true`) én complete koersreeksen en alle voorwaarden voor de gekozen munt. Bekijk `api/review` voor `health.sources`, `health.frames` en `sourceContext.sourceStatus`.
 - `HTTP 200`, `status: busy`: een andere controle heeft de korte register-lock. Eén incident is geen verlies van een trade; langdurige herhaling vergt onderzoek.
 - `HTTP 401/403`: inspecteer zonder de waarde te tonen of de Vercel `CRON_SECRET` overeenkomt met cron-job.org `Authorization` en GitHub secret, en of de scheduler-header `1` is. Een wijziging van het secret moet op alle drie plaatsen tegelijk gebeuren.
 - `HTTP 503`: echte fout in de handler of persistente opslag. Lees Vercel runtime logs, herhaal niet blind en controleer Redis en timeout. Als dit meer dan 25 keer achter elkaar gebeurt, schakelt cron-job.org mogelijk automatisch uit.

@@ -25,4 +25,12 @@ Het gratis cron-job.org-account ondersteunt eenmaal per minuut en toont de laats
 
 Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en werkelijke tijd, vertraging), niet als permanent register: maximaal de laatste 50. Haal die geschiedenis niet elke minuut op. Het duurzame handelsregister staat in Redis; lees de beveiligde paper-review alleen op aanvraag of eenmaal daags. Na een herstart verifieer zes opeenvolgende minuutaanroepen, verse context en minstens één daadwerkelijke vijfminutenscan voordat de proef als operationeel wordt aangeduid. Geen fictieve trade wordt achteraf toegevoegd.
 
+## Vastgestelde storing en herstel op 26 september 2026
+
+- De minuutjob was door cron-job.org uitgeschakeld na een eerdere reeks van 27 HTTP 503-antwoorden op 23 september. De oude Vercel-runtime registreerde ook lock-release-fouten; de bewaarde logs bewijzen niet dat dit iedere afzonderlijke 503 veroorzaakte.
+- GitHub Actions gaf op 26 september bij HTTP 200 toch een fout: het script stelde volledige datagezondheid verplicht, terwijl de cache oud was en de app een onvolledige scan registreerde. De workflow onderscheidt nu endpointuitvoering van een waarschuwing over datakwaliteit.
+- De opnieuw ingeschakelde taak leverde van 17:04 t/m 17:10 Europe/Amsterdam zeven opeenvolgende HTTP 200-resultaten. De gemeten vertraging lag tussen circa 6 en 18 seconden; de uitvoeringsduur tussen circa 2 en 4 seconden.
+- De beveiligde paper-review om 17:09:35 liet `cadence.ready: true`, verse basismarktcontext en `entryReady: true` zien. Van 427 EUR-markten voldeden 39 aan de eerste filters. De algemene datastatus bleef onvolledig door een oude 5m-candle van POL, een andere gevolgde munt; de drie getoonde kandidaten werden afgewezen op trend-/uitbraakvoorwaarden. Er was toen geen open positie en geen nieuwe transactie.
+- Het register van deze €5-proef had nog acht koop- en acht verkoopboekingen, nul winsten, acht verliezen, €4,494385787059093 cash en €−0,5056142129409071 gerealiseerd resultaat. Het apart bewaarde vorige proefregister wordt niet hiermee vermengd.
+
 Bronnen: [cron-job.org FAQ](https://cron-job.org/en/faq/), [REST API-limieten](https://docs.cron-job.org/rest-api.html), [uitvoeringsgeschiedenis van taak 8489616](https://console.cron-job.org/jobs/8489616/history).

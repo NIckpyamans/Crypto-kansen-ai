@@ -107,6 +107,18 @@ document.querySelector('#export-ledger').addEventListener('click', async () => {
   } catch {status.textContent='Register niet beschikbaar. Start de zelfstandige server voor het opgeslagen register.';}
 });
 
+document.querySelector('#export-research').addEventListener('click',async()=>{
+  const target=document.querySelector('#research-export-status');
+  try {
+    const response=await fetch('/api/research');
+    if (!response.ok) throw Error('Meetgegevens momenteel niet bereikbaar');
+    const result=await response.json();
+    const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='schaduwanalyse-bitvavo.json';link.click();URL.revokeObjectURL(url);
+    target.textContent='Meetgegevens gedownload.';
+  } catch(error) {target.textContent=error.message;}
+});
+
 function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" }) : "—"; }
 
 async function loadStatus() {
@@ -133,6 +145,7 @@ async function loadStatus() {
     }).join(' · ') + '</p>').join('');
   if (ledger.timingAudit) document.querySelector('#data-status').textContent += ' · Gemeten sinds ' + dateTime(ledger.timingAudit.since) + ': ' + ledger.timingAudit.checks + ' scans, ' + ledger.timingAudit.missed + ' gemiste verwachte scans (geen uitgevoerde controles).';
   renderHistory(ledger);
+  renderResearch(data.research);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
     ? ledger.awaitingScheduler ? "Nieuwe fictieve week voorbereid; wacht op zes servercontroles met maximaal 75 seconden tussenruimte." : ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? (delayed ? "Papercontrole achterstallig · planner controleren." : "Autonome papercontrole actief · geen echte orders.") : "Klaar; de eerste geplande controle start de proefweek."
@@ -264,11 +277,26 @@ function renderHistory(ledger) {
   ).join('') : '<p>Nog geen gebeurtenissen geregistreerd.</p>';
 }
 
+function renderResearch(research) {
+  const target=document.querySelector('#research-results');
+  document.querySelector('#research-status').textContent=research?.status || 'Nog geen metingen';
+  if (!research?.episodes) {target.textContent='De analyse begint bij het volgende gepubliceerde fictieve signaal. Oude trades worden niet achteraf ingevuld.';return;}
+  const variants={earlyTarget:'Eerder verkopen: koersdoel +2%',structuralExit:'Koersstructuur: hoge RSI alleen telt niet',longerTarget:'Langer vasthouden: koersdoel +8%'};
+  const amount=n=>Number.isFinite(n)?euro.format(n):'—';
+  target.innerHTML='<p>Sinds '+dateTime(research.since)+' · '+research.episodes+' signalen · '+research.completed+' volledig vergelijkbare afgesloten gevallen · '+research.incomplete+' met ontbrekende controles.</p>'+
+    '<p>Bitvavo-controles: '+research.quoteChecks+' · ontbrekende verse biedprijzen: '+research.missingQuotes+'. Baseline resultaat van vergelijkbare gevallen: '+amount(research.actualNet)+'. Bij 0,25% in plaats van 0,5% kosten per kant was het verschil op diezelfde koersen '+amount(research.feeHalfRateDifference)+'. Dit is uitsluitend een kostenscenario.</p>'+
+    Object.entries(variants).map(([key,label])=>'<p><strong>'+escapeHtml(label)+'</strong> · '+(research.variants?.[key]?.count||0)+' gevallen · schaduwresultaat '+amount(research.variants?.[key]?.net)+' · verschil met dezelfde officiële trades '+amount(research.variants?.[key]?.differenceFromActual)+'</p>').join('')+
+    '<h3>Instap bij +2% of later?</h3><p>24u netto bied/laat-observaties, zonder fictieve aankoop:</p>'+
+    Object.entries(research.cohorts||{}).map(([key,row])=>'<p>'+escapeHtml(key)+' verandering in 24u · '+row.count+' meetpunten · gemiddeld na 24u '+(row.average24hNetPercent===null?'onvoldoende gegevens':pct.format(row.average24hNetPercent)+'%')+'</p>').join('')+
+    '<h3>Wat de analyse nu leert</h3>'+(research.insights||[]).map(i=>'<p>'+escapeHtml(i)+'</p>').join('')+
+    '<p>'+escapeHtml(research.warning||'')+'</p>';
+}
+
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => {
     document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
     document.querySelector('#view-overview').hidden = button.dataset.view !== 'overview';
     document.querySelector('#view-history').hidden = button.dataset.view !== 'history';
+    document.querySelector('#view-research').hidden = button.dataset.view !== 'research';
   });
 });
-

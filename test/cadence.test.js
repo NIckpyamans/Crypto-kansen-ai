@@ -24,6 +24,21 @@ test('only spaced authenticated server heartbeats qualify; long gap blocks entri
   assert.equal(state.cadence.ready,false);
   assert.equal(state.cadence.delayed,1);
 });
+test('observed 80s then 40s scheduler jitter keeps six distinct trusted calls; missed minute resets', () => {
+  let state=prepareWeek({...initialLedger(),reviewedAt:1});
+  for(const at of [100000,160000,220000,300000,340000,402000]) state=heartbeat(state,at,true);
+  assert.equal(state.cadence.streak,6);
+  assert.equal(state.cadence.ready,true);
+  assert.equal(state.cadence.delayed,0);
+  assert.equal(state.cadence.recentLongGaps[0].gapMs,80000);
+  state=heartbeat(state,422000,true); // retry too soon cannot manufacture a heartbeat
+  assert.equal(state.cadence.checks,6);
+  state=heartbeat(state,522000,true); // actual missed minute still blocks new entries
+  assert.equal(state.cadence.streak,1);
+  assert.equal(state.cadence.ready,false);
+  assert.equal(state.cadence.delayed,1);
+  assert.equal(state.cadence.recentLongGaps.at(-1).gapMs,120000);
+});
 test('idle scans five minutes; pending and open positions one minute', () => {
   const state={lastCheck:{checkedAt:1000}};
   assert.equal(scanDue(state,61000),false);

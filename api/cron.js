@@ -4,6 +4,7 @@ import { advancePaperTrial } from "../lib/engine.js";
 import { collectMarket } from "../lib/market.js";
 import { initialLedger } from "../lib/paper.js";
 import { recordCheck } from "../lib/review.js";
+import { updateResearch } from "../lib/research.js";
 import { requirePaperCheck } from "../lib/security.js";
 import { loadState, saveState, storeAvailable, acquirePaperLock, releasePaperLock } from "../lib/store.js";
 
@@ -29,10 +30,13 @@ export default async function handler(request, response) {
       const contextRefresh = await refreshContext().catch(() => ({status:"refresh_failed"}));
       return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
-    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean), {trackedOnly:Boolean(state.position || state.pending)});
+    const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
+    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean),
+      {trackedOnly:Boolean(state.position || state.pending),researchSymbols:shadowSymbol?[shadowSymbol]:[]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);
+    updateResearch(next, state, market, evaluatedAt);
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

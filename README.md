@@ -26,3 +26,11 @@ Na de eerste geslaagde croncontrole begint de proefweek. Stort nog geen geld en 
 ## Controle
 
 Gebruik npm test, npm run check en npm run monitor:code.
+# Prospectieve schaduwanalyse (vanaf 28 september 2026)
+
+Het tabblad **Schaduwanalyse** vergelijkt uitsluitend nieuw gepubliceerde fictieve signalen: het bestaande +5%-doel en de huidige uitstap tegen een +2%-doel, een koersstructuuruitstap zonder RSI-bovengrens en een +8%-doel. De harde stop blijft in elk scenario actief; alle scenario's verlopen uiterlijk na 72 uur. Iedere uitkomst gebruikt later werkelijk ontvangen Bitvavo-biedprijzen, de oorspronkelijke instap en 0,5% gesimuleerde kosten per kant. Een apart scenario met 0,25% per kant toont uitsluitend de gevoeligheid voor kosten; het vertegenwoordigt geen gegarandeerd Bitvavo-tarief.
+
+Bij de top drie van de bestaande liquide voorselectie worden 24-uursbewegingen van 2–5% en 5–8% prospectief als *observatie* vastgelegd. De latere 1/4/24-uurswaarden zijn geen fictieve trades en impliceren geen voorspelling van een piek. Nieuwe noteringen krijgen dezelfde identiteit-, liquiditeit-, spread- en koershistoriecontroles. Er worden geen nieuwe marktabonnementen of model-API-aanroepen toegevoegd.
+
+Alle metingen zijn gescheiden van het officiële €5-paperregister opgeslagen in `state.research`; de auteur kan ruwe observaties downloaden via het afgeschermde `GET /api/research`. Per scan worden hooguit drie actuele candidates voor watchobservaties opgenomen; maximaal 80 recente signaalevaluaties en 90 watches blijven in het register om de gratis opslag en reactietijd te begrenzen. Download ruwe meetgegevens geregeld voor een langere onderzoeksperiode. Een onvolledige reeks of verouderde biedprijs telt niet mee als een complete vergelijkbare trade. De geautomatiseerde analyses wijzigen nooit zelf instap-, uitstap- of risicoregels en kunnen geen echte Bitvavo-order plaatsen.
+

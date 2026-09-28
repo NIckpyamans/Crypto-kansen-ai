@@ -20,6 +20,7 @@
       <nav class="view-tabs" aria-label="Pagina kiezen">
         <button type="button" data-view="overview" aria-pressed="true">Overzicht</button>
         <button type="button" data-view="history" aria-pressed="false">Handelingen</button>
+        <button type="button" data-view="research" aria-pressed="false">Schaduwanalyse</button>
       </nav>
       <div id="view-overview">
       <section class="grid summary" aria-label="Marktsamenvatting">
@@ -114,6 +115,15 @@
         <h3>Alle gebeurtenissen</h3>
         <div id="event-history"></div>
         <p>Echte handel is nog uitgeschakeld. Gewenst startbudget: €5, met hergebruik van gerealiseerde winst en aftrek van verliezen en kosten. Dit budget is nog niet als live handelslimiet geactiveerd.</p>
+      </section>
+      <section id="view-research" class="panel" hidden aria-label="Schaduwanalyse">
+        <h2>Schaduwanalyse</h2>
+        <p>Vergelijkt vanaf publicatie van een echt fictief signaal twee winstdoelen en een uitstap op koersstructuur. Bitvavo-biedprijzen, spread, 0,5% gesimuleerde kosten per kant en ontbrekende controles tellen mee. Geen extra fictieve trades of echte orders.</p>
+        <p id="research-status" role="status">Metingen laden…</p>
+        <div id="research-results"></div>
+        <button type="button" id="export-research">Download meetgegevens</button>
+        <p id="research-export-status" role="status"></p>
+        <p>Nieuwe munten worden eerst op identiteit, liquiditeit, spreiding en koershistorie gecontroleerd. Een 2% stijging is een observatie, geen koopadvies; pieken zijn niet betrouwbaar te voorspellen.</p>
       </section>
       <p id="error" role="alert"></p>
     </main>

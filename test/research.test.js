@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { updateResearch, researchSummary } from '../lib/research.js';
+import { prepareWeek } from '../lib/cadence.js';
 
 const t0=Date.parse('2026-09-28T09:00:00Z');
 const quote=(at,bid,ask=bid*1.001)=>({symbol:'SOL',at,bid,ask});
@@ -57,4 +58,13 @@ test('missing observations exclude incomplete comparisons; 2% watches never open
   assert.equal(state.research.watches.length,1);
   assert.equal(state.events.length,0);
   assert.equal(researchSummary(state.research).cohorts['2–5%'].count,0);
+});
+
+test('research observations survive a later trial reset without mixing paper balances',()=>{
+  const previous={events:[],reviewedAt:t0,mode:'paper',cash:4.2,realized:-0.8,
+    research:{version:1,since:t0,episodes:[{symbol:'SOL'}],watches:[]}};
+  const next=prepareWeek(previous);
+  assert.equal(next.cash,5);
+  assert.deepEqual(next.research,previous.research);
+  assert.equal(next.previousTrials.length,1);
 });

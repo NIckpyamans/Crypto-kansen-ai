@@ -47,7 +47,18 @@ export default async function handler(request, response) {
     // Prices/positions are evaluated and persisted before any slow context/news work.
     await releasePaperLock(lock); lock = null;
     const contextRefresh = trustedScheduler ? {status:"deferred_to_heartbeat"} : await refreshContext().catch(() => ({status:"refresh_failed"}));
-    console.info("paper_check", JSON.stringify({at:now,mode:market.health.scanMode,dataHealthy:market.health.ok,durationMs:evaluatedAt-now}));
+    const sourceKeys = {coingeckoGlobal:'global',coingeckoMarkets:'coins',bitvavoMarkets:'markets'};
+    const failedSources = Object.entries(market.health.sources).filter(([, healthy]) => !healthy).map(([source]) => {
+      const record = market.context.sources[sourceKeys[source] || source];
+      return {source,error:market.health.fetchErrors[source] || record?.error || null,fetchedAt:record?.fetchedAt || null};
+    });
+    console.info("paper_check", JSON.stringify({
+      at:now,mode:market.health.scanMode,dataHealthy:market.health.ok,entryReady:market.health.entryReady,
+      awaitingScheduler:Boolean(next.awaitingScheduler),position:next.position?.symbol||null,pending:next.pending?.symbol||null,
+      missingCritical:market.health.missingCritical,candidateCoverage:market.health.candidateCoverage,
+      failedSources,failedFrameCount:market.health.failedFrames.length,
+      failedFrames:market.health.failedFrames.slice(0,30),durationMs:evaluatedAt-now
+    }));
     return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
     console.error("paper_cron_failed", error);

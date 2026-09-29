@@ -1,6 +1,8 @@
 name: Read paper week review
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '15 7 * * *'
   push:
     branches: [main]
     paths: ['.github/workflows/paper-review.yml']
@@ -14,6 +16,8 @@ jobs:
       - name: Read fictitious ledger summary only
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_USER: ${{ secrets.APP_USER }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: |
           test -n "$CRON_SECRET"
           report=$(mktemp)
@@ -29,6 +33,24 @@ jobs:
           import json,os
           with open(os.environ['PAPER_REVIEW_REPORT']) as f: d=json.load(f)
           assert d.get('mode')=='paper' and d.get('liveTrading') is False
+          assert isinstance(d.get('sourceContext'),dict) and isinstance(d.get('cadence'),dict)
+          assert isinstance(d.get('diagnostics'),dict)
           keys=['sourceVersion','health','sourceContext','cadence','awaitingScheduler','strategyVersion','previousTrials','startedAt','endsAt','extensions','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable','timingAudit','publicationAudit']
           print('PAPER_REVIEW='+json.dumps({k:d.get(k) for k in keys}))
           PY
+          # Owner-only endpoint is read-only. Secrets are never printed.
+          if [ -n "$APP_USER" ] && [ -n "$APP_PASSWORD" ]; then
+            code=$(curl --silent --output "$report" --max-time 10 --write-out '%{http_code}' --user "$APP_USER:$APP_PASSWORD" 'https://crypto-kansen-ai.vercel.app/api/status')
+            test "$code" = "200"
+            python3 - <<'PY'
+          import json,os
+          with open(os.environ['PAPER_REVIEW_REPORT']) as f: d=json.load(f)
+          assert d.get('liveTrading') is False and d.get('ready') is True
+          assert isinstance(d.get('ledger',{}).get('cadence'),dict)
+          assert isinstance(d.get('ledger',{}).get('diagnostics'),dict)
+          assert isinstance(d.get('research'),dict)
+          print('OWNER_DASHBOARD_STATUS=ok')
+          PY
+          else
+            echo 'OWNER_DASHBOARD_STATUS=skipped_missing_github_owner_secrets'
+          fi

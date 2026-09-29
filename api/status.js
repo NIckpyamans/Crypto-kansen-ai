@@ -11,7 +11,8 @@ export default async function handler(request, response) {
   try {
     const ledger = await loadState(initialLedger);
     const {research, ...publicLedger} = ledger;
-    return response.status(200).json({ mode: "paper", liveTrading: false, ready: true, ledger: publicLedger, research: researchSummary(research) });
+    return response.status(200).json({ mode: "paper", liveTrading: false, ready: true, ledger: publicLedger, research: researchSummary(research),
+      integrations:{coingeckoDemoConfigured:Boolean(process.env.COINGECKO_DEMO_API_KEY)} });
   } catch (error) {
     return response.status(503).json({ error: "state_unavailable", message: error.message });
   }

@@ -54,6 +54,7 @@ export default async function handler(request, response) {
     });
     console.info("paper_check", JSON.stringify({
       at:now,mode:market.health.scanMode,dataHealthy:market.health.ok,entryReady:market.health.entryReady,
+      sourceFallback:market.health.sourceFallback,
       awaitingScheduler:Boolean(next.awaitingScheduler),position:next.position?.symbol||null,pending:next.pending?.symbol||null,
       missingCritical:market.health.missingCritical,candidateCoverage:market.health.candidateCoverage,
       failedSources,failedFrameCount:market.health.failedFrames.length,

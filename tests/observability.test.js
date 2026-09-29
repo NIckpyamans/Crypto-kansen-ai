@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {heartbeat} from '../lib/cadence.js';
 import {summarizeTimeFrame} from '../lib/technical.js';
 import {updateResearch,researchSummary} from '../lib/research.js';
+import {quoteEconomics} from '../lib/analyzer.js';
 
 test('trusted scheduler gaps are counted separately by Amsterdam day',()=>{
   let state={};
@@ -16,6 +17,15 @@ test('trusted scheduler gaps are counted separately by Amsterdam day',()=>{
   assert.equal(day.missed,1);
   assert.equal(day.longestGapMs,121000);
   assert.equal(day.delayed,1);
+  state=heartbeat(state,start+302000,true);
+  assert.equal(state.cadence.alert?.reason,'scheduler_delivery_gaps');
+});
+
+test('bid/ask cost preview explains gross and net before publication',()=>{
+  const preview=quoteEconomics({ask:100,bid:99.8,at:123},5);
+  assert.ok(preview.gross>preview.net);
+  assert.ok(preview.spreadEurAtSize>0);
+  assert.ok(Math.abs(preview.gross-preview.net-preview.fees)<1e-8);
 });
 
 test('insufficient closed candles retain last close time for diagnostic age',()=>{

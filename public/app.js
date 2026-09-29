@@ -3,6 +3,7 @@ const pct = new Intl.NumberFormat("nl-NL", { signDisplay: "always", maximumFract
 const EXECUTION_COST_RATE = 0.005;
 let latestLedger = null;
 let latestMarket = null;
+let coingeckoDemoConfigured = false;
 
 function candidateCard(item) {
   item = {...item, symbol: escapeHtml(item.symbol), name: escapeHtml(item.name)};
@@ -120,12 +121,14 @@ document.querySelector('#export-research').addEventListener('click',async()=>{
 });
 
 function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" }) : "—"; }
+function ageLabel(ms) { return Number.isFinite(ms) && ms >= 0 ? Math.round(ms/60000)+' min' : 'onbekend'; }
 
 async function loadStatus() {
   const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
   const ledger = data.ledger;
+  coingeckoDemoConfigured=Boolean(data.integrations?.coingeckoDemoConfigured);
   const diag = ledger.diagnostics;
   const labels = {awaiting_scheduler:'Wacht op minuutplanner',market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cross_exchange_divergence:'Kraken wijkt af',market_data_incomplete:'Marktdata onvolledig',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
   document.querySelector('#decision-status').textContent = diag
@@ -137,11 +140,16 @@ async function loadStatus() {
   const delayed = health && Date.now() - health.checkedAt > overdueMs;
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
     'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
+  const days=Object.entries(ledger.cadence?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
+  document.querySelector('#data-status').textContent += days.length ? ' · Planner per dag: '+days.map(([day,d])=>
+    `${day}: ${d.calls} geldige oproepen, ${d.missed} gemiste minuten, langste tussenruimte ${ageLabel(d.longestGapMs)}, ${d.dataFailures} afzonderlijke datastoringen`).join(' | ') : '';
   const frameNames = {fiveMinute:'5m', fifteenMinute:'15m', oneHour:'1u', fourHour:'4u', oneDay:'1d'};
   document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) =>
     '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + Object.entries(frameNames).map(([key,label]) => {
       const frame = technical[key];
-      return label + ': ' + (frame?.available ? 'OK (gesloten ' + dateTime(frame.closedAt) + ')' : 'niet beschikbaar (' + escapeHtml(frame?.reason || 'onbekend') + ')');
+      const age=frame?.closedAt ? 'gesloten '+dateTime(frame.closedAt)+' · leeftijd op scan '+ageLabel(frame.ageMs) : 'geen gesloten candle gemeten';
+      return label + ': ' + (frame?.available ? 'OK' : 'AFGEWEZEN: '+escapeHtml(frame?.reason || 'onbekend')+
+        (frame?.error ? ' · '+escapeHtml(frame.error) : '')+(frame?.count!==null&&frame?.count!==undefined?' · '+frame.count+' candles':''))+' ('+age+')';
     }).join(' · ') + '</p>').join('');
   if (ledger.timingAudit) document.querySelector('#data-status').textContent += ' · Gemeten sinds ' + dateTime(ledger.timingAudit.since) + ': ' + ledger.timingAudit.checks + ' scans, ' + ledger.timingAudit.missed + ' gemiste verwachte scans (geen uitgevoerde controles).';
   renderHistory(ledger);
@@ -192,8 +200,11 @@ async function loadAccount() {
 function renderSources(data) {
   const u=data.universe || {}, context=data.context || {};
   document.querySelector('#universe-status').textContent = `${u.activeEurMarkets || 0} actieve Bitvavo EUR-markten; ${u.coveredCoins || 0} munten in CoinGecko-voorselectie; ${u.matchedCoins || 0} gekoppeld; ${u.eligibleCount || 0} door identiteit-, categorie-, volume- en spreadfilter. Maximaal 12 krijgen volledige koersreeksen per scan.`;
-  document.querySelector('#source-budget').textContent = 'CoinGecko-context elk uur gedeeld opgeslagen; maximaal 8 aanvragen per verversing (circa 5.760 per 30 dagen). Tarieflimieten en storingen kunnen beschikbaarheid beperken.';
-  document.querySelector('#source-status').innerHTML = Object.entries(context.sources || {}).map(([name,r]) => '<p><strong>'+escapeHtml(name)+'</strong>: '+(r.fresh?'binnen geldigheid':'ontbreekt/verouderd')+' · opgehaald '+dateTime(r.fetchedAt)+(r.error?' · laatste fout: '+escapeHtml(r.error):'')+'</p>').join('');
+  document.querySelector('#source-budget').textContent = 'CoinGecko Demo-sleutel: '+(coingeckoDemoConfigured?'ingesteld (werking blijkt uit volgende bronverversing)':'niet ingesteld')+' · context elk uur gedeeld opgeslagen; maximaal 8 aanvragen per verversing (circa 5.760 per 30 dagen).';
+  document.querySelector('#source-status').innerHTML = Object.entries(context.sources || {}).map(([name,r]) => '<p><strong>'+escapeHtml(name)+'</strong>: '+(r.fresh?'binnen geldigheid':'ontbreekt/verouderd')+
+    ' · laatste succes '+dateTime(r.fetchedAt)+' · laatste poging '+dateTime(r.attemptedAt)+' · fout '+escapeHtml(r.error||'geen')+
+    ' · terugval '+escapeHtml(r.fallback||'geen')+'</p>').join('')+
+    '<p>Actieve marktterugval: '+escapeHtml(data.health?.sourceFallback||'geen')+' · Bitvavo-koersfout: '+escapeHtml(data.health?.fetchErrors?.bitvavoQuotes||'geen')+'</p>';
   const labels={consistent:'koersen sluiten aan',divergent:'afwijking boven 2%: blokkeert nieuwe instap',unavailable:'niet beschikbaar',not_covered:'geen eenduidige EUR-koppeling'};
   document.querySelector('#cross-checks').innerHTML=Object.entries(data.health?.externalChecks||{}).map(([symbol,c])=>'<p>'+escapeHtml(symbol)+' · '+escapeHtml(labels[c.status]||c.status)+(Number.isFinite(c.differencePercent)?' · afwijking '+pct.format(c.differencePercent)+'%':'')+' · '+dateTime(c.checkedAt)+'</p>').join('')+'<p>Referentiecontrole; uitsluitend Bitvavo bied/laat wordt gebruikt voor fictieve transacties. Ontbrekende Kraken-dekking telt niet als bevestiging.</p>';
   document.querySelector('#trending-context').textContent='Trending: '+((context.trending||[]).map(c=>c.name+' ('+c.symbol+')').join(', ')||'niet beschikbaar');
@@ -281,11 +292,11 @@ function renderResearch(research) {
   const target=document.querySelector('#research-results');
   document.querySelector('#research-status').textContent=research?.status || 'Nog geen metingen';
   if (!research?.episodes) {target.textContent='De analyse begint bij het volgende gepubliceerde fictieve signaal. Oude trades worden niet achteraf ingevuld.';return;}
-  const variants={earlyTarget:'Eerder verkopen: koersdoel +2%',structuralExit:'Koersstructuur: hoge RSI alleen telt niet',longerTarget:'Langer vasthouden: koersdoel +8%'};
+  const variants={earlyTarget:'Eerder verkopen: koersdoel +2%',fivePercentTarget:'Koersdoel +5%',structuralExit:'Koersstructuur: hoge RSI alleen telt niet',longerTarget:'Langer vasthouden: koersdoel +8%'};
   const amount=n=>Number.isFinite(n)?euro.format(n):'—';
   target.innerHTML='<p>Sinds '+dateTime(research.since)+' · '+research.episodes+' signalen · '+research.completed+' volledig vergelijkbare afgesloten gevallen · '+research.incomplete+' met ontbrekende controles.</p>'+
-    '<p>Bitvavo-controles: '+research.quoteChecks+' · ontbrekende verse biedprijzen: '+research.missingQuotes+'. Baseline resultaat van vergelijkbare gevallen: '+amount(research.actualNet)+'. Bij 0,25% in plaats van 0,5% kosten per kant was het verschil op diezelfde koersen '+amount(research.feeHalfRateDifference)+'. Dit is uitsluitend een kostenscenario.</p>'+
-    Object.entries(variants).map(([key,label])=>'<p><strong>'+escapeHtml(label)+'</strong> · '+(research.variants?.[key]?.count||0)+' gevallen · schaduwresultaat '+amount(research.variants?.[key]?.net)+' · verschil met dezelfde officiële trades '+amount(research.variants?.[key]?.differenceFromActual)+'</p>').join('')+
+    '<p>Bitvavo-controles: '+research.quoteChecks+' · ontbrekende verse biedprijzen: '+research.missingQuotes+'. Baseline bruto '+amount(research.actualGross)+'; netto '+amount(research.actualNet)+'; kosten en spread '+amount(research.actualCostDrag)+'; bruto positief maar netto negatief: '+(research.actualPositiveGrossNegativeNet||0)+' gevallen. Bij 0,25% in plaats van 0,5% kosten per kant was het verschil op diezelfde koersen '+amount(research.feeHalfRateDifference)+'. Dit is uitsluitend een kostenscenario.</p>'+
+    Object.entries(variants).map(([key,label])=>'<p><strong>'+escapeHtml(label)+'</strong> · '+(research.variants?.[key]?.count||0)+' gevallen · bruto '+amount(research.variants?.[key]?.gross)+' · netto '+amount(research.variants?.[key]?.net)+' · kosten/spread '+amount(research.variants?.[key]?.costDrag)+' · bruto winst/netto verlies '+(research.variants?.[key]?.positiveGrossNegativeNet||0)+' · verschil met dezelfde officiële trades '+amount(research.variants?.[key]?.differenceFromActual)+'</p>').join('')+
     '<h3>Instap bij +2% of later?</h3><p>24u netto bied/laat-observaties, zonder fictieve aankoop:</p>'+
     Object.entries(research.cohorts||{}).map(([key,row])=>'<p>'+escapeHtml(key)+' verandering in 24u · '+row.count+' meetpunten · gemiddeld na 24u '+(row.average24hNetPercent===null?'onvoldoende gegevens':pct.format(row.average24hNetPercent)+'%')+'</p>').join('')+
     '<h3>Wat de analyse nu leert</h3>'+(research.insights||[]).map(i=>'<p>'+escapeHtml(i)+'</p>').join('')+

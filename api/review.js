@@ -9,7 +9,7 @@ export default async function handler(request, response) {
   if (request.method !== 'GET') return response.status(405).json({error:'method_not_allowed'});
   try {
     const [state, context] = await Promise.all([loadState(initialLedger), readContext()]);
-    const sourceStatus = Object.fromEntries(Object.entries(context?.sources || {}).map(([k,r])=>[k,{fetchedAt:r.fetchedAt,error:r.error,fresh:sourceFresh(r,Date.now())}]));
+    const sourceStatus = Object.fromEntries(Object.entries(context?.sources || {}).map(([k,r])=>[k,{fetchedAt:r.fetchedAt,attemptedAt:r.attemptedAt,error:r.error,fresh:sourceFresh(r,Date.now())}]));
     return response.status(200).json({...paperReview(state),sourceContext:{attemptedAt:context?.attemptedAt,sourceStatus,
       news:context?.news||[],trending:context?.sources?.trending?.data||[],sectors:context?.sources?.sectors?.data||[],budget:context?.coingeckoBudget}});
   }

@@ -6,6 +6,7 @@ let latestMarket = null;
 let coingeckoDemoConfigured = false;
 
 function candidateCard(item) {
+  const economics=item.economics;
   item = {...item, symbol: escapeHtml(item.symbol), name: escapeHtml(item.name)};
   const reasons = [
     item.liquid ? "voldoende liquiditeit" : "liquiditeit onvoldoende",
@@ -19,7 +20,7 @@ function candidateCard(item) {
     '</strong><span class="' + (item.change24h >= 0 ? "positive" : "negative") + '">' +
     pct.format(item.change24h) + "%</span><small>score " + item.score + "/100 · " +
     (item.status === "confirmed-watch" ? "technisch bevestigd, wacht op koopzone" : "watchlist") +
-    "</small></div></article>";
+    "</small>"+(economics?'<small>Bitvavo spread '+pct.format(economics.spreadPercent)+'% ('+euro.format(economics.spreadEurAtSize)+' bij inzet '+euro.format(economics.allocation)+') · bij indicatieve +5%: bruto '+euro.format(economics.gross)+', kosten '+euro.format(economics.fees)+', netto '+euro.format(economics.net)+' · geen gepubliceerde instap</small>':'')+"</div></article>";
 }
 
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -143,6 +144,13 @@ async function loadStatus() {
   const days=Object.entries(ledger.cadence?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
   document.querySelector('#data-status').textContent += days.length ? ' · Planner per dag: '+days.map(([day,d])=>
     `${day}: ${d.calls} geldige oproepen, ${d.missed} gemiste minuten, langste tussenruimte ${ageLabel(d.longestGapMs)}, ${d.dataFailures} afzonderlijke datastoringen`).join(' | ') : '';
+  if (ledger.cadence?.alert && days[0]?.[0]===ledger.cadence.alert.day)
+    document.querySelector('#data-status').textContent += ' · WAARSCHUWING: herhaald gemiste minuutoproepen door de planner; nieuwe instappen vereisen opnieuw zes geldige controles.';
+  const pctFailure=r=>r?.checks ? Math.round(100*r.failures/r.checks)+'% ('+r.failures+'/'+r.checks+')' : 'geen metingen';
+  const daily=Object.entries(diag?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
+  document.querySelector('#decision-status').textContent += daily.length ? ' · Dagelijkse bron-/candle-uitval: '+daily.map(([day,row])=>
+    day+' · bronnen '+Object.entries(row.sources).map(([key,r])=>key+' '+pctFailure(r)).join(', ')+
+    ' · candles '+Object.entries(row.intervals).map(([key,r])=>({fiveMinute:'5m',fifteenMinute:'15m',oneHour:'1u',fourHour:'4u',oneDay:'1d'}[key]||key)+' '+pctFailure(r)).join(', ')).join(' | ') : '';
   const frameNames = {fiveMinute:'5m', fifteenMinute:'15m', oneHour:'1u', fourHour:'4u', oneDay:'1d'};
   document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) =>
     '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + Object.entries(frameNames).map(([key,label]) => {
@@ -200,7 +208,9 @@ async function loadAccount() {
 function renderSources(data) {
   const u=data.universe || {}, context=data.context || {};
   document.querySelector('#universe-status').textContent = `${u.activeEurMarkets || 0} actieve Bitvavo EUR-markten; ${u.coveredCoins || 0} munten in CoinGecko-voorselectie; ${u.matchedCoins || 0} gekoppeld; ${u.eligibleCount || 0} door identiteit-, categorie-, volume- en spreadfilter. Maximaal 12 krijgen volledige koersreeksen per scan.`;
-  document.querySelector('#source-budget').textContent = 'CoinGecko Demo-sleutel: '+(coingeckoDemoConfigured?'ingesteld (werking blijkt uit volgende bronverversing)':'niet ingesteld')+' · context elk uur gedeeld opgeslagen; maximaal 8 aanvragen per verversing (circa 5.760 per 30 dagen).';
+  document.querySelector('#source-budget').textContent = coingeckoDemoConfigured
+    ? 'CoinGecko Demo optioneel actief; maximaal 8 aanvragen per uur. Koersen en fictieve uitvoering blijven op Bitvavo.'
+    : 'Gratis route: Bitvavo voor EUR-koersen, CoinPaprika voor brede context en Kraken voor onafhankelijke controle. CoinGecko is optioneel en wordt zonder sleutel niet bevraagd.';
   document.querySelector('#source-status').innerHTML = Object.entries(context.sources || {}).map(([name,r]) => '<p><strong>'+escapeHtml(name)+'</strong>: '+(r.fresh?'binnen geldigheid':'ontbreekt/verouderd')+
     ' · laatste succes '+dateTime(r.fetchedAt)+' · laatste poging '+dateTime(r.attemptedAt)+' · fout '+escapeHtml(r.error||'geen')+
     ' · terugval '+escapeHtml(r.fallback||'geen')+'</p>').join('')+

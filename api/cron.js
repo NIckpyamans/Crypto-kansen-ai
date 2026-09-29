@@ -24,6 +24,7 @@ export default async function handler(request, response) {
     const trustedScheduler = request.headers['x-paper-scheduler'] === '1' &&
       request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
     const state = heartbeat(extendCurrentTrial(prepareWeek(await loadState(initialLedger)), now), now, trustedScheduler);
+    if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
     if (!scanDue(state, now)) {
       await saveState(state, lock);
       await releasePaperLock(lock); lock = null;

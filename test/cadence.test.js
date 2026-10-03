@@ -20,9 +20,11 @@ test('only spaced authenticated server heartbeats qualify; long gap blocks entri
   for(let i=1;i<=6;i++) state=heartbeat(state,i*60000,true);
   assert.equal(state.cadence.ready,true);
   assert.equal(state.awaitingScheduler,true); // health must separately pass
+  state.awaitingScheduler=false; // simulate a running trial after prior recovery
   state=heartbeat(state,1000000,true);
   assert.equal(state.cadence.ready,false);
   assert.equal(state.cadence.delayed,1);
+  assert.equal(state.awaitingScheduler,true); // a new long gap must re-arm the gate
 });
 test('observed 80s then 40s scheduler jitter keeps six distinct trusted calls; missed minute resets', () => {
   let state=prepareWeek({...initialLedger(),reviewedAt:1});

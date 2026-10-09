@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareWeek, extendCurrentTrial, heartbeat, scanDue } from '../lib/cadence.js';
+import { prepareWeek, continuePaper, extendCurrentTrial, heartbeat, scanDue } from '../lib/cadence.js';
 import { initialLedger } from '../lib/paper.js';
 import { advancePaperTrial } from '../lib/engine.js';
 
@@ -62,4 +62,25 @@ test('approved extra week is idempotent and preserves the live €5 ledger', () 
   assert.deepEqual(extendCurrentTrial(extended,Date.now()),extended);
   assert.equal(original.endsAt,originalEnd);
   assert.equal(extendCurrentTrial({...original,endsAt:originalEnd+1},Date.now()).endsAt,originalEnd+1);
+});
+
+test('continuous paper resumes only the known €5 ledger without reset or retroactive trades', () => {
+  const end=Date.parse('2026-10-06T12:11:07.512Z');
+  const now=end+3*86400000;
+  const prior={...initialLedger(),startedAt:end-14*86400000,endsAt:end,reviewedAt:end,
+    paused:true,cash:3.58,realized:-1.42,wins:0,losses:29,strategyVersion:'fast-paper-1',
+    events:[{type:'published',at:end-1000,signal:{symbol:'SUI'}}]};
+  const continued=continuePaper(prior,now);
+  assert.equal(continued.endsAt,null); assert.equal(continued.cash,prior.cash);
+  assert.equal(continued.losses,29); assert.equal(continued.paused,false);
+  assert.equal(continued.awaitingScheduler,true);
+  assert.deepEqual(continued.events[0],prior.events[0]);
+  assert.equal(continued.events[1].at,now);
+  assert.deepEqual(continuePaper(continued,now+60000),continued);
+  assert.deepEqual(prior.events,[{type:'published',at:end-1000,signal:{symbol:'SUI'}}]);
+});
+test('wrong or absent paper register fails closed', () => {
+  assert.throws(() => continuePaper(initialLedger(),Date.now()), /paper_state_unrecognized/);
+  assert.throws(() => continuePaper({...initialLedger(),initialCash:20,startedAt:1,endsAt:Date.parse('2026-10-06T12:11:07.512Z')},Date.now()), /paper_state_unrecognized/);
+  assert.throws(() => continuePaper({...initialLedger(),startedAt:1,endsAt:2},Date.now()), /paper_continuation_unrecognized/);
 });

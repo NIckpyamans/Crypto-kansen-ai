@@ -5,7 +5,7 @@ import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
 import { requirePaperCheck } from "../lib/security.js";
-import { loadState, saveState, storeAvailable, acquirePaperLock, releasePaperLock } from "../lib/store.js";
+import { loadState, saveState, storeAvailable, acquirePaperLock, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
@@ -57,7 +57,7 @@ export default async function handler(request, response) {
       sourceFallback:market.health.sourceFallback,
       awaitingScheduler:Boolean(next.awaitingScheduler),position:next.position?.symbol||null,pending:next.pending?.symbol||null,
       missingCritical:market.health.missingCritical,candidateCoverage:market.health.candidateCoverage,
-      failedSources,failedFrameCount:market.health.failedFrames.length,
+      failedSources,ledgerWireBytes:storedPayloadBytes(next),failedFrameCount:market.health.failedFrames.length,
       failedFrames:market.health.failedFrames.slice(0,30),durationMs:evaluatedAt-now
     }));
     return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });

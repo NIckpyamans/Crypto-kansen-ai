@@ -18,7 +18,7 @@ De bestaande Upstash Free-database heeft volgens [Upstash Redis Pricing](https:/
 | Openbare projectnieuwsfeeds | Hoogstens eenmaal per uur; aparte herpoging bij fout | Contextcache | Alleen geparste, beperkte items; nooit handelsinput |
 | Externe planner of read-only review | Minuutoproepen respectievelijk op aanvraag | Cronresultaat of beveiligde beoordeling | Geen nieuwe koersreeksen of tweede register |
 
-De opslaglaag comprimeert grotere JSON-waarden voor het bestaande register en de broncache met gzip en leest oude ongecomprimeerde waarden nog steeds. De huidige Redis-sleutels en de logische JSON-inhoud blijven gelijk. Kleine waarden blijven ongecomprimeerd. Ongeldige of onleesbare registerdata leiden tot een fout; de app maakt dan geen nieuwe €5-balans aan.
+De opslaglaag comprimeert grotere JSON-waarden voor het bestaande register en de broncache met gzip en leest oude ongecomprimeerde waarden nog steeds. Na een geslaagde uurverversing vraagt een tussenliggende minuutcontrole hoogstens eenmaal per uur de grote broncache voor een eventuele nieuwsherpoging op; verdere minuten doen alleen kleine gedeelde claims. Een echte marktcontrole leest nog steeds de benodigde context. De huidige Redis-sleutels en de logische JSON-inhoud blijven gelijk. Kleine waarden blijven ongecomprimeerd. Ongeldige of onleesbare registerdata leiden tot een fout; de app maakt dan geen nieuwe €5-balans aan.
 
 ## Bandbreedte bewaken
 

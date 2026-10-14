@@ -47,12 +47,13 @@ test('stale context cannot acquire a fresh timestamp or approve entry',()=>{
 test('shared refresh claim bounds provider calls and scan does not fetch news or CoinGecko',async()=>{
  const original=globalThis.fetch, env={url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN};
  process.env.UPSTASH_REDIS_REST_URL='https://redis.test';process.env.UPSTASH_REDIS_REST_TOKEN='test';
- const db=new Map(), calls=[];
+ const db=new Map(), calls=[], redisCalls=[];
  const json=d=>({ok:true,json:async()=>d,text:async()=>JSON.stringify(d)});
  globalThis.fetch=async(url,options={})=>{
   calls.push(url);
   if(url==='https://redis.test') {
    const [op,key,value,...rest]=JSON.parse(options.body);
+   redisCalls.push([op,key]);
    if(op==='GET')return json({result:db.get(key)||null});
    if(op==='SET'){if(rest.includes('NX')&&db.has(key))return json({result:null});db.set(key,value);return json({result:'OK'});}
    throw Error(op);
@@ -74,6 +75,10 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
   const count=calls.filter(u=>u.includes('coingecko')).length;
   assert.ok(count<=8);
   assert.equal((await refreshContext(now+1)).status,'not_due');
+  const readsAfterFirstIdle=redisCalls.filter(([op])=>op==='GET').length;
+  assert.equal((await refreshContext(now+2)).status,'not_due');
+  assert.equal(redisCalls.filter(([op])=>op==='GET').length,readsAfterFirstIdle,
+    'a later idle heartbeat must not download the context or news cache again');
   assert.equal(calls.filter(u=>u.includes('coingecko')).length,count);
   calls.length=0;
   const market=await collectMarket(now,['BTC']);

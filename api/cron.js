@@ -4,6 +4,7 @@ import { advancePaperTrial } from "../lib/engine.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
+import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
 import { requirePaperCheck } from "../lib/security.js";
 import { loadState, saveState, storeAvailable, acquirePaperLock, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
@@ -32,11 +33,12 @@ export default async function handler(request, response) {
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean),
-      {trackedOnly:Boolean(state.position || state.pending),researchSymbols:shadowSymbol?[shadowSymbol]:[]});
+      {trackedOnly:Boolean(state.position || state.pending),researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);
     updateResearch(next, state, market, evaluatedAt);
+    updateFocusResearch(next, market, evaluatedAt);
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

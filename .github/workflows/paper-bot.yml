@@ -1,11 +1,13 @@
-name: Paper bot five-minute check
+name: Paper bot hourly fallback
 
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/paper-bot.yml']
   schedule:
-    - cron: "*/5 * * * *"
+    # The external authenticated minute scheduler remains primary. This is
+    # an untrusted fallback, never a substitute for six minute heartbeats.
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -52,3 +54,4 @@ jobs:
               print('::warning::Last paper scan used incomplete data; inspect source freshness and scheduler cadence.')
           PY
           test "$code" = "200"
+

@@ -34,7 +34,7 @@ export default async function handler(request, response) {
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean),
-      {storageLane:'sources',trackedOnly:Boolean(state.position || state.pending),researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
+      {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly:Boolean(state.position || state.pending),researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);

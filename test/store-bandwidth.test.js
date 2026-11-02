@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { budgetMock } from './budget-mock.js';
 import { encodeStoredJson, decodeStoredJson, storedPayloadBytes, loadState, saveState, readSource, writeSource, acquirePaperLock, releasePaperLock } from '../lib/store.js';
 
 const ledger = {
@@ -30,6 +31,8 @@ test('same ledger and source keys survive a legacy read and compressed write und
     assert.equal(url,'https://redis.test');
     const parts=JSON.parse(options.body);
     calls.push(parts);
+    const budget=budgetMock(parts,data);
+    if(budget)return {ok:true,json:async()=>budget};
     const [op,k,value]=parts;
     let result;
     if(op==='GET') result=data.get(k)||null;
@@ -67,4 +70,5 @@ test('same ledger and source keys survive a legacy read and compressed write und
     if(oldToken===undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN=oldToken;
   }
 });
+
 

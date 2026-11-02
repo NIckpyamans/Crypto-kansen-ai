@@ -178,8 +178,8 @@ async function loadStatus() {
 }
 
 async function runPaperCheck() {
-  const response = await fetch("/api/cron", { headers: { Accept: "application/json", "X-Paper-Check": "1" } });
-  if (!response.ok) throw new Error("Fictieve marktcontrole is tijdelijk niet gelukt.");
+  // The authenticated minute scheduler owns execution. An open browser tab
+  // must not add duplicate full ledger read/write cycles.
   await loadStatus();
 }
 
@@ -250,8 +250,7 @@ async function load() {
 
 document.querySelector("#refresh").addEventListener("click", load);
 load();
-setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Botstatus momenteel niet bereikbaar.'; }); }, 60000);
-setInterval(() => { if (!document.hidden) runPaperCheck().catch(() => { document.querySelector('#data-status').textContent = 'Fictieve marktcontrole tijdelijk niet beschikbaar; nieuwe poging volgt automatisch.'; }); }, 5 * 60000);
+setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Status tijdelijk niet beschikbaar of leesbudget bereikt. Automatische schermverversing elke 15 minuten; zie tijd van laatste controle.'; }); }, 15 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPaperCheck().catch(() => {}); });
 runPaperCheck().catch(() => {});
 
@@ -321,3 +320,4 @@ document.querySelectorAll('[data-view]').forEach(button => {
     document.querySelector('#view-research').hidden = button.dataset.view !== 'research';
   });
 });
+

@@ -24,5 +24,27 @@ De opslaglaag comprimeert grotere JSON-waarden voor het bestaande register en de
 
 Een volledige registerwaarde gaat bij iedere minuutoproep ten minste één keer heen en één keer terug. Bij 1.440 oproepen per dag en 30 dagen is dat ruwweg `86.400 × registergrootte`, exclusief HTTP/Redis-overhead, locks, cacheverkeer en review. Een gemiddelde van 100 kB per overdracht zou dus al circa 8,6 GB per maand voor alleen het register zijn. De logregel `paper_check.ledgerWireBytes` toont de *gecodeerde registerwaarde* bij echte scans; dit is een schatting, **geen Upstash-factuurteller**. Gebruik Upstash Usage om werkelijk maandverbruik en de resetdatum te controleren.
 
-De app haalt niet vaker marktdata op om een opslagblokkade te compenseren, laat positiebewaking of registerupdates niet vallen om bandbreedte te sparen, en schakelt bij opslagfouten veilig uit. Een verlopen/suspended maandquotum vereist herstel van **dezelfde** database via Upstash; maak geen tweede database om de proef door te laten lopen. Echt handelen blijft uit.
+## Dagbudget vanaf november 2026
+
+De bestaande database wordt opnieuw gebruikt. Per UTC-dag zijn er drie gedeelde, atomair gecontroleerde budgetten, over alle serverless instanties heen:
+
+| Doel | Maximum bytes/dag (decimaal) | Gereserveerde Redis-commando's/dag |
+| --- | ---: | ---: |
+| Oorspronkelijk paperregister, uitvoering en hartslag | 200.000.000 | 13.500 |
+| Benodigde broncontext en uurverversing | 40.000.000 | 2.000 |
+| Alleen-lezen dashboard, exports en review | 10.000.000 | 500 |
+| Totaal | 250.000.000 (250 MB) | 16.000 |
+
+De dagruimte komt geleidelijk vrij, met één uur speelruimte voor korte pieken. Ongebruikte dagen worden niet opgeteld. Zelfs 31 volle dagbudgetten zijn maximaal **7,75 GB**, met **2,25 GB reserve** onder 10 GB. De commandobegroting is maximaal 496.000 per 31 dagen, inclusief Lua-interne operaties en vooraf gereserveerde commits. Dit zijn conservatieve app-reserveringen: geen exacte Upstash Usage-teller. Verkeer vóór deze uitrol, consolegebruik, andere clients, geweigerde kleine aanvragen, foutafhandeling en providerboekhouding vallen buiten deze telling. Controleer daarom werkelijk maandverbruik en de exacte resetdatum in Upstash Usage; de app claimt geen garantie over onbekend extern verkeer.
+
+De meter staat als kleine operationele waarde onder `crypto-kansen-ai:traffic:v1:YYYY-MM-DD` (90 dagen TTL), strikt buiten het oorspronkelijke financiële register. Alleen daggebruik wordt daar bijgehouden; saldo, posities en historie blijven in dezelfde oorspronkelijke registersleutel. Het register en de cache blijven verliesloos gecomprimeerd. Oude gewone JSON blijft leesbaar. Er worden geen financiële bijdragen geboekt.
+
+Een cronaankomst reserveert het lezen én de daaropvolgende normale opslag atomair vóór het register wordt teruggestuurd. Eén MGET leest register, gecomprimeerde context, nieuws en budget samen; de compacte context wordt zonder extra Redis-aanvraag gebruikt voor zowel vijfminuten- als minuutscans. Alle bytes daarvan vallen onder het paperbudget. Opslaan en het vrijgeven van het bestaande lock worden gecombineerd. Zo kost één normale volledige cyclus acht commando's inclusief interne Lua-aanroepen; 1.440 minuutoproepen plus 24 uurback-ups kosten samen 11.712, onder 13.500. Groeit de opgeslagen waarde sterk, dan wordt extra ruimte met een kleine aanvraag gereserveerd vóór de grotere upload. Grote cachewrites krijgen eveneens eerst een kleine budgetcontrole. Dashboardlezingen kunnen het paperbudget niet opmaken. Een werkelijke scan probeert alleen een uurverversing als de context minstens een uur oud is of ontbreekt. Daarvoor is het afzonderlijke bronbudget beschikbaar.
+
+Het geopende dashboard voert geen extra cronrondes meer uit en leest zijn status automatisch elke vijftien minuten; de getoonde controletijden blijven zichtbaar. De GitHub-back-up loopt eenmaal per uur, zonder vertrouwde schedulerheader. De externe vertrouwde minuutplanner en de bestaande vijfminuten-/minuutfrequenties van de bot worden hierdoor niet veranderd. Zolang de primaire planner niet terug is, zijn GitHub-back-upscans onvoldoende voor het vrijgeven van instappen.
+
+Bij een budgetweigering wordt geen succesvol uitgevoerde controle geclaimd: de fout is `persistent_store_daily_budget_exhausted`, met de betreffende categorie. Nieuwe instappen vereisen nog steeds verse data en zes vertrouwde heartbeats. Is het bronbudget uitgeput, dan zijn broncontext/instappen mogelijk onvolledig; Bitvavo-prijsbewaking voor een bestaande positie blijft in de gewone minuutscan beschikbaar. Is het paperbudget zelf uitgeput, dan kan ook fictieve positiebewaking niet worden gegarandeerd en is actie nodig; er worden geen hartslagen of trades verzonnen. Echte handel blijft uit en risicolimieten veranderen niet.
+
+De beveiligde `/api/review` en de dagelijkse read-only workflow tonen `storageBudget`, inclusief daggebruik per categorie, plafonds en de waarschuwing dat Upstash Usage gezaghebbend blijft. De workflow toont ook de afzonderlijke prospectieve SOL/SUI-meting.
+
 

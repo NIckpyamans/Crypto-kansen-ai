@@ -39,7 +39,7 @@ test('real Redis: atomic daily budgets, concurrent calls, locked lossless update
       assert.equal(await redisTestCommand(['GET',key+':lock']),null);
       await assert.rejects(commitPaperCycle({...state,cash:99},cycle),/paper_lock_expired/);
       const stamp=Date.parse('2026-11-03T23:59:59Z');
-      await redisTestCommand(['SET',budgetKey(stamp),JSON.stringify({dashboard:{bytes:9990000,commands:0}})]);
+      await redisTestCommand(['SET',budgetKey(stamp),JSON.stringify({dashboard:{bytes:9900000,commands:0}})]);
       const request=()=>budgetRequest('return true',[],[],{lane:'dashboard',commands:3,extraBytes:60000,now:stamp});
       const results=await Promise.all(Array.from({length:8},()=>redisTestCommand(request()).then(JSON.parse)));
       assert.equal(results.filter(x=>!x.denied).length,1,'parallel callers share one counter');

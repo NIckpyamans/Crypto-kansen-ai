@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { budgetMock } from './budget-mock.js';
 import {discoverUniverse} from '../lib/universe.js';
 import {compareKraken} from '../lib/kraken.js';
 import {parseNews,NEWS_FEEDS} from '../lib/news.js';
@@ -52,7 +53,9 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
  globalThis.fetch=async(url,options={})=>{
   calls.push(url);
   if(url==='https://redis.test') {
-   const [op,key,value,...rest]=JSON.parse(options.body);
+   const parts=JSON.parse(options.body);
+   const budget=budgetMock(parts,db);if(budget)return json(budget);
+   const [op,key,value,...rest]=parts;
    redisCalls.push([op,key]);
    if(op==='GET')return json({result:db.get(key)||null});
    if(op==='SET'){if(rest.includes('NX')&&db.has(key))return json({result:null});db.set(key,value);return json({result:'OK'});}
@@ -101,3 +104,4 @@ test('public feed redirects stay on the configured origin',async()=>{
   await assert.rejects(publicFetch('https://blog.ethereum.org/feed.xml',{text:true}),/cross_origin_redirect/);
  } finally{globalThis.fetch=original;}
 });
+

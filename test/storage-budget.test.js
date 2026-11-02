@@ -7,6 +7,7 @@ import { redisTestCommand } from './redis-test-client.js';
 test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
   assert.equal(MAX_31_DAY_BYTES,7750000000);
   assert.equal(Object.values(STORAGE_LIMITS).reduce((n,x)=>n+x.commands,0)*31,496000);
+  assert.ok((1440+24)*8 < STORAGE_LIMITS.paper.commands,'full minute scheduler plus hourly backup fits every day');
   assert.notEqual(budgetKey(Date.parse('2026-11-02T23:59:59Z')),budgetKey(Date.parse('2026-11-03T00:00:00Z')));
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T00:00:00Z')),1000);
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T12:00:00Z')),13000);
@@ -47,6 +48,14 @@ test('real Redis: atomic daily budgets, concurrent calls, locked lossless update
       assert.equal(JSON.parse(next).denied,undefined,'next day receives only its own fixed allowance');
       await writeSource('context',{data:'abc'.repeat(10000)});
       assert.deepEqual(await readSources(['context','missing']),[{data:'abc'.repeat(10000)},null]);
+      const sourceBefore=JSON.parse(await redisTestCommand(['GET',budgetKey()])).sources.commands;
+      for(let i=0;i<6;i++){
+        const minute=await beginPaperCycle();
+        assert.deepEqual(minute.context,{data:'abc'.repeat(10000)});
+        await commitPaperCycle(state,minute);
+      }
+      const meter=JSON.parse(await redisTestCommand(['GET',budgetKey()]));
+      assert.equal(meter.sources.commands,sourceBefore,'six tracked minute cycles use no separate source-lane reads');
       const dayKey=budgetKey();
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:40000000,commands:0},paper:{bytes:0,commands:0},dashboard:{bytes:0,commands:0}})]);
       const before=calls.length;

@@ -45,6 +45,7 @@ jobs:
           assert data.get('mode') == 'paper' and data.get('liveTrading') is False
           print('Cadence:', data.get('cadence'))
           print('Awaiting scheduler:', data.get('awaitingScheduler'))
+          print('Context refresh:', data.get('contextRefresh'))
           # A successful paper execution is distinct from complete market data.
           # Data warnings remain visible; entry guards are candidate-specific.
           assert data.get('executionOk') is True

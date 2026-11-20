@@ -52,6 +52,7 @@ export default async function handler(request, response) {
     const contextRefresh = !market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000
       ? await refreshContext().catch(error => ({status:'refresh_failed',reason:error.message}))
       : {status:'not_due'};
+    if (contextRefresh.status !== 'not_due') console.info('paper_context_refresh', JSON.stringify(contextRefresh));
     const sourceKeys = {coingeckoGlobal:'global',coingeckoMarkets:'coins',bitvavoMarkets:'markets'};
     const failedSources = Object.entries(market.health.sources).filter(([, healthy]) => !healthy).map(([source]) => {
       const record = market.context.sources[sourceKeys[source] || source];

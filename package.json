@@ -3,11 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
     "check": "node --check api/app.js && node --check api/cron.js && node --check api/market.js && node --check api/status.js && node --check lib/analyzer.js && node --check lib/engine.js && node --check lib/paper.js && node --check lib/technical.js && node --check public/app.js",
     "monitor:code": "node scripts/code-quality-audit.js"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.12.1"
   }
 }

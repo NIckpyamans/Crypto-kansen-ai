@@ -35,7 +35,7 @@ jobs:
           assert d.get('mode')=='paper' and d.get('liveTrading') is False
           assert isinstance(d.get('sourceContext'),dict) and isinstance(d.get('cadence'),dict)
           assert isinstance(d.get('diagnostics'),dict)
-          keys=['sourceVersion','health','sourceContext','storageBudget','focusResearch','cadence','awaitingScheduler','strategyVersion','previousTrials','startedAt','endsAt','extensions','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable','timingAudit','publicationAudit']
+          keys=['sourceVersion','health','sourceContext','storageBudget','research','focusResearch','cadence','awaitingScheduler','strategyVersion','previousTrials','startedAt','endsAt','extensions','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable','timingAudit','publicationAudit']
           print('PAPER_REVIEW='+json.dumps({k:d.get(k) for k in keys}))
           PY
           # Owner-only endpoint is read-only. Secrets are never printed.

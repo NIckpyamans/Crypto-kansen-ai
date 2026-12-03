@@ -5,6 +5,13 @@ let latestLedger = null;
 let latestMarket = null;
 let coingeckoDemoConfigured = false;
 
+const entryReasons = {'volume-breakout':'uitbraak met volume', 'successful-retest':'steun houdt na terugtest',
+  'vertical-spike':'prijspiek niet najagen', 'quote-not-fresh':'geen verse bied- en laatprijs',
+  'wide-spread':'spread te breed', 'candles-missing':'koerskaarsen ontbreken', 'hour-conflict':'1u-trend bevestigt niet',
+  'trend-unconfirmed':'trend nog niet bevestigd', 'failed-retest':'terugtest is mislukt',
+  'too-far-from-level':'koers te ver van uitbraakniveau', 'level-not-held':'niveau houdt niet',
+  'false-breakout':'schijnuitbraak', 'no-confirmed-break':'nog geen bevestigde uitbraak',
+  'low-breakout-volume':'te weinig volume bij uitbraak'};
 function candidateCard(item) {
   const economics=item.economics;
   item = {...item, symbol: escapeHtml(item.symbol), name: escapeHtml(item.name)};
@@ -12,7 +19,8 @@ function candidateCard(item) {
     item.liquid ? "voldoende liquiditeit" : "liquiditeit onvoldoende",
     item.verticalMove ? "verticale beweging: niet najagen" : "geen verticale 24u-piek",
     item.technical?.aligned ? "5m/15m bevestigd met steun op 1u/4u/1d" : "tijdframes nog niet uitgelijnd",
-    item.technical?.volumeConfirmed ? "volume bevestigd" : "volume nog onder bevestiging"
+    item.technical?.volumeConfirmed ? "volume bevestigd" : "volume nog onder bevestiging",
+    item.entryRule ? 'Fictief instapfilter: '+(entryReasons[item.entryRule.reason]||'onbekend') : ''
   ];
   return '<article class="candidate"><div><span class="rank">' + item.symbol +
     "</span><h3>" + item.name + "</h3><p>" + reasons.join(" · ") +
@@ -299,7 +307,7 @@ function renderHistory(ledger) {
 
 function renderSetupStudy(study) {
   if (!study?.count) return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Nog geen meetpunten met gezonde marktdata.</p>';
-  const labels={trendFollowing:'Trend volgen',breakout:'Uitbraak',pullback:'Terugval in trend',meanReversion:'Terug naar gemiddelde',
+  const labels={allowed:'Door het nieuwe filter',blocked:'Alleen door het oude filter',trendFollowing:'Trend volgen',breakout:'Uitbraak',pullback:'Terugval in trend',meanReversion:'Terug naar gemiddelde',
     momentum:'Momentum',hammer:'Hammer',bullishEngulfing:'Bullish engulfing',bearishEngulfing:'Bearish engulfing',threeInsideUp:'Three inside up'};
   const values = horizons => [1,4,24].map(h=>{
     const value=horizons?.[h];
@@ -308,7 +316,7 @@ function renderSetupStudy(study) {
   const row = (label,horizons) => '<p><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(values(horizons))+'</p>';
   const group = (title,rows,suffix='') => '<h4>'+title+'</h4>'+Object.entries(rows||{}).map(([k,v])=>row((labels[k]||k)+suffix,v)).join('');
   return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Netto koersbeweging bij later ontvangen koersen voor maximaal drie liquide kandidaten per scan, na spread en 0,5% gesimuleerde kosten per kant. Geen orders; labels kunnen overlappen. Ook rode patronen worden alleen als observatie gemeten. Kleine aantallen zijn geen conclusie.</p>'+
-    row('Alle meetpunten (referentie)',study.baseline)+group('Strategieën',study.setups)+group('Kaarspatronen',study.patterns)+group('Nederlandse tijd',study.blocks,' uur');
+    row('Alle meetpunten (referentie)',study.baseline)+group('Strategieën',study.setups)+group('Kaarspatronen',study.patterns)+group('Nederlandse tijd',study.blocks,' uur')+group('Nieuw instapfilter versus eerdere regels',study.entryComparison);
 }
 
 function renderResearch(research) {

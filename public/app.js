@@ -297,10 +297,24 @@ function renderHistory(ledger) {
   ).join('') : '<p>Nog geen gebeurtenissen geregistreerd.</p>';
 }
 
+function renderSetupStudy(study) {
+  if (!study?.count) return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Nog geen meetpunten met gezonde marktdata.</p>';
+  const labels={trendFollowing:'Trend volgen',breakout:'Uitbraak',pullback:'Terugval in trend',meanReversion:'Terug naar gemiddelde',
+    momentum:'Momentum',hammer:'Hammer',bullishEngulfing:'Bullish engulfing',bearishEngulfing:'Bearish engulfing',threeInsideUp:'Three inside up'};
+  const values = horizons => [1,4,24].map(h=>{
+    const value=horizons?.[h];
+    return h+'u: '+(value?.count ? pct.format(value.averageNetPercent)+'% (n='+value.count+')' : 'nog geen data')+(value?.missed ? ', '+value.missed+' gemist' : '');
+  }).join(' · ');
+  const row = (label,horizons) => '<p><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(values(horizons))+'</p>';
+  const group = (title,rows,suffix='') => '<h4>'+title+'</h4>'+Object.entries(rows||{}).map(([k,v])=>row((labels[k]||k)+suffix,v)).join('');
+  return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Netto koersbeweging bij later ontvangen koersen voor maximaal drie liquide kandidaten per scan, na spread en 0,5% gesimuleerde kosten per kant. Geen orders; labels kunnen overlappen. Ook rode patronen worden alleen als observatie gemeten. Kleine aantallen zijn geen conclusie.</p>'+
+    row('Alle meetpunten (referentie)',study.baseline)+group('Strategieën',study.setups)+group('Kaarspatronen',study.patterns)+group('Nederlandse tijd',study.blocks,' uur');
+}
+
 function renderResearch(research) {
   const target=document.querySelector('#research-results');
   document.querySelector('#research-status').textContent=research?.status || 'Nog geen metingen';
-  if (!research?.episodes) {target.textContent='De analyse begint bij het volgende gepubliceerde fictieve signaal. Oude trades worden niet achteraf ingevuld.';return;}
+  if (!research?.since) {target.innerHTML=renderSetupStudy(null);return;}
   const variants={earlyTarget:'Eerder verkopen: koersdoel +2%',fivePercentTarget:'Koersdoel +5%',structuralExit:'Koersstructuur: hoge RSI alleen telt niet',longerTarget:'Langer vasthouden: koersdoel +8%'};
   const amount=n=>Number.isFinite(n)?euro.format(n):'—';
   target.innerHTML='<p>Sinds '+dateTime(research.since)+' · '+research.episodes+' signalen · '+research.completed+' volledig vergelijkbare afgesloten gevallen · '+research.incomplete+' met ontbrekende controles.</p>'+
@@ -309,7 +323,7 @@ function renderResearch(research) {
     '<h3>Instap bij +2% of later?</h3><p>24u netto bied/laat-observaties, zonder fictieve aankoop:</p>'+
     Object.entries(research.cohorts||{}).map(([key,row])=>'<p>'+escapeHtml(key)+' verandering in 24u · '+row.count+' meetpunten · gemiddeld na 24u '+(row.average24hNetPercent===null?'onvoldoende gegevens':pct.format(row.average24hNetPercent)+'%')+'</p>').join('')+
     '<h3>Wat de analyse nu leert</h3>'+(research.insights||[]).map(i=>'<p>'+escapeHtml(i)+'</p>').join('')+
-    '<p>'+escapeHtml(research.warning||'')+'</p>';
+    '<p>'+escapeHtml(research.warning||'')+'</p>'+renderSetupStudy(research.setupStudy);
 }
 
 document.querySelectorAll('[data-view]').forEach(button => {

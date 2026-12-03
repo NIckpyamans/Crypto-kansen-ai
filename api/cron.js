@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
@@ -14,7 +15,7 @@ export default async function handler(request, response) {
   if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
   const send = response.json.bind(response);
   response.json = body => send(request.headers['x-paper-scheduler'] === '1' && !body.error
-    ? {mode:'paper',liveTrading:false,executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,contextRefresh:body.contextRefresh?.status}
+    ? {mode:'paper',liveTrading:false,executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,contextRefresh:body.contextRefresh?.status}
     : body);
   let lock;
   try {
@@ -49,10 +50,22 @@ export default async function handler(request, response) {
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.
-    const contextRefresh = !market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000
-      ? await refreshContext().catch(error => ({status:'refresh_failed',reason:error.message}))
-      : {status:'not_due'};
-    if (contextRefresh.status !== 'not_due') console.info('paper_context_refresh', JSON.stringify(contextRefresh));
+    let contextRefresh = {status:'not_due',reason:'cached_attempt_is_recent'};
+    if (!market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000) {
+      const refresh = refreshContext()
+        .catch(error => ({status:'refresh_failed',reason:error.message}))
+        .then(result => {
+          if (result.status !== 'not_due') console.info('paper_context_refresh', JSON.stringify(result));
+          return result;
+        });
+      if (process.env.VERCEL === '1') {
+        // Keep slow provider requests off the 30-second scheduler response.
+        waitUntil(refresh);
+        contextRefresh = {status:'queued'};
+      } else {
+        contextRefresh = await refresh;
+      }
+    }
     const sourceKeys = {coingeckoGlobal:'global',coingeckoMarkets:'coins',bitvavoMarkets:'markets'};
     const failedSources = Object.entries(market.health.sources).filter(([, healthy]) => !healthy).map(([source]) => {
       const record = market.context.sources[sourceKeys[source] || source];

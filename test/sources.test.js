@@ -4,7 +4,7 @@ import { budgetMock } from './budget-mock.js';
 import {discoverUniverse} from '../lib/universe.js';
 import {compareKraken} from '../lib/kraken.js';
 import {parseNews,NEWS_FEEDS} from '../lib/news.js';
-import {sourceFresh,refreshContext} from '../lib/source-context.js';
+import {sourceFresh,refreshContext,readContext} from '../lib/source-context.js';
 import {collectMarket} from '../lib/market.js';
 import {initialLedger,publish} from '../lib/paper.js';
 const now=1790080000000;
@@ -49,6 +49,7 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
  const original=globalThis.fetch, env={url:process.env.UPSTASH_REDIS_REST_URL,token:process.env.UPSTASH_REDIS_REST_TOKEN};
  process.env.UPSTASH_REDIS_REST_URL='https://redis.test';process.env.UPSTASH_REDIS_REST_TOKEN='test';
  const db=new Map(), calls=[], redisCalls=[];
+ let coreWasSavedBeforeNews=false;
  const json=d=>({ok:true,json:async()=>d,text:async()=>JSON.stringify(d)});
  globalThis.fetch=async(url,options={})=>{
   calls.push(url);
@@ -71,10 +72,21 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
   if(url.includes('/AssetPairs')||url.includes('/Ticker'))return json({error:[],result:{}});
   if(url.includes('/ticker/24h'))return json([{market:'BTC-EUR',bid:'99',ask:'100',volumeQuote:'1000000',timestamp:now}]);
   if(url.includes('/candles'))return json([]);
+  if (NEWS_FEEDS.some(feed=>feed.url===url)) {
+   coreWasSavedBeforeNews=db.has('crypto-kansen-ai:sources:v1:context');
+   throw Error('news_temporarily_unavailable');
+  }
   return {ok:true,text:async()=>'<rss></rss>'};
  };
  try {
   assert.equal((await refreshContext(now)).status,'refreshed');
+  assert.equal(coreWasSavedBeforeNews,true);
+  assert.equal((await readContext()).sources.markets.data[0].market,'APT-EUR');
+  const cached=db.get('crypto-kansen-ai:sources:v1:context');
+  const {decodeStoredJson,encodeStoredJson}=await import('../lib/store.js');
+  db.set('crypto-kansen-ai:sources:v1:context',encodeStoredJson({...decodeStoredJson(cached),news:[]}));
+  db.set('crypto-kansen-ai:sources:v1:news','not valid json');
+  assert.equal((await readContext()).sources.markets.data[0].market,'APT-EUR');
   const count=calls.filter(u=>u.includes('coingecko')).length;
   assert.ok(count<=8);
   assert.equal((await refreshContext(now+1)).status,'not_due');
@@ -87,6 +99,7 @@ test('shared refresh claim bounds provider calls and scan does not fetch news or
   const market=await collectMarket(now,['BTC']);
   assert.ok(!calls.some(u=>u.includes('coingecko')||u.includes('blog.')));
   assert.equal(market.quotes.BTC.bid,99);assert.equal(market.health.entryReady,false);
+  assert.ok(market.health.entryBlockers.includes('market_breadth_unavailable'));
  } finally {
   globalThis.fetch=original;
   if(env.url===undefined)delete process.env.UPSTASH_REDIS_REST_URL;else process.env.UPSTASH_REDIS_REST_URL=env.url;

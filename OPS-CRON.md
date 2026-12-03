@@ -34,3 +34,9 @@ Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en w
 - Het register van deze €5-proef had nog acht koop- en acht verkoopboekingen, nul winsten, acht verliezen, €4,494385787059093 cash en €−0,5056142129409071 gerealiseerd resultaat. Het apart bewaarde vorige proefregister wordt niet hiermee vermengd.
 
 Bronnen: [cron-job.org FAQ](https://cron-job.org/en/faq/), [REST API-limieten](https://docs.cron-job.org/rest-api.html), [uitvoeringsgeschiedenis van taak 8489616](https://console.cron-job.org/jobs/8489616/history).
+
+## Herstelvalidatie voor de fictieve bot
+
+- Vertrouwde minuutantwoorden wachten niet meer op trage publieke nieuws- of contextverzoeken in Vercel. `contextRefresh: queued` betekent alleen dat het cachewerk is ingepland. Controleer het resultaat via de beveiligde paper-review of de logregel `paper_context_refresh`.
+- Controleer na herstel `cadence.ready: true`, `health.entryReady: true` en een verse EUR-catalogus met actieve markten. `health.entryBlockers` noemt ontbrekende invoer; nul geselecteerde kansen bij gezonde data is geen storing. Laat de harde stop en de zes-minutenbeveiliging intact.
+- Proefacceptatie: minstens zes opeenvolgende vertrouwde oproepen en een volgende gezonde scan, daarna 24 uur zonder terugkerende uitval. Rapporteer pas daarna de nettoverschillen van de parallelle uitstapvarianten bij dezelfde fictieve instappen. Het bestaande saldo, de historie en de echte handel wijzigen hier niet door.

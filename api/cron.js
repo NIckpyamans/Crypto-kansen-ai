@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
+import { startPaper20 } from "../lib/paper-baseline.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
@@ -38,7 +39,8 @@ export default async function handler(request, response) {
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly:Boolean(state.position || state.pending),researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
-    const next = advancePaperTrial(state, market, evaluatedAt);
+    const baseline = startPaper20(state, market, evaluatedAt, trustedScheduler);
+    const next = baseline === state ? advancePaperTrial(state, market, evaluatedAt) : baseline;
     updateResearch(next, state, market, evaluatedAt);
     updateFocusResearch(next, market, evaluatedAt);
     market.health.completedAt = evaluatedAt;

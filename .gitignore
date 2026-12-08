@@ -3,3 +3,10 @@ node_modules/
 .env.*
 *.sqlite*
 .vercel/
+
+# gegenereerde data van de day-trader-skills
+trader/
+
+# python-bytecode van de day-trader-skills
+__pycache__/
+*.py[cod]

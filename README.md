@@ -17,9 +17,15 @@ Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo
 - Bitvavo voor verhandelbare EUR-markten en uitvoerbare EUR-midprijzen.
 - Geen ongeverifieerde sociale-mediafeeds.
 
+## Minuutplanner
+
+De papercontrole hangt aan een beveiligde minuutoproep (`GET /api/cron` met `X-Paper-Scheduler: 1`). Twee planners zijn ondersteund: cron-job.org (job `8489616`) en een Cloudflare Worker Cron Trigger in `scheduler/cloudflare-worker`. Gebruik er één tegelijk; elke oproep schrijft het register en telt mee in het dagbudget.
+
+Het dashboard toont per dag hoeveel minuutoproepen zijn ontvangen ten opzichte van het verwachte aantal. Normale leveringsjitter van enkele seconden telt niet als gemiste minuut; alleen echt ontbrekende oproepen verlagen de dekking. Loopt de planner achter, dan blijven nieuwe fictieve instappen geblokkeerd tot er weer zes opeenvolgende vertrouwde minuutoproepen zijn.
+
 ## Productie-instellingen
 
-Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Een geopend dashboard voert direct en vervolgens iedere vijf minuten een beveiligde papercontrole uit; GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
+Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
 
 Na de eerste geslaagde croncontrole begint de proefweek. Stort nog geen geld en maak nog geen handels-API-sleutel aan.
 

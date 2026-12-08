@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareWeek, continuePaper, extendCurrentTrial, heartbeat, scanDue } from '../lib/cadence.js';
+import { prepareWeek, continuePaper, extendCurrentTrial, heartbeat, scanDue, plannerSummary, schedulerDay } from '../lib/cadence.js';
 import { initialLedger } from '../lib/paper.js';
 import { advancePaperTrial } from '../lib/engine.js';
 
@@ -79,6 +79,43 @@ test('continuous paper resumes only the known €5 ledger without reset or retro
   assert.deepEqual(continuePaper(continued,now+60000),continued);
   assert.deepEqual(prior.events,[{type:'published',at:end-1000,signal:{symbol:'SUI'}}]);
 });
+test('normal one-minute scheduler jitter never invents missing minutes', () => {
+  let state = initialLedger();
+  let at = Date.parse('2026-12-08T08:00:00Z');
+  state = heartbeat(state, at, true);
+  for (let i = 1; i <= 30; i++) {
+    // Alternate a late and an early delivery around the 60s target.
+    at += i % 2 ? 76000 : 44000;
+    state = heartbeat(state, at, true);
+  }
+  const day = state.cadence.daily[schedulerDay(at)];
+  assert.equal(day.calls, 31);
+  assert.equal(day.expected, 31);
+  assert.equal(day.missed, 0);
+  assert.equal(day.delayed, 0);
+  assert.equal(day.coveragePercent, 100);
+});
+
+test('missing minute deliveries are counted once and the planner summary stays honest', () => {
+  const at = Date.parse('2026-12-08T08:00:00Z');
+  let state = initialLedger();
+  for (let i = 0; i <= 5; i++) state = heartbeat(state, at + i * 60000, true);
+  state = heartbeat(state, at + 8 * 60000, true); // minutes 6 and 7 never arrived
+  const day = state.cadence.daily[schedulerDay(at)];
+  assert.equal(day.calls, 7);
+  assert.equal(day.expected, 9);
+  assert.equal(day.missed, 2);
+  const current = plannerSummary(state.cadence, at + 8 * 60000 + 30000);
+  assert.equal(current.verdict, 'rebuilding');
+  assert.equal(current.received, 7);
+  assert.equal(current.expected, 9);
+  assert.equal(current.missing, 2);
+  assert.equal(current.alert, null);
+  assert.equal(plannerSummary(state.cadence, at + 40 * 60000).verdict, 'stopped');
+  assert.equal(plannerSummary(null).verdict, 'no_delivery');
+  assert.equal(plannerSummary(null).expected, null);
+});
+
 test('wrong or absent paper register fails closed', () => {
   assert.throws(() => continuePaper(initialLedger(),Date.now()), /paper_state_unrecognized/);
   assert.throws(() => continuePaper({...initialLedger(),initialCash:20,startedAt:1,endsAt:Date.parse('2026-10-06T12:11:07.512Z')},Date.now()), /paper_state_unrecognized/);

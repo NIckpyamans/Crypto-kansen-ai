@@ -131,6 +131,19 @@ document.querySelector('#export-research').addEventListener('click',async()=>{
 
 function dateTime(value) { return value ? new Date(value).toLocaleString("nl-NL", { timeZone: "Europe/Amsterdam" }) : "—"; }
 function ageLabel(ms) { return Number.isFinite(ms) && ms >= 0 ? Math.round(ms/60000)+' min' : 'onbekend'; }
+const plannerVerdicts = {healthy:'op schema',rebuilding:'herbouwt de zes-minutencontrole',late:'te laat',stopped:'gestopt',no_delivery:'nog geen oproepen'};
+function plannerLine(planner) {
+  if (!planner?.lastAt) return 'Minuutplanner: nog geen vertrouwde minuutoproep ontvangen. Controleer de scheduler en of CRON_SECRET overeenkomt.';
+  return [
+    'Minuutplanner: ' + (plannerVerdicts[planner.verdict] || planner.verdict),
+    'laatste oproep ' + ageLabel(planner.ageMs) + ' geleden',
+    planner.expected ? (planner.missing
+      ? `${planner.received} van ${planner.expected} verwachte minuutoproepen verwerkt (${planner.coveragePercent}% dekking), ${planner.missing} ontbrekend`
+      : `${planner.received} verwerkte minuutoproepen vandaag, geen ontbrekende minuten`) : null,
+    planner.streak ? `reeks ${planner.streak} opeenvolgende controles` : null,
+    planner.alert ? `WAARSCHUWING: ${planner.alert.missed} ontbrekende oproepen; nieuwe instappen vereisen opnieuw zes geldige controles` : null
+  ].filter(Boolean).join(' · ');
+}
 
 async function loadStatus() {
   const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
@@ -150,10 +163,14 @@ async function loadStatus() {
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
     'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
   const days=Object.entries(ledger.cadence?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
-  document.querySelector('#data-status').textContent += days.length ? ' · Planner per dag: '+days.map(([day,d])=>
-    `${day}: ${d.calls} geldige oproepen, ${d.missed} gemiste minuten, langste tussenruimte ${ageLabel(d.longestGapMs)}, ${d.dataFailures} afzonderlijke datastoringen`).join(' | ') : '';
-  if (ledger.cadence?.alert && days[0]?.[0]===ledger.cadence.alert.day)
-    document.querySelector('#data-status').textContent += ' · WAARSCHUWING: herhaald gemiste minuutoproepen door de planner; nieuwe instappen vereisen opnieuw zes geldige controles.';
+  document.querySelector('#data-status').textContent += days.length ? ' · Planner per dag: '+days.map(([day,d])=>{
+    const coverage=Number.isFinite(d.coveragePercent)?Math.min(100,d.coveragePercent):100;
+    const missing=d.missed?` (${coverage}% dekking)` : '';
+    return `${day}: ${d.calls} verwerkte oproepen, ${d.missed||0} ontbrekend${missing}, langste tussenruimte ${ageLabel(d.longestGapMs)}, ${d.dataFailures} afzonderlijke datastoringen`;
+  }).join(' | ') : '';
+  document.querySelector('#planner-status').textContent = data.ready
+    ? plannerLine(data.planner)
+    : 'Minuutplanner: nog niet actief; koppel eerst blijvende opslag.';
   const pctFailure=r=>r?.checks ? Math.round(100*r.failures/r.checks)+'% ('+r.failures+'/'+r.checks+')' : 'geen metingen';
   const daily=Object.entries(diag?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
   document.querySelector('#decision-status').textContent += daily.length ? ' · Dagelijkse bron-/candle-uitval: '+daily.map(([day,row])=>

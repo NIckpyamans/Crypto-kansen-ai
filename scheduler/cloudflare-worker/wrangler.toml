@@ -1,0 +1,10 @@
+name = "crypto-kansen-ai-scheduler"
+main = "worker.js"
+compatibility_date = "2026-12-08"
+
+# Free plan: a Cron Trigger may run every minute.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+APP_URL = "https://crypto-kansen-ai.vercel.app"

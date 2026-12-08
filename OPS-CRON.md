@@ -7,6 +7,7 @@ Gecontroleerd op 26 september 2026. Alleen paper trading; deze taak mag nooit ee
 | Onderdeel | Wat het doet | Frequentie / limiet |
 | --- | --- | --- |
 | cron-job.org job `8489616` | Doet een beveiligde `GET /api/cron` met `Authorization` en `X-Paper-Scheduler: 1` | Elke minuut, maximaal 60 aanroepen per uur (1.440 per dag) |
+| Cloudflare Worker cron (`scheduler/cloudflare-worker`) | Alternatief: dezelfde beveiligde oproep via een 1-minuut Cron Trigger | Elke minuut; gebruik er één tegelijk, zie `scheduler/cloudflare-worker/README.md` |
 | Vercel `/api/cron` | Registreert een vertrouwde heartbeat, voert bij behoefte een paper scan uit en bewaart het register | Elke 5 minuten zonder positie; elke minuut met open positie of koopzone |
 | CoinGecko, Bitvavo en Kraken | CoinGecko geeft marktcontext; Bitvavo levert EUR-koersen en candles; Kraken is een tweede koerscontrole | Context hoogstens eenmaal per uur via gedeelde claim; koersscan alleen als scan verschuldigd is |
 | GitHub Actions paper-bot | Fallback en zichtbare broncontrole; geeft een waarschuwing als data onvolledig zijn | Schema van vijf minuten, maar GitHub garandeert geen nauwkeurige start. Zonder vertrouwde scheduler bouwt dit geen 1-minuut-streak op. |
@@ -19,9 +20,13 @@ Het gratis cron-job.org-account ondersteunt eenmaal per minuut en toont de laats
 - `HTTP 200`, `executionOk: true`, `dataHealthy: true`: endpoint en gegevens voor die controle waren in orde. Een `skipped` heartbeat is geen vijfminutenscan.
 - `HTTP 200`, `dataHealthy: false`: controle draaide, maar minstens één bewaakte bron of koersreeks was onvolledig. Dit kan ook een niet-geselecteerde munt zijn. Nieuwe instappen vereisen afzonderlijk verse basiscontext (`entryReady: true`) én complete koersreeksen en alle voorwaarden voor de gekozen munt. Bekijk `api/review` voor `health.sources`, `health.frames` en `sourceContext.sourceStatus`.
 - `HTTP 200`, `status: busy`: een andere controle heeft de korte register-lock. Eén incident is geen verlies van een trade; langdurige herhaling vergt onderzoek.
-- `HTTP 401/403`: inspecteer zonder de waarde te tonen of de Vercel `CRON_SECRET` overeenkomt met cron-job.org `Authorization` en GitHub secret, en of de scheduler-header `1` is. Een wijziging van het secret moet op alle drie plaatsen tegelijk gebeuren.
-- `HTTP 503`: echte fout in de handler of persistente opslag. Lees Vercel runtime logs, herhaal niet blind en controleer Redis en timeout. Als dit meer dan 25 keer achter elkaar gebeurt, schakelt cron-job.org mogelijk automatisch uit.
+- `HTTP 401`: de oproep is geweigerd. Inspecteer zonder de waarde te tonen of de Vercel `CRON_SECRET` overeenkomt met de scheduler en het GitHub secret, en of de scheduler-header `1` is. Een wijziging van het secret moet overal tegelijk gebeuren.
+- `HTTP 200` met `executionOk: false` en `status: "error"` of `"unconfigured"`: de oproep is aangekomen, maar de controle kon niet worden uitgevoerd (opslag, dagbudget of handlerfout). Dit is bewust géén 5xx: cron-job.org schakelt een taak na 25 opeenvolgende foutresponsen automatisch uit en dan stopt de minuutplanner stil. Lees `message` en de Vercel runtime logs, `retryAfterSeconds` is 60. De GitHub-controle faalt op `executionOk` en het dashboard toont de planner als niet op schema.
 - `cadence.ready: false` of een oude `cadence.lastAt`: geen zes recente vertrouwde minuutaanroepen; fictieve instappen blijven geblokkeerd. Een groene GitHub check alleen bewijst de minuutplanning niet.
+
+## Plannergetallen
+
+`cadence.daily[datum]` bevat per dag `calls` (werkelijk verwerkte vertrouwde minuutoproepen), `expected` (verwachte oproepen sinds de eerste oproep van die dag), `missed` (`expected - calls`, nooit negatief), `coveragePercent`, `longestGapMs`, `delayed` en `dataFailures`. De telling gebruikt de hele dag in plaats van elk tusseninterval: een late levering van 76 seconden en de volgende vroege van 44 seconden horen bij dezelfde minuut en tellen zo niet meer als gemiste minuut. Alleen ontbrekende oproepen blijven over. Dezelfde getallen staan in het dashboard bij **Minuutplanner** en in de beveiligde paper-review.
 
 Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en werkelijke tijd, vertraging), niet als permanent register: maximaal de laatste 50. Haal die geschiedenis niet elke minuut op. Het duurzame handelsregister staat in Redis; lees de beveiligde paper-review alleen op aanvraag of eenmaal daags. Na een herstart verifieer zes opeenvolgende minuutaanroepen, verse context en minstens één daadwerkelijke vijfminutenscan voordat de proef als operationeel wordt aangeduid. Geen fictieve trade wordt achteraf toegevoegd.
 

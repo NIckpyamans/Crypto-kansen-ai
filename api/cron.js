@@ -12,7 +12,9 @@ import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, st
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
-  if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
+  if (!storeAvailable()) return response.status(200).json({ error: "persistent_store_missing",
+    executionOk: false, status: "unconfigured", liveTrading: false, retryAfterSeconds: 60,
+    at: new Date().toISOString() });
   const send = response.json.bind(response);
   response.json = body => send(request.headers['x-paper-scheduler'] === '1' && !body.error
     ? {mode:'paper',liveTrading:false,executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,contextRefresh:body.contextRefresh?.status}
@@ -82,7 +84,15 @@ export default async function handler(request, response) {
     return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
     console.error("paper_cron_failed", error);
-    return response.status(503).json({ error: "paper_cron_failed", message: error.message, budget:error.budget });
+    // Answer the minute scheduler with HTTP 200 even when this run failed.
+    // cron-job.org disables a job after 25 consecutive error responses, which
+    // silently stopped the planner before. The failure stays explicit in
+    // executionOk, status, message and the server log; the GitHub paper check
+    // asserts executionOk and the dashboard shows the planner as degraded.
+    response.setHeader("Retry-After", "60");
+    return response.status(200).json({ error: "paper_cron_failed", message: error.message, budget:error.budget,
+      executionOk: false, status: "error", liveTrading: false, retryAfterSeconds: 60,
+      at: new Date().toISOString() });
   } finally {
     if (lock) await releasePaperLock(lock).catch(() => console.error('paper_lock_release_failed'));
   }

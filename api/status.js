@@ -1,4 +1,5 @@
 import { plannerSummary } from "../lib/cadence.js";
+import { liveSummary, tradingMode } from "../lib/live.js";
 import { initialLedger } from "../lib/paper.js";
 import { requireOwner } from "../lib/security.js";
 import { loadState, storeAvailable } from "../lib/store.js";
@@ -12,8 +13,8 @@ export default async function handler(request, response) {
   try {
     const ledger = await loadState(initialLedger);
     const {research, ...publicLedger} = ledger;
-    return response.status(200).json({ mode: "paper", liveTrading: false, ready: true, ledger: publicLedger, research: researchSummary(research),
-      planner: plannerSummary(publicLedger.cadence),
+    return response.status(200).json({ mode: "paper", liveTrading: tradingMode(publicLedger) === "live", ready: true, ledger: publicLedger, research: researchSummary(research),
+      planner: plannerSummary(publicLedger.cadence), trading: liveSummary(publicLedger),
       integrations:{coingeckoDemoConfigured:Boolean(process.env.COINGECKO_DEMO_API_KEY)} });
   } catch (error) {
     return response.status(503).json({ error: "state_unavailable", message: error.message });

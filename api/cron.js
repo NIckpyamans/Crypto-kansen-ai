@@ -2,38 +2,43 @@ import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
+import { syncLive } from "../lib/live.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
-import { requirePaperCheck } from "../lib/security.js";
+import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   if (!storeAvailable()) return response.status(200).json({ error: "persistent_store_missing",
-    executionOk: false, status: "unconfigured", liveTrading: false, retryAfterSeconds: 60,
+    executionOk: false, status: "unconfigured", trusted: isTrustedScheduler(request.headers), liveTrading: false, retryAfterSeconds: 60,
     at: new Date().toISOString() });
   const send = response.json.bind(response);
+  // Decided before any work: a scheduler with a stale secret must see
+  // trusted:false in the body instead of a healthy-looking 200 with no heartbeat.
+  const trustedScheduler = isTrustedScheduler(request.headers);
   response.json = body => send(request.headers['x-paper-scheduler'] === '1' && !body.error
-    ? {mode:'paper',liveTrading:false,executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,contextRefresh:body.contextRefresh?.status}
+    ? {mode:'paper',trusted:trustedScheduler,liveTrading:body.liveTrading === true,tradingMode:body.tradingMode || 'paper',executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,contextRefresh:body.contextRefresh?.status}
     : body);
   let lock;
   try {
     const now = Date.now();
+    if (request.headers?.['x-paper-scheduler'] === '1' && !trustedScheduler) {
+      console.warn('paper_scheduler_untrusted', JSON.stringify({ at: new Date(now).toISOString(), reason: 'cron_secret_mismatch' }));
+    }
     const cycle = await beginPaperCycle(now);
-    if (!cycle) return response.status(200).json({mode:'paper',liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
+    if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
     lock = cycle.token;
-    const trustedScheduler = request.headers['x-paper-scheduler'] === '1' &&
-      request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
     const state = heartbeat(extendCurrentTrial(continuePaper(cycle.state, now), now), now, trustedScheduler);
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
     if (!scanDue(state, now)) {
       state.storageBudget = cycle.budget;
       await commitPaperCycle(state, cycle); lock = null;
       const contextRefresh = {status:'deferred_to_scan'};
-      return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
+      return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean),
@@ -49,6 +54,13 @@ export default async function handler(request, response) {
     next.lastCheck = market.health;
     if (next.sourceVersion !== 'sources-1') next.events.push({type:'sources-updated',at:evaluatedAt,version:'sources-1',reason:'Dynamic universe, cached context and independent public sources; no trial reset'});
     next.sourceVersion = "sources-1";
+    // Mirror the two decision moments to Bitvavo only when live is on. The paper
+    // register stays the source of truth; any live failure returns to paper.
+    let live = { status: "paper" };
+    if (next.tradingMode === "live") {
+      live = await syncLive(next, { market, now: evaluatedAt });
+      if (live.status !== "ok") console.warn("paper_live_sync", JSON.stringify(live));
+    }
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.
@@ -81,7 +93,7 @@ export default async function handler(request, response) {
       failedSources,sourceContextError:market.health.fetchErrors.context||null,ledgerWireBytes:storedPayloadBytes(next),storageBudget:cycle.budget,failedFrameCount:market.health.failedFrames.length,
       failedFrames:market.health.failedFrames.slice(0,30),durationMs:evaluatedAt-now
     }));
-    return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", liveTrading: false, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
+    return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", trusted: trustedScheduler, liveTrading: next.tradingMode === "live", tradingMode: next.tradingMode === "live" ? "live" : "paper", liveStatus: live.status, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
   } catch (error) {
     console.error("paper_cron_failed", error);
     // Answer the minute scheduler with HTTP 200 even when this run failed.
@@ -91,7 +103,7 @@ export default async function handler(request, response) {
     // asserts executionOk and the dashboard shows the planner as degraded.
     response.setHeader("Retry-After", "60");
     return response.status(200).json({ error: "paper_cron_failed", message: error.message, budget:error.budget,
-      executionOk: false, status: "error", liveTrading: false, retryAfterSeconds: 60,
+      executionOk: false, status: "error", trusted: trustedScheduler, liveTrading: false, retryAfterSeconds: 60,
       at: new Date().toISOString() });
   } finally {
     if (lock) await releasePaperLock(lock).catch(() => console.error('paper_lock_release_failed'));

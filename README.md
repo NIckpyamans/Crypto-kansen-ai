@@ -4,8 +4,8 @@ Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo
 
 ## Veiligheidsregels
 
-- Alleen openbare marktdata; geen Bitvavo API-sleutel en geen echte orders.
-- Zeven dagen paperhandel, daarna automatisch pauzeren en evalueren. Livehandel kan niet automatisch worden ingeschakeld.
+- Alleen openbare marktdata voor alle analyses; zonder jouw schakelaar worden er geen echte orders geplaatst.
+- Zeven dagen paperhandel, daarna automatisch pauzeren en evalueren. Echte handel staat standaard uit en kan alleen door jou worden aangezet; zie docs/LIVE-TRADING.md.
 - XRP en ONDO worden uitsluitend als bestaande posities gevolgd.
 - ONDO wordt niet gebruikt voor kortetermijnhandel; XRP wordt niet als kortetermijnverkoop geadviseerd.
 - Een kandidaat is pas een fictief koopsignaal na een vooraf gemelde koopzone, bevestigde activatie en netto risico-rendement van minimaal 1:2.
@@ -22,6 +22,10 @@ Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo
 De papercontrole hangt aan een beveiligde minuutoproep (`GET /api/cron` met `X-Paper-Scheduler: 1`). Twee planners zijn ondersteund: cron-job.org (job `8489616`) en een Cloudflare Worker Cron Trigger in `scheduler/cloudflare-worker`. Gebruik er één tegelijk; elke oproep schrijft het register en telt mee in het dagbudget.
 
 Het dashboard toont per dag hoeveel minuutoproepen zijn ontvangen ten opzichte van het verwachte aantal. Normale leveringsjitter van enkele seconden telt niet als gemiste minuut; alleen echt ontbrekende oproepen verlagen de dekking. Loopt de planner achter, dan blijven nieuwe fictieve instappen geblokkeerd tot er weer zes opeenvolgende vertrouwde minuutoproepen zijn.
+
+## Handelmodus
+
+Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief eist `LIVE_TRADING_ENABLED=1`, een Bitvavo-sleutel met lees- en handelsrechten zonder opnamerechten, een gezonde minuutplanner en de getypte bevestiging `ACTIEF HANDELEN`. De paperbot blijft de beslissingen nemen; actief plaatst per fictieve positie één marktkoop en bij het sluiten één marktverkoop, met `LIVE_MAX_ORDER_EUR` als orderplafond en `LIVE_DAILY_LOSS_EUR` als dagverliesstop. Elke fout, onverwachte munt of overschrijding zet de schakelaar terug naar fictief en vraagt om een nieuwe bevestiging. Details: docs/LIVE-TRADING.md.
 
 ## Productie-instellingen
 

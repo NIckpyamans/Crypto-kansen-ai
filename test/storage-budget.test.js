@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance } from '../lib/storage-budget.js';
-import { beginPaperCycle, commitPaperCycle, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
+import { claimSourceRefresh, beginPaperCycle, commitPaperCycle, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
 test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
@@ -29,6 +29,14 @@ test('real Redis: atomic daily budgets, concurrent calls, locked lossless update
     };
     try {
       await redisTestCommand(['FLUSHDB']);
+      // Redis status replies are {ok:'OK'} inside Lua, not a JSON string.
+      assert.deepEqual(JSON.parse(await redisTestCommand(['EVAL',
+        "return cjson.encode(redis.call('SET',KEYS[1],'1','NX','EX',60))",1,'status-probe'])),{ok:'OK'});
+      assert.equal(await claimSourceRefresh('context',3600),true,'first claim must start the refresh');
+      assert.equal(await claimSourceRefresh('context',3600),false,'shared claim prevents duplicate refreshes');
+      await redisTestCommand(['DEL','crypto-kansen-ai:sources:v1:refresh:context']);
+      assert.equal(await claimSourceRefresh('context',3600),true,'refresh can resume after expiry/removal');
+
       const key='crypto-kansen-ai:paper-state:v2';
       const state={mode:'paper',initialCash:5,cash:4.28,position:null,events:[{type:'old',note:'history'.repeat(1000)}]};
       await redisTestCommand(['SET',key,JSON.stringify(state)]);

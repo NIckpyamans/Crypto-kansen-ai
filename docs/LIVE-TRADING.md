@@ -1,0 +1,107 @@
+# Actief handelen op Bitvavo
+
+Standaard handelt alles fictief. Echte orders bestaan pas nadat jij de schakelaar
+aanzet, en de paperbot blijft altijd de beslissingen nemen.
+
+## De schakelaar
+
+Dashboard → **Handelmodus**:
+
+- **Fictief · alles virtueel** — standaard. Geen Bitvavo-order, ook niet als de
+  sleutel aanwezig is.
+- **Actief · echte Bitvavo-orders** — vraagt alle voorwaarden hieronder plus de
+  getypte bevestiging `ACTIEF HANDELEN` en een extra browsermelding.
+- Stoppen is altijd één klik en nooit geblokkeerd: de knop Fictief zet de modus
+  direct terug, ook als er net een order liep.
+
+De modus staat in het paperregister (`tradingMode`) en overleeft herstarts. Na
+elke automatische stop moet je zelf opnieuw aanzetten; niets schakelt zichzelf in.
+
+## Wat actief precies doet
+
+Per fictieve positie precies één echte marktkoop, en bij het sluiten precies één
+echte marktverkoop:
+
+1. De paperbot publiceert een koopzone en vult die op een verse bied/laatprijs.
+2. Zodra het register een positie heeft, plaatst de live-laag één marktkoop met
+   `amountQuote` = de fictieve inleg, begrensd door `LIVE_MAX_ORDER_EUR`.
+3. De werkelijke vulling (aantal, bedrag, kosten, order-id) staat in het
+   live-log en in `state.live`. De paperposities en het paperregister worden
+   **niet** herschreven; die blijven het beslissingsregister.
+4. Sluit de paperbot de positie (stop, doel, trendbreuk of 72 uur), dan verkoopt
+   de live-laag 99,9% van de werkelijk gekochte munten als marktorder. Dat beetje
+   marge voorkomt een afwijzing door afronding van kosten.
+
+Er worden geen stop-loss- of take-profitorders op de beurs geplaatst. De stop is
+dus alleen actief zolang de minuutplanner loopt: staat de bot stil, dan staat je
+positie op Bitvavo zonder stop. Houd daar rekening mee en gebruik een bedrag dat
+je kunt missen.
+
+## Voorwaarden voordat actief aangaat
+
+| Voorwaarde | Instelling |
+| --- | --- |
+| Hoofdschakelaar op de server | `LIVE_TRADING_ENABLED=1` in Vercel |
+| Bitvavo-sleutel | `BITVAVO_API_KEY` en `BITVAVO_API_SECRET`, rechten: lees + handel, **zonder** opnemen |
+| Minuutplanner | `cadence.ready: true` (zes opeenvolgende vertrouwde oproepen) |
+| Marktdata | laatste controle `entryReady: true` |
+| Proef | niet gepauzeerd, paperregister herkend |
+| Vorige stop | geen openstaande automatische stop (`manual_rearm_required`) |
+| Bitvavo-rekening | vrij EUR-saldo, geen open orders, en geen munten van dezelfde munt die de bot niet zelf kocht |
+| Bevestiging | de zin `ACTIEF HANDELEN` in het dashboard |
+
+Limieten (optioneel te verlagen via omgevingsvariabelen):
+
+- `LIVE_MAX_ORDER_EUR` — maximum per marktkoop, standaard 5, hard maximum 50.
+- `LIVE_DAILY_LOSS_EUR` — dagverliesplafond op afgeronde live-trades, standaard
+  0,50, hard maximum 25. Bij overschrijding stopt de modus vóór de volgende order.
+
+## Automatische noodstop
+
+De modus gaat direct terug naar fictief, met de reden in het dashboard en in de
+gebeurtenissen, bij:
+
+- een geweigerde of mislukte order (`bitvavo_error_*`, `bitvavo_connection_failed`);
+- een marktorder die niet (volledig) gevuld raakt;
+- een onverwachte munt op je rekening (`preflight_existing_balance`) — de bot
+  verkoopt nooit munten die hij niet zelf kocht;
+- geen vrij EUR-saldo of openstaande orders op de rekening;
+- het dagverliesplafond;
+- elke onverwachte fout in de live-laag.
+
+Daarna is `manual_rearm_required` actief: eerst Fictief, dan opnieuw Actief met
+de bevestigingszin.
+
+## Sleutel aanmaken
+
+1. Bitvavo → Instellingen → API (2FA vereist). De secret wordt één keer getoond.
+2. Rechten: **View** en **Trade**. Geef **geen** withdraw-recht: API-opnames
+   slaan 2FA en e-mailbevestiging over.
+3. Optioneel IP-whitelist naar de Vercel-uitgaande IP's; zonder whitelist werkt
+   het ook, met whitelist krijgt een vreemd IP `bitvavo_error_307`.
+4. Zet de waarden in Vercel als afgeschermde omgevingsvariabelen. Nooit in de
+   repo, chat of logs.
+
+Foutcodes die je tegenkomt: `303` klok/timestamp, `307` IP-whitelist, `309`
+ongeldig bedrag, `310`/`311`/`312` ontbrekende rechten.
+
+## Eerste echte cyclus
+
+De orderlaag is offline getest tegen een nagebootste Bitvavo, nooit tegen de
+echte API. Doe de eerste keer dit:
+
+1. Zet een klein bedrag in EUR op Bitvavo (bijvoorbeeld €5) en ruim open orders op.
+2. Zet Actief aan en wacht op de eerste `live-buy` in het live-log. Controleer in
+   Bitvavo of de order bestaat en of het bedrag klopt.
+3. Controleer bij het sluiten de `live-sell` en het werkelijke resultaat.
+4. Zet daarna pas `LIVE_MAX_ORDER_EUR` hoger als je het gedrag vertrouwt.
+
+## Wat het bewust niet doet
+
+- Geen opnames, geen overdrachten, geen opzeggen van jouw orders.
+- Geen hefboom, margin, short of opties.
+- Geen echte handel zonder `LIVE_TRADING_ENABLED=1` én de bevestigingszin.
+- Geen inhaalslag: een gemiste order wordt niet later alsnog geplaatst.
+- Geen garantie op winst. Het paperregister in dit project laat tot nu toe
+  verliezen zien; de app toont dat aantal bij de schakelaar zodat je het ziet
+  voordat je aanzet.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { requirePaperCheck } from "../lib/security.js";
+import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 
 function response() {
   return {
@@ -23,6 +23,24 @@ test("paper check accepts cron credentials or an owner heartbeat with its dedica
     const denied = response();
     assert.equal(requirePaperCheck({ headers: { authorization } }, denied), false);
     assert.equal(denied.statusCode, 401);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
+    Object.assign(process.env, original);
+  }
+});
+
+// A stale secret produces HTTP 200 and a healthy-looking body, but no trusted
+// heartbeat: exactly the silent freeze that stopped the planner after 8 December.
+test("a scheduler is trusted only with both the header and the current secret", () => {
+  const original = { ...process.env };
+  process.env.CRON_SECRET = "cron-secret";
+  try {
+    assert.equal(isTrustedScheduler({ authorization: "Bearer cron-secret", "x-paper-scheduler": "1" }), true);
+    assert.equal(isTrustedScheduler({ authorization: "Bearer old-secret", "x-paper-scheduler": "1" }), false);
+    assert.equal(isTrustedScheduler({ authorization: "Bearer cron-secret" }), false);
+    assert.equal(isTrustedScheduler({ "x-paper-scheduler": "1" }), false);
+    delete process.env.CRON_SECRET;
+    assert.equal(isTrustedScheduler({ authorization: "Bearer cron-secret", "x-paper-scheduler": "1" }), false);
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
     Object.assign(process.env, original);

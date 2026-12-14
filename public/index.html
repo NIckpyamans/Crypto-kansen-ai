@@ -29,6 +29,22 @@
         <article><span>Marktbreedte</span><strong id="breadth">—</strong></article>
         <article><span>Fictieve cash</span><strong id="paper-cash">€5,00</strong></article>
       </section>
+      <section class="panel" aria-label="Handelmodus">
+        <div class="section-heading">
+          <div><p class="eyebrow">Uitvoering</p><h2>Handelmodus</h2></div>
+          <strong id="mode-badge">Fictief</strong>
+        </div>
+        <p id="mode-status" role="status">Modus laden…</p>
+        <p id="mode-blockers"></p>
+        <div class="mode-actions">
+          <button type="button" id="mode-paper">Fictief · alles virtueel</button>
+          <button type="button" id="mode-live" class="danger">Actief · echte Bitvavo-orders</button>
+        </div>
+        <label for="mode-phrase">Bevestiging om actief te zetten: typ <code>ACTIEF HANDELEN</code></label>
+        <input id="mode-phrase" autocomplete="off" spellcheck="false" />
+        <p id="mode-log"></p>
+        <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. De paperbot blijft de beslissingen nemen. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
+      </section>
       <section class="panel" aria-label="Botstatus">
         <h2>Paperbot · proefweek</h2>
         <p id="bot-status">Status laden…</p>

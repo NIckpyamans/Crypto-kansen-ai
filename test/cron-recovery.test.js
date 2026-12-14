@@ -52,6 +52,7 @@ test('trusted cron commits the existing paper ledger and responds while a source
     await handler({method:'GET',headers:{authorization:'Bearer test','x-paper-scheduler':'1'}},response);
     assert.equal(code,200);
     assert.equal(body.mode,'paper');
+    assert.equal(body.trusted,true);
     assert.equal(body.liveTrading,false);
     assert.equal(body.contextRefresh,'queued');
     assert.ok(pending);

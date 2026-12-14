@@ -42,8 +42,19 @@ jobs:
           print('Data healthy:', health.get('ok', False))
           for symbol, frames in health.get('frames', {}).items():
               print(symbol, {k: {'available': bool(frames.get(k, {}).get('available')), 'reason': frames.get(k, {}).get('reason')} for k in ('fiveMinute','fifteenMinute','oneHour','fourHour','oneDay')})
-          assert data.get('mode') == 'paper' and data.get('liveTrading') is False
+          assert data.get('mode') == 'paper'
+          if data.get('tradingMode') == 'live':
+              print('::warning::Live trading is on: this probe mirrors paper decisions to Bitvavo. Check the dashboard switch and the live log.')
           print('Cadence:', data.get('cadence'))
+          # This hourly call is untrusted by design, so it cannot advance the
+          # planner. Warn loudly when no trusted minute call arrived for 15
+          # minutes: cron-job.org can disable a job, and a Cloudflare Worker can
+          # run with a stale CRON_SECRET (HTTP 200, trusted:false, no heartbeat).
+          import time
+          last = (data.get('cadence') or {}).get('lastAt')
+          age = round((time.time() * 1000 - last) / 60000, 1) if isinstance(last, (int, float)) else None
+          if age is None or age > 15:
+              print(f'::warning::Geen vertrouwde minuutoproep in de laatste 15 minuten (leeftijd: {age} min). Controleer de minuutplanner: cron-job.org-taak actief, en in een Cloudflare Worker het CRON_SECRET en de cron-trigger.')
           print('Awaiting scheduler:', data.get('awaitingScheduler'))
           print('Context refresh:', data.get('contextRefresh'))
           # A successful paper execution is distinct from complete market data.

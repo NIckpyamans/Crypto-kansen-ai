@@ -20,7 +20,10 @@ async function runCheck(env) {
     });
     // The endpoint answers HTTP 200 for runtime failures on purpose, so the
     // trigger is never auto-disabled. It keeps 401 for a wrong secret.
-    return { ok: response.ok, status: response.status };
+    // A stale secret still returns 200, but the body says trusted:false and no
+    // minute heartbeat is recorded, which freezes the planner without an error.
+    const body = await response.json().catch(() => null);
+    return { ok: response.ok && body?.trusted !== false, status: response.status, trusted: body?.trusted ?? null };
   } catch (error) {
     return { ok: false, error: String(error?.message || error) };
   } finally {
@@ -32,6 +35,7 @@ export default {
   async scheduled(_event, env, ctx) {
     const result = await runCheck(env);
     if (!result.ok) console.error("paper_minute_check_failed", JSON.stringify(result));
+    else if (result.trusted === false) console.error("paper_minute_check_untrusted", JSON.stringify(result));
   },
   // Nothing to trigger by hand: the Cron Trigger is the only caller.
   async fetch() {

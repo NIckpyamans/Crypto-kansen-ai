@@ -145,6 +145,51 @@ function plannerLine(planner) {
   ].filter(Boolean).join(' · ');
 }
 
+const MODE_PHRASE = 'ACTIEF HANDELEN';
+const modeNames = {live:'Actief · echte Bitvavo-orders', paper:'Fictief · alles virtueel'};
+function renderMode(trading) {
+  const status = document.querySelector('#mode-status');
+  if (!trading) { status.textContent = 'Handelmodus niet beschikbaar.'; return; }
+  const live = trading.mode === 'live';
+  const badge = document.querySelector('#mode-badge');
+  badge.textContent = live ? 'Actief' : 'Fictief';
+  badge.className = live ? 'danger' : '';
+  document.querySelector('#mode-paper').disabled = !live;
+  const record = trading.paperRecord || {};
+  status.textContent = [
+    modeNames[trading.mode] || trading.mode,
+    `paperrecord ${record.wins || 0} winst / ${record.losses || 0} verlies, resultaat ${euro.format(Number(record.realized) || 0)}`,
+    trading.blocked ? `gestopt door ${trading.blocked.reason}; zet eerst fictief en daarna opnieuw actief` : null,
+    trading.position ? `echte positie ${trading.position.symbol} · inleg ${euro.format(Number(trading.position.spentEur) || 0)}` : null,
+    (trading.trades || []).length ? `echte afgeronde trades ${trading.trades.length} · laatste ${euro.format(Number(trading.trades.at(-1).pnlEur) || 0)}` : null
+  ].filter(Boolean).join(' · ');
+  const blockers = trading.blockers || [];
+  document.querySelector('#mode-blockers').innerHTML = blockers.length
+    ? (live ? 'Let op, actieve uitvoering wacht: ' : 'Voor actief handelen ontbreekt nog: ') + blockers.map(b => escapeHtml(b.message)).join(' · ')
+    : '';
+  document.querySelector('#mode-log').innerHTML = (trading.audit || []).slice(-5).reverse().map(a =>
+    '<p>' + dateTime(a.at) + ' · ' + escapeHtml(a.type) + (a.symbol ? ' · ' + escapeHtml(a.symbol) : '') +
+    (a.orderId ? ' · order ' + escapeHtml(a.orderId) : '') + (a.reason ? ' · ' + escapeHtml(a.reason) : '') + '</p>').join('');
+}
+
+async function setMode(mode) {
+  const status = document.querySelector('#mode-status');
+  const phrase = document.querySelector('#mode-phrase')?.value || '';
+  if (mode === 'live' && !window.confirm('Echte Bitvavo-orders met je eigen saldo aanzetten?')) return;
+  status.textContent = 'Bezig…';
+  try {
+    const response = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ mode, phrase }) });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error === 'confirmation_required'
+      ? 'Typ eerst ' + (data.phrase || MODE_PHRASE) + ' in het bevestigingsveld.'
+      : ((data.blockers || []).map(b => b.message).join(' · ') || data.message || data.error || 'Modus wijzigen mislukt.'));
+    document.querySelector('#mode-phrase').value = '';
+    status.textContent = mode === 'live' ? 'Echte handel staat aan.' : 'Terug op fictief; er worden geen echte orders meer geplaatst.';
+    await loadStatus();
+  } catch (error) { status.textContent = error.message; }
+}
+
 async function loadStatus() {
   const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
   const data = await response.json();
@@ -157,6 +202,7 @@ async function loadStatus() {
     ? 'Diagnostiek sinds ' + dateTime(diag.since) + ': ' + diag.checks + ' controles; ' + diag.incomplete + ' onvolledig; ' + diag.delayed + ' vertraagde controle-intervallen. ' + (diag.lastDecisions || []).map(d => d.symbol + ': ' + (d.reasons.length ? d.reasons.map(r=>labels[r]||r).join(', ') : 'voorwaarden bevestigd')).join(' · ')
     : 'Historische afwijsredenen zijn niet volledig geregistreerd; nieuwe controles bouwen dit overzicht op.';
   latestLedger = ledger;
+  renderMode(data.trading);
   const health = ledger.lastCheck;
   const overdueMs = ledger.position || ledger.pending ? 75000 : 315000;
   const delayed = health && Date.now() - health.checkedAt > overdueMs;
@@ -274,6 +320,8 @@ async function load() {
 }
 
 document.querySelector("#refresh").addEventListener("click", load);
+document.querySelector("#mode-paper").addEventListener("click", () => setMode("paper"));
+document.querySelector("#mode-live").addEventListener("click", () => setMode("live"));
 load();
 setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Status tijdelijk niet beschikbaar of leesbudget bereikt. Automatische schermverversing elke 15 minuten; zie tijd van laatste controle.'; }); }, 15 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPaperCheck().catch(() => {}); });

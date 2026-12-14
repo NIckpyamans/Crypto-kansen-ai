@@ -32,7 +32,9 @@ jobs:
           python3 - <<'PY'
           import json,os
           with open(os.environ['PAPER_REVIEW_REPORT']) as f: d=json.load(f)
-          assert d.get('mode')=='paper' and d.get('liveTrading') is False
+          assert d.get('mode')=='paper'
+          if d.get('tradingMode')=='live':
+              print('LIVE_TRADING=on; live research and audit fields are in trading/')
           assert isinstance(d.get('sourceContext'),dict) and isinstance(d.get('cadence'),dict)
           assert isinstance(d.get('diagnostics'),dict)
           keys=['sourceVersion','health','sourceContext','storageBudget','research','focusResearch','cadence','awaitingScheduler','strategyVersion','previousTrials','startedAt','endsAt','extensions','paused','reviewedAt','cash','realized','wins','losses','counts','position','pending','trades','lastCheckAt','diagnostics','historicalReasonsAvailable','timingAudit','publicationAudit']
@@ -45,7 +47,7 @@ jobs:
             python3 - <<'PY'
           import json,os
           with open(os.environ['PAPER_REVIEW_REPORT']) as f: d=json.load(f)
-          assert d.get('liveTrading') is False and d.get('ready') is True
+          assert d.get('ready') is True
           assert isinstance(d.get('ledger',{}).get('cadence'),dict)
           assert isinstance(d.get('ledger',{}).get('diagnostics'),dict)
           assert isinstance(d.get('research'),dict)

@@ -1,0 +1,101 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { budgetMock } from "./budget-mock.js";
+import { redisTestCommand } from "./redis-test-client.js";
+import { readDeskContext, writeSource } from "../lib/store.js";
+
+const STATE_KEY = "crypto-kansen-ai:paper-state:v2";
+const SOURCE_PREFIX = "crypto-kansen-ai:sources:v1:";
+const state = { mode: "paper", initialCash: 5, cash: 5, position: null, pending: null, events: [] };
+const inbox = { version: 1, updatedAt: 1, signals: [{ symbol: "SOL" }], seen: [] };
+const journal = { version: 1, updatedAt: 2, entries: [{ agentId: "scout", text: "Kans gezien", evidence: "volume: €8,0 mln" }], last: {}, recent: {} };
+const track = { version: 1, updatedAt: 3, pending: [], stats: { scout: { "1h": { RISK_ON: { n: 1, hits: 1, sumReturnPct: 1 } } } }, last: {}, recent: {} };
+
+async function withRedisEnv(fetchImpl) {
+  const original = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+  process.env.UPSTASH_REDIS_REST_URL = "https://redis.test";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test";
+  globalThis.fetch = fetchImpl;
+  return async () => {
+    globalThis.fetch = original.fetch;
+    if (original.url === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = original.url;
+    if (original.token === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = original.token;
+  };
+}
+
+test("the combined desk read returns ledger, inbox, journal, track record and meter", async () => {
+  const db = new Map([[STATE_KEY, JSON.stringify(state)], [`${SOURCE_PREFIX}signals-inbox`, JSON.stringify(inbox)],
+    [`${SOURCE_PREFIX}agent-journal`, JSON.stringify(journal)], [`${SOURCE_PREFIX}agent-track-record`, JSON.stringify(track)]]);
+  const restore = await withRedisEnv(async (url, options) => {
+    const parts = JSON.parse(options.body);
+    const budget = budgetMock(parts, db);
+    if (budget) return { ok: true, json: async () => budget };
+    if (parts[0] === "SET") { db.set(parts[1], parts[2]); return { ok: true, json: async () => ({ result: "OK" }) }; }
+    throw Error(`unexpected_command:${parts[0]}`);
+  });
+  try {
+    const context = await readDeskContext();
+    assert.deepEqual(context.state, state);
+    assert.deepEqual(context.inbox, inbox);
+    assert.deepEqual(context.journal, journal);
+    assert.deepEqual(context.trackRecord, track);
+    assert.equal(context.budget.lane, "sources");
+    assert.equal(context.budget.commands, 4);
+    const updated = { ...journal, entries: [...journal.entries, { agentId: "sniper", text: "Setup klaar" }], updatedAt: 9 };
+    await writeSource("agent-journal", updated);
+    const next = await readDeskContext();
+    assert.deepEqual(next.journal, updated);
+    assert.deepEqual(next.trackRecord, track);
+    db.clear();
+    const missing = await readDeskContext();
+    assert.equal(missing.state, null);
+    assert.equal(missing.journal, null);
+    assert.equal(missing.trackRecord, null);
+  } finally {
+    await restore();
+  }
+});
+
+test("real Redis: the desk context round-trips four sources and its meter",
+  { skip: !process.env.REDIS_TEST_PORT }, async () => {
+    const restore = await withRedisEnv(async (url, options) => {
+      assert.equal(url, "https://redis.test");
+      const parts = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ result: await redisTestCommand(parts) }) };
+    });
+    try {
+      await redisTestCommand(["FLUSHDB"]);
+      await redisTestCommand(["SET", STATE_KEY, JSON.stringify(state)]);
+      await writeSource("signals-inbox", inbox);
+      await writeSource("agent-journal", journal);
+      await writeSource("agent-track-record", track);
+      const first = await readDeskContext();
+      assert.deepEqual(first.state, state);
+      assert.deepEqual(first.inbox, inbox);
+      assert.deepEqual(first.journal, journal);
+      assert.deepEqual(first.trackRecord, track);
+      assert.equal(first.budget.lane, "sources");
+      assert.equal(first.budget.limitBytes, 40000000);
+      assert.ok(first.budget.bytes > 0);
+      assert.ok(first.budget.commands > 0);
+      const updatedJournal = { ...journal, entries: [...journal.entries, { agentId: "whale", text: "Kopers zwaarder" }], updatedAt: 10 };
+      const updatedTrack = { ...track, pending: [{ agentId: "scout", kind: "KANS", symbol: "SOL", direction: "up", price: 54, at: 11, regime: "RISK_ON", due: { "1h": 12 } }], updatedAt: 11 };
+      await writeSource("agent-journal", updatedJournal);
+      await writeSource("agent-track-record", updatedTrack);
+      const second = await readDeskContext();
+      assert.deepEqual(second.state, state);
+      assert.deepEqual(second.inbox, inbox);
+      assert.deepEqual(second.journal, updatedJournal);
+      assert.deepEqual(second.trackRecord, updatedTrack);
+      assert.ok(second.budget.bytes > first.budget.bytes, "the meter records the two new writes");
+      assert.equal(second.budget.lane, "sources");
+      await redisTestCommand(["DEL", STATE_KEY, `${SOURCE_PREFIX}signals-inbox`, `${SOURCE_PREFIX}agent-journal`, `${SOURCE_PREFIX}agent-track-record`]);
+      const cleared = await readDeskContext();
+      assert.equal(cleared.state, null);
+      assert.equal(cleared.inbox, null);
+      assert.equal(cleared.journal, null);
+      assert.equal(cleared.trackRecord, null);
+    } finally {
+      await restore();
+    }
+  });

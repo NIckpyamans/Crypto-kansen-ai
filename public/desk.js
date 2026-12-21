@@ -12,7 +12,8 @@ const bigNumber = new Intl.NumberFormat("nl-NL", { notation: "compact", maximumF
 
 const $ = (selector) => document.querySelector(selector);
 const isNum = (value) => typeof value === "number" && Number.isFinite(value);
-const state = { data: null, symbol: null, selectedAgent: null, agentTouched: false, tab: "positions", loading: false, lastSuccess: 0, error: null };
+const state = { data: null, symbol: null, selectedAgent: null, agentTouched: false, tab: "positions", loading: false, lastSuccess: 0, error: null,
+  logFilter: "all", trackHorizon: "1h", selfcheck: null, selfcheckError: null };
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -42,7 +43,7 @@ function fmtCompact(value) {
   if (abs >= 1000) return `€${fmtNum(value / 1000, 1)}k`;
   return fmtEur(value);
 }
-function fmtClockTime(at) { return isNum(at) ? clockFmt.format(new Date(at)) : "—"; }
+function fmtClockTime(at) { const ms = typeof at === "number" ? at : Date.parse(at); return isNum(ms) ? clockFmt.format(new Date(ms)) : "—"; }
 function fmtShortTime(at) { return isNum(at) ? shortTimeFmt.format(new Date(at)) : "—"; }
 function fmtShortDate(at) { return isNum(at) ? shortDateFmt.format(new Date(at)) : "—"; }
 const plannerLabels = { healthy: "op schema", rebuilding: "herbouwt de zes controles", late: "te laat", stopped: "gestopt", no_delivery: "nog geen oproepen" };
@@ -192,12 +193,31 @@ function orb(color, extra = "") {
   return `<span class="agent-orb ${extra}" style="--bot:${escapeHtml(color)}"><span class="agent-eyes"></span></span>`;
 }
 
+function renderConsensus(data) {
+  const target = $("#desk-consensus"), consensus = data.consensus;
+  if (!target) return;
+  if (!consensus) { target.innerHTML = ""; return; }
+  const labels = { BLOCKED: "GEBLOKKEERD", CONFIRMED: "SETUP BEVESTIGD", RESEARCH: "KANS IN ONDERZOEK", CAUTION: "LET OP", ALERT: "ALARM", WAIT: "WACHTEN" };
+  const groups = [["support", "Steunen"], ["block", "Bezwaar"], ["caution", "Let op"], ["wait", "Wachten"]];
+  const chip = (side) => `<button type="button" class="cons-chip ${escapeHtml(side.stance)}" data-agent="${escapeHtml(side.agentId)}" style="--bot:${escapeHtml(side.color)}" title="${escapeHtml(side.text)}"><strong>${escapeHtml(side.name)}</strong></button>`;
+  const groupsHtml = groups.map(([stance, title]) => {
+    const list = (consensus.sides || []).filter((side) => side.stance === stance);
+    return list.length ? `<div class="cons-group"><span class="cons-label">${title}</span><div class="cons-chips">${list.map(chip).join("")}</div></div>` : "";
+  }).join("");
+  const counts = consensus.counts || {};
+  const conflictHtml = (consensus.conflicts || []).length
+    ? `<ul class="cons-conflicts">${consensus.conflicts.slice(0, 2).map((item) => `<li><span>Tegenspraak</span> ${escapeHtml(item.text)}</li>`).join("")}</ul>` : "";
+  target.innerHTML = `<div class="cons-main"><div class="cons-heading"><span class="cons-tag ${toneClass(consensus.tone)}">${escapeHtml(labels[consensus.verdict] || consensus.verdict)}</span><div><strong>${escapeHtml(consensus.title)}</strong><p>${escapeHtml(consensus.summary)}</p></div></div><div class="cons-counts"><span class="positive">${counts.support || 0} steunen</span><span class="warning">${(counts.block || 0) + (counts.caution || 0)} bezwaar of aandacht</span><span>${counts.wait || 0} wachten</span></div></div>${groupsHtml ? `<div class="cons-groups">${groupsHtml}</div>` : ""}${conflictHtml}<p class="cons-next"><strong>Eerst nodig:</strong> ${escapeHtml(consensus.nextStep)}</p>`;
+}
+
 function renderAgentDetail(agent) {
   const target = $("#desk-agent-detail");
   if (!agent) { target.innerHTML = ""; return; }
   const findings = (agent.findings || []).map((finding) =>
     `<li><span>${escapeHtml(finding.label)}</span><strong class="${toneClass(finding.tone)}">${escapeHtml(finding.value)}</strong></li>`).join("");
-  target.innerHTML = `<div class="ad-head" style="--bot:${escapeHtml(agent.color)}">${orb(agent.color, "ad-orb")}<div class="ad-title"><p><strong style="color:${escapeHtml(agent.color)}">${escapeHtml(agent.name)}</strong> <span class="chip">${escapeHtml(agent.role)}</span> <span class="chip ad-status ${toneClass(agent.tone)}">${escapeHtml(agent.status)}</span></p><p class="ad-character">${escapeHtml(agent.character)}</p></div></div><div class="ad-body"><p class="ad-headline">${escapeHtml(agent.headline)}</p><p class="ad-summary">${escapeHtml(agent.summary)}</p>${findings ? `<ul class="ad-findings">${findings}</ul>` : ""}</div>`;
+  const nextSteps = (agent.nextSteps || []).length
+    ? `<div class="ad-next"><b>Wat moet er gebeuren</b><ul>${agent.nextSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul></div>` : "";
+  target.innerHTML = `<div class="ad-head" style="--bot:${escapeHtml(agent.color)}">${orb(agent.color, "ad-orb")}<div class="ad-title"><p><strong style="color:${escapeHtml(agent.color)}">${escapeHtml(agent.name)}</strong> <span class="chip">${escapeHtml(agent.role)}</span> <span class="chip ad-status ${toneClass(agent.tone)}">${escapeHtml(agent.status)}</span></p><p class="ad-character">${escapeHtml(agent.character)} · laatst onderzocht ${fmtClockTime(agent.at)}</p></div></div><div class="ad-body"><p class="ad-headline">${escapeHtml(agent.headline)}</p><p class="ad-summary">${escapeHtml(agent.summary)}</p>${findings ? `<ul class="ad-findings">${findings}</ul>` : ""}${nextSteps}</div>`;
 }
 
 function renderAgents(data) {
@@ -236,10 +256,95 @@ function renderTrades(data) {
 }
 
 function renderLog(data) {
-  const entries = data.log || [], target = $("#desk-log");
-  target.innerHTML = entries.length
-    ? entries.map((entry) => `<div class="log-row"><span class="log-time">${fmtClockTime(entry.at)}</span><span class="log-agent" style="color:${escapeHtml(entry.color || "#93c5fd")}">${escapeHtml(entry.name || "")}</span><span class="log-text">${escapeHtml(entry.text || "")}</span></div>`).join("")
-    : '<p class="desk-empty">Nog geen botmeldingen.</p>';
+  const entries = data.log || [], target = $("#desk-log"), select = $("#desk-log-filter");
+  const agents = data.agents || [];
+  if (select) {
+    if (select.options.length !== agents.length + 1) {
+      select.innerHTML = '<option value="all">Alle bots</option>' + agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.name)}</option>`).join("");
+    }
+    if (state.logFilter !== "all" && !agents.some((agent) => agent.id === state.logFilter)) state.logFilter = "all";
+    select.value = state.logFilter;
+  }
+  const visible = state.logFilter === "all" ? entries : entries.filter((entry) => entry.agentId === state.logFilter);
+  target.innerHTML = visible.length
+    ? visible.map((entry) => {
+      const evidence = entry.evidence ? `<small class="log-evidence">${escapeHtml(entry.evidence)}</small>` : "";
+      return `<div class="log-row" title="${escapeHtml(entry.evidence || "")}"><span class="log-time">${fmtClockTime(entry.at)}</span><span class="log-agent" style="color:${escapeHtml(entry.color || "#93c5fd")}">${escapeHtml(entry.name || "")}</span><span class="log-text">${escapeHtml(entry.text || "")}${evidence}</span></div>`;
+    }).join("")
+    : `<p class="desk-empty">${state.logFilter === "all" ? "Nog geen botmeldingen." : "Geen meldingen van deze bot in het journaal."}</p>`;
+}
+
+function trackCell(cell, track) {
+  if (!cell || !cell.n) return '<span class="track-none">—</span>';
+  const small = cell.n < (track.minimumSample || 5) ? ' <em class="track-small">klein</em>' : "";
+  return `<strong>${fmtNum(cell.hitRate, 0)}%</strong><span>${cell.hits} van ${cell.n} · ${fmtPct(cell.avgReturnPct, true)}</span>${small}`;
+}
+
+function renderTrackRecord(data) {
+  const track = data.trackRecord, tabs = $("#desk-track-tabs"), target = $("#desk-track"), note = $("#desk-track-note");
+  if (!tabs || !target || !note) return;
+  if (!track) { tabs.innerHTML = ""; note.textContent = ""; target.innerHTML = ""; return; }
+  const horizons = track.horizons || [];
+  if (!horizons.some((horizon) => horizon.key === state.trackHorizon)) state.trackHorizon = horizons[0]?.key || "1h";
+  tabs.innerHTML = horizons.map((horizon) => `<button type="button" role="tab" data-track-horizon="${escapeHtml(horizon.key)}" aria-pressed="${horizon.key === state.trackHorizon}">${escapeHtml(horizon.label)}</button>`).join("");
+  const horizonLabel = horizons.find((horizon) => horizon.key === state.trackHorizon)?.label || state.trackHorizon;
+  const regimes = track.regimes || [];
+  const hasData = (track.bots || []).some((bot) => bot.horizons?.[state.trackHorizon]?.all);
+  const stored = data.health?.storage?.configured && data.health?.storage?.readOk;
+  note.innerHTML = stored
+    ? `Richting gemeten na ${escapeHtml(horizonLabel.toLowerCase())}, zonder kosten. Een uitslag telt bij de eerste verversing na de termijn.${track.pending ? ` Nog ${track.pending} open oproep${track.pending === 1 ? "" : "en"}.` : ""}${track.updatedAt ? ` Bijgewerkt ${escapeHtml(fmtShortDate(track.updatedAt))}.` : ""} <span>Klein = minder dan ${track.minimumSample || 5} gevallen.</span>`
+    : "Geen leesbare blijvende opslag: de staat van dienst wordt nu niet bijgehouden.";
+  if (!stored) {
+    target.innerHTML = '<p class="desk-empty">Zonder opslag verdwijnt een meting bij het herladen. Herstel de opslag en start de desk opnieuw.</p>';
+    return;
+  }
+  if (!hasData) {
+    target.innerHTML = `<p class="desk-empty">Nog geen gemeten oproepen voor ${escapeHtml(horizonLabel.toLowerCase())}. De eerste uitslag verschijnt na de gekozen termijn.</p>`;
+    return;
+  }
+  const header = `<div class="track-row track-head"><span class="track-bot">Bot</span><span class="track-cell">Alle regimes</span>${regimes.map((regime) => `<span class="track-cell">${escapeHtml(regime.label)}</span>`).join("")}</div>`;
+  const rows = (track.bots || []).map((bot) => {
+    const cells = bot.horizons?.[state.trackHorizon] || {};
+    const regimesHtml = regimes.map((regime) => `<span class="track-cell">${trackCell(cells.regimes?.[regime.key], track)}</span>`).join("");
+    return `<div class="track-row"><button type="button" class="track-bot" data-agent="${escapeHtml(bot.agentId)}" style="--bot:${escapeHtml(bot.color)}" title="${escapeHtml(bot.rule)}"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.rule)}</small></button><span class="track-cell">${trackCell(cells.all, track)}</span>${regimesHtml}</div>`;
+  }).join("");
+  target.innerHTML = `<div class="track-scroll">${header}${rows}</div><p class="track-foot">SCOUT en SNIPER: goed als de koers stijgt. WHALE: bieddruk goed bij stijging, laatdruk goed bij daling. SHILL en RUG-waarschuwing: goed als de koers daalt. CHIEF, RISK, EXIT, SIGNAL en JOURNAL geven geen richting en tellen niet mee.</p>`;
+}
+
+function fmtAge(at) {
+  if (!isNum(at)) return "—";
+  const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${fmtNum(seconds / 3600, 1)} uur`;
+}
+
+function renderSelfcheck() {
+  const target = $("#desk-selfcheck-result");
+  if (!target) return;
+  if (state.selfcheckError) { target.innerHTML = `<p class="selfcheck-line bad">${escapeHtml(state.selfcheckError)}</p>`; return; }
+  const check = state.selfcheck;
+  if (!check) { target.innerHTML = ""; return; }
+  target.innerHTML = `<div class="selfcheck-head"><strong>Zelftest ${check.ok ? "geslaagd" : "vindt aandachtspunten"}</strong><span>${fmtNum((check.durationMs || 0) / 1000, 1)} s</span></div>`
+    + (check.checks || []).map((item) => `<p class="selfcheck-line ${item.ok ? "ok" : item.optional ? "warn" : "bad"}"><i></i><b>${escapeHtml(item.label)}</b> ${escapeHtml(item.detail)}</p>`).join("");
+}
+
+function renderSystem(data) {
+  const target = $("#desk-system-checks"), meta = $("#desk-system-meta"), health = data.health || {};
+  if (!target) return;
+  if (meta) meta.textContent = `Laatste verversing ${fmtClockTime(Date.parse(data.generatedAt))}`;
+  const market = health.market || {}, storage = health.storage || {}, journal = health.journal || {};
+  const budgetText = storage.sourcesBudget ? `bronnen ${fmtNum(storage.sourcesBudget.percentBytes, 1)}% van dagbudget` : "geen budgetstatus";
+  const checks = [
+    ["Bitvavo", market.tickersOk, `${market.scanned || 0} tickers · koers ${fmtAge(market.tickerAt ?? market.fetchedAt)} oud`],
+    ["Kaarsen", market.candlesOk, `${market.candleCount || 0} 5m-kaarsen${market.failedCandles ? ` · ${market.failedCandles} reeksen mislukt` : ""}`],
+    ["Orderboek", market.orderBookOk, market.orderBookOk ? `${market.orderBookLevels || 0} niveaus` : "niet gelezen"],
+    ["Trades", market.tradesOk, market.tradesOk ? `${market.tradeCount || 0} recent` : "niet gelezen"],
+    ["Opslag", Boolean(storage.configured && storage.readOk), !storage.configured ? "niet gekoppeld" : storage.readOk ? budgetText : "niet leesbaar"],
+    ["Journaal", !journal.warning && isNum(journal.savedAt), isNum(journal.savedAt) ? `laatst opgeslagen ${fmtShortDate(journal.savedAt)}` : "nog niet opgeslagen"]
+  ];
+  target.innerHTML = checks.map(([label, ok, detail]) => `<span class="sys-check ${ok ? "ok" : "bad"}" title="${escapeHtml(detail)}"><i></i>${escapeHtml(label)}: ${escapeHtml(detail)}</span>`).join("");
+  renderSelfcheck();
 }
 
 function renderBottom(data) {
@@ -263,6 +368,8 @@ function renderBottom(data) {
     const checks = governor.checks || {}, rules = governor.rules || {};
     const stat = (label, value, ok, note = "") => `<div class="db-stat"><span>${escapeHtml(label)}</span><strong class="${ok === true ? "positive" : ok === false ? "negative" : ""}">${escapeHtml(value)}</strong>${note ? `<small>${escapeHtml(note)}</small>` : ""}</div>`;
     html = `<div class="db-stats">${stat("Dagverlies", fmtPct((governor.dailyLoss ?? 0) * 100), checks.dailyLoss, `max ${fmtPct((rules.maxDailyLoss ?? 0) * 100)}`)}${stat("Totaalverlies", fmtPct((governor.totalLoss ?? 0) * 100), checks.totalLoss, `max ${fmtPct((rules.maxTotalLoss ?? 0) * 100)}`)}${stat("Open posities", `${governor.openPositions ?? 0} / ${rules.maxPositions ?? 1}`, checks.maxPositions)}${stat("Minuutplanner", plannerLabel(planner), Boolean(planner.ready), plannerNote(planner))}${stat("Harde stop", `−${fmtNum(Math.abs(portfolio.hardStopPct ?? 0), 2)}%`, null, "per positie")}${stat("Handelsmodus", data.mode === "live" ? "Actief (live)" : "Fictief (papier)", data.mode !== "live" ? true : null, data.mode === "live" ? "echte orders gespiegeld" : "geen echte orders")}</div>`;
+    const riskSteps = (data.agents || []).find((agent) => agent.id === "risk")?.nextSteps || [];
+    if (riskSteps.length) html += `<div class="db-foot db-next"><strong>Wat moet er gebeuren</strong><ul>${riskSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul></div>`;
   } else if (state.tab === "trades") {
     const reasons = { stop: "Stop geraakt", target: "Doel bereikt", timeout: "Maximale looptijd", "trend-break": "Trend gebroken" };
     const trades = portfolio.recentTrades || [];
@@ -289,9 +396,12 @@ function renderError() {
     persistent_store_missing: "Geen blijvende opslag gekoppeld: marktdata en bots werken live, maar RISK kan het papierregister niet lezen.",
     persistent_store_unavailable: "Papierregister tijdelijk niet leesbaar; RISK blijft voorzichtig.",
     budget_exhausted: "Dagbudget voor opslag bereikt; RISK kan het papierregister tijdelijk niet lezen.",
-    journal_write_failed: "Het journaal kon niet worden opgeslagen; de bots blijven wel live werken."
+    journal_write_failed: "Het journaal kon niet worden opgeslagen; de bots blijven wel live werken.",
+    track_record_write_failed: "De staat van dienst kon niet worden opgeslagen; de bots en marktdata blijven live werken."
   };
-  warning.textContent = state.data?.warning ? (messages[state.data.warning] || `Aandacht: ${state.data.warning}`) : "";
+  const codes = Array.isArray(state.data?.warnings) && state.data.warnings.length
+    ? state.data.warnings : state.data?.warning ? [state.data.warning] : [];
+  warning.textContent = codes.map((code) => messages[code] || `Aandacht: ${code}`).join(" ");
 }
 
 function renderScanStatus() {
@@ -313,21 +423,32 @@ function renderAll() {
   renderMarkets(data);
   renderChart(data);
   renderPortfolio(data);
+  renderConsensus(data);
   renderAgents(data);
+  renderTrackRecord(data);
   renderOrderBook(data);
   renderTrades(data);
   renderLog(data);
   renderBottom(data);
+  renderSystem(data);
   renderScanStatus();
 }
 
-async function loadDesk({ fresh = false, symbol = state.symbol } = {}) {
+function selectAgent(id) {
+  if (!state.data || !id) return;
+  state.selectedAgent = id;
+  state.agentTouched = true;
+  renderAgents(state.data);
+}
+
+async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = false } = {}) {
   if (state.loading) return;
   state.loading = true;
   try {
     const params = new URLSearchParams();
     if (symbol) params.set("symbol", symbol);
     if (fresh) params.set("fresh", "1");
+    if (selfcheck) params.set("selfcheck", "1");
     const response = await fetch(`/api/desk${params.toString() ? `?${params}` : ""}`, { headers: { Accept: "application/json" }, cache: "no-store" });
     let data = null;
     try { data = await response.json(); } catch { /* keep the Dutch fallback below */ }
@@ -336,6 +457,7 @@ async function loadDesk({ fresh = false, symbol = state.symbol } = {}) {
     state.symbol = data.selected;
     state.error = null;
     state.lastSuccess = Date.now();
+    if (selfcheck) { state.selfcheck = data.selfcheck || null; state.selfcheckError = null; }
     const agents = data.agents || [];
     if (state.agentTouched && !agents.some((agent) => agent.id === state.selectedAgent)) state.agentTouched = false;
     if (!state.agentTouched) state.selectedAgent = data.spotlight?.id || agents[0]?.id || null;
@@ -362,10 +484,37 @@ $("#desk-markets").addEventListener("click", (event) => {
 });
 $("#desk-agents").addEventListener("click", (event) => {
   const button = event.target.closest("[data-agent]");
-  if (!button || !state.data) return;
-  state.selectedAgent = button.dataset.agent;
-  state.agentTouched = true;
-  renderAgents(state.data);
+  if (button) selectAgent(button.dataset.agent);
+});
+$("#desk-consensus").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-agent]");
+  if (button) selectAgent(button.dataset.agent);
+});
+$("#desk-track").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-agent]");
+  if (button) selectAgent(button.dataset.agent);
+});
+$("#desk-track-tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-track-horizon]");
+  if (!button) return;
+  state.trackHorizon = button.dataset.trackHorizon;
+  if (state.data) renderTrackRecord(state.data);
+});
+$("#desk-log-filter").addEventListener("change", (event) => {
+  state.logFilter = event.target.value || "all";
+  if (state.data) renderLog(state.data);
+});
+$("#desk-selfcheck").addEventListener("click", async () => {
+  const button = $("#desk-selfcheck");
+  if (state.loading) return;
+  state.selfcheckError = null;
+  button.disabled = true;
+  button.textContent = "Test loopt…";
+  await loadDesk({ fresh: true, selfcheck: true });
+  if (state.error) state.selfcheckError = state.error;
+  button.disabled = false;
+  button.textContent = "Zelftest";
+  renderSelfcheck();
 });
 document.querySelectorAll("[data-desk-tab]").forEach((button) => button.addEventListener("click", () => {
   state.tab = button.dataset.deskTab || "positions";

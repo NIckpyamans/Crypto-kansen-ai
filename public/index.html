@@ -73,8 +73,18 @@
               <span class="desk-eyebrow">AI DESK</span>
               <p id="desk-spotlight" class="desk-spotlight">Bots starten…</p>
             </div>
+            <div id="desk-consensus" class="desk-consensus" aria-live="polite"></div>
             <div id="desk-agents" class="desk-agents" role="list"></div>
             <div id="desk-agent-detail" class="desk-agent-detail" aria-live="polite"></div>
+          </section>
+
+          <section class="desk-card desk-track-card" aria-label="Staat van dienst van de bots">
+            <div class="desk-card-head">
+              <span>Staat van dienst</span>
+              <div id="desk-track-tabs" class="track-tabs" role="tablist" aria-label="Termijn kiezen"></div>
+            </div>
+            <p id="desk-track-note" class="desk-track-note"></p>
+            <div id="desk-track" class="desk-track"></div>
           </section>
 
           <div class="desk-lower">
@@ -87,7 +97,7 @@
               <div id="desk-trades" class="desk-trades"></div>
             </section>
             <section class="desk-card desk-lower-card" aria-label="Botlog">
-              <div class="desk-card-head"><span>AI-desk / log</span><small>10 agents</small></div>
+              <div class="desk-card-head"><span>AI-desk / log</span><select id="desk-log-filter" class="desk-log-filter" aria-label="Filter botlog"><option value="all">Alle bots</option></select></div>
               <div id="desk-log" class="desk-log" aria-live="polite"></div>
             </section>
           </div>
@@ -101,6 +111,15 @@
               <span id="desk-scan-status" class="desk-scan-status">● LIVE</span>
             </div>
             <div id="desk-bottom-panel" class="desk-bottom-panel" role="tabpanel"></div>
+          </section>
+
+          <section class="desk-card desk-system" aria-label="Systeemstatus">
+            <div class="desk-card-head">
+              <span>Systeemstatus</span>
+              <span class="desk-system-actions"><small id="desk-system-meta">—</small><button type="button" id="desk-selfcheck">Zelftest</button></span>
+            </div>
+            <div id="desk-system-checks" class="desk-system-checks"></div>
+            <div id="desk-selfcheck-result" class="desk-selfcheck-result" role="status"></div>
           </section>
         </section>
 

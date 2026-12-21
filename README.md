@@ -4,7 +4,7 @@ Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo
 
 ## Live AI-desk
 
-Het eerste scherm is een live handelsdesk met de tien bots CHIEF, SCOUT, RUG, WHALE, SNIPER, RISK, EXIT, SHILL, SIGNAL en JOURNAL. Elke bot heeft een eigen rol en karakter en onderzoekt live openbare Bitvavo-data: marktstrook, 5m-grafiek, papierportefeuille, orderboek, recente trades en een botlog. De desk vernieuwt elke 20 seconden en gebruikt deterministische regels zonder betaalde AI-dienst. `GET /api/desk` is alleen-lezen en alleen voor de eigenaar. Geen enkele bot plaatst een order of verandert het papierregister. Details: docs/AI-DESK.md.
+Het eerste scherm is een live handelsdesk met de tien bots CHIEF, SCOUT, RUG, WHALE, SNIPER, RISK, EXIT, SHILL, SIGNAL en JOURNAL. Elke bot heeft een eigen rol en karakter en onderzoekt live openbare Bitvavo-data: marktstrook, 5m-grafiek, papierportefeuille, orderboek, recente trades en een botlog. De desk vat de tien oordelen samen in één advies met tegenstellingen, toont per bot de gemeten richting na 1, 4 en 24 uur en geeft een systeemstatus met zelftest. De desk vernieuwt elke 20 seconden en gebruikt deterministische regels zonder betaalde AI-dienst. `GET /api/desk` is alleen-lezen en alleen voor de eigenaar; `GET /api/desk?selfcheck=1` test de opslag en journaalwrite. Geen enkele bot plaatst een order of verandert het papierregister. Details: docs/AI-DESK.md.
 
 ## Veiligheidsregels
 

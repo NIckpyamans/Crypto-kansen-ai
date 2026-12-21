@@ -9,6 +9,7 @@ function readStrategyReport() {
 
 // Owner-only, read-only live desk: public Bitvavo market data and the ten
 // analyst bots. No route here places an order or changes the paper ledger.
+// `selfcheck=1` asks the desk to test its own storage and journal write.
 export default async function handler(request, response) {
   if (!requireOwner(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
@@ -18,6 +19,7 @@ export default async function handler(request, response) {
     const desk = await buildDesk({
       symbol: url.searchParams.get("symbol") || undefined,
       fresh: url.searchParams.get("fresh") === "1",
+      selfcheck: url.searchParams.get("selfcheck") === "1",
       now: Date.now(), strategyReport: readStrategyReport()
     });
     return response.status(200).json(desk);

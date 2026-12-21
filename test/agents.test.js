@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, JOURNAL_MAX_ENTRIES, buildSpotlight, evaluateAgents, normalizeJournal, updateJournal } from "../lib/agents.js";
+import { AGENTS, JOURNAL_MAX_ENTRIES, JOURNAL_REPEAT_COOLDOWN_MS, buildSpotlight, evaluateAgents, normalizeJournal, updateJournal } from "../lib/agents.js";
 import { buildPortfolio, emaSeries, normalizeMarketRows, summarizeOrderBook, summarizeTrades } from "../lib/desk.js";
 import { plannerSummary } from "../lib/cadence.js";
 import { ledgerGovernor } from "../lib/risk-rules.js";
@@ -112,6 +112,12 @@ test("RISK vetoes blocked entries and RUG and SHILL warn about weak or hot marke
   const noLedger = byId(evaluateAgents(makeContext({ ledgerReadOk: false })));
   assert.equal(noLedger.risk.status, "VETO");
   assert.match(noLedger.risk.headline, /papierregister niet leesbaar/);
+  assert.match(noLedger.risk.nextSteps[0], /papierregister/i);
+  const noStore = byId(evaluateAgents(makeContext({ ledgerReadOk: false, storage: { configured: false } }))).risk;
+  assert.match(noStore.nextSteps[0], /Upstash Redis/);
+  assert.match(byId(evaluateAgents(blockedPlanner)).risk.nextSteps[0], /6 vertrouwde minuutoproepen/);
+  const wideSpread = baseMarkets().map((row) => row.symbol === "SOL" ? { ...row, spreadPct: 0.9 } : row);
+  assert.match(byId(evaluateAgents(makeContext({ markets: wideSpread }))).risk.nextSteps.join(" "), /spread onder 0,5%/);
 
   const dailyLoss = healthyLedger({ initialCash: 5, cash: 4.8, realized: -0.2, events: [{ type: "closed", at: NOW - 60000, net: -0.2 }] });
   const lossAgents = byId(evaluateAgents(makeContext({ ledger: dailyLoss })));
@@ -172,28 +178,49 @@ test("EXIT, SIGNAL and JOURNAL follow the live paper, inbox and research state",
   assert.ok(journalBot.findings.some((finding) => finding.label === "Strategie-gate" && finding.value === "1 KEEP / 2 REVIEW / 26 REJECT"));
 });
 
-test("the journal only records transitions and stays bounded", () => {
+test("the journal only records meaningful decisions, keeps evidence and stays bounded", () => {
   const agents = evaluateAgents(makeContext());
   const first = updateJournal(null, agents, NOW);
   assert.equal(first.changed, true);
   assert.equal(first.changes.length, 10);
   assert.equal(first.journal.entries.length, 10);
+  assert.equal(first.changes[0].agentId, "chief");
+  assert.match(first.changes[0].evidence, /BTC 24 uur/);
+  assert.ok(first.changes.every((entry) => typeof entry.reason === "string" && entry.reason.length > 0));
   const calm = updateJournal(first.journal, agents, NOW + 20000);
   assert.equal(calm.changed, false);
   assert.equal(calm.changes.length, 0);
   assert.equal(calm.journal.entries.length, 10);
+
+  const tick = agents.map((agent) => ({ ...agent }));
+  tick[1].headline = "Kans gezien: ETH/EUR +2,90% met €9,0 mln volume.";
+  const quiet = updateJournal(first.journal, tick, NOW + 40000);
+  assert.equal(quiet.changed, false, "a changed headline with new prices is not a new decision");
+  assert.equal(quiet.journal.entries.length, 10);
+
   const changedAgents = agents.map((agent) => ({ ...agent }));
-  changedAgents[1].headline = "Kans gezien: ETH/EUR +2,90% met volume.";
+  changedAgents[1] = { ...changedAgents[1], verdict: "GEEN_KANS", status: "SCANNING", reason: "GEEN_KANS",
+    headline: "Geen nieuwe kans: geen munt met gezonde stijging en volume." };
   const one = updateJournal(first.journal, changedAgents, NOW + 40000);
   assert.equal(one.changes.length, 1);
   assert.equal(one.changes[0].agentId, "scout");
-  let journal = one.journal;
+  assert.equal(one.changes[0].reason, "GEEN_KANS");
+  assert.match(one.changes[0].evidence, /Gescande markten/);
+
+  const flip = updateJournal(one.journal, agents, NOW + 50000);
+  assert.equal(flip.changed, false, "a quick return to the same state is not logged again");
+  const later = updateJournal(one.journal, agents, NOW + 40000 + JOURNAL_REPEAT_COOLDOWN_MS);
+  assert.equal(later.changed, true, "the same state is logged again after the cooldown");
+  assert.equal(later.changes.length, 1);
+
+  let journal = later.journal;
   for (let index = 0; index < JOURNAL_MAX_ENTRIES + 15; index++) {
-    changedAgents[0] = { ...changedAgents[0], headline: `Bordmelding ${index}` };
-    journal = updateJournal(journal, changedAgents, NOW + 50000 + index).journal;
+    changedAgents[0] = { ...agents[0], verdict: `TEST_${index}`, reason: `TEST_${index}`, headline: `Bordmelding ${index}` };
+    journal = updateJournal(journal, changedAgents, NOW + 100000 + index * 1000).journal;
   }
   assert.equal(journal.entries.length, JOURNAL_MAX_ENTRIES);
   assert.equal(normalizeJournal(journal).entries.length, JOURNAL_MAX_ENTRIES);
+  assert.ok(Object.keys(journal.recent).length <= 80);
 });
 
 test("market rows, order book, trades, EMA and portfolio are computed from raw live data", () => {

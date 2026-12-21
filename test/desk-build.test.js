@@ -53,6 +53,8 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.health.market.cacheTtlMs, 10000);
     assert.equal(desk.health.market.cached, false);
     assert.ok(Array.isArray(desk.portfolio.tradeReviews));
+    assert.equal(desk.portfolio.reviewOutcomes.bots.length, 6);
+    assert.equal(desk.portfolio.reviewOutcomes.counts.closed, 0);
     assert.equal(desk.health.trackRecord.writeOk, false);
     assert.equal(desk.health.trackRecord.changedCount, 0);
     assert.equal(desk.health.storage.configured, false);

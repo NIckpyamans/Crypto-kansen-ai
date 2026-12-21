@@ -112,7 +112,8 @@ test("the track record captures CHIEF and the other calls once and resolves 15m,
   assert.ok(oneHour.resolved.every((row) => ["15m", "1h"].includes(row.horizon) && row.hit && row.returnPct === 1));
   assert.equal(oneHour.trackRecord.pending.length, 4, "4h, 24h and 7d remain open");
   const stats = oneHour.trackRecord.stats;
-  assert.deepEqual(stats.scout["1h"].RISK_ON, { n: 1, hits: 1, sumReturnPct: 1 });
+  assert.deepEqual(stats.scout["1h"].RISK_ON, { n: 1, hits: 1, sumReturnPct: 1, netN: 0, netHits: 0, sumNetReturnPct: 0 });
+  assert.equal(oneHour.resolved.every((row) => row.netReturnPct === null), true, "a mid-only quote stays gross-only");
   assert.equal(stats.chief["1h"].RISK_ON.n, 1);
   assert.equal(stats.whale["1h"].RISK_ON.n, 1);
 
@@ -150,6 +151,37 @@ test("the track record captures CHIEF and the other calls once and resolves 15m,
   assert.equal(summary.bots[0].agentId, "chief");
 });
 
+test("net results subtract 0.5% per side and the observed bid/ask spread", () => {
+  const agents = [bot("chief", "CHIEF", "NEUTRAAL"), bot("scout", "SCOUT", "KANS", "SCANNING", { symbol: "SOL" })];
+  const first = updateTrackRecord(null, { agents, quotes: new Map([["SOL", { mid: 100, bid: 99.5, ask: 100.5 }]]), now: NOW });
+  assert.equal(first.newCalls[0].bid, 99.5);
+  assert.equal(first.newCalls[0].ask, 100.5);
+  const result = updateTrackRecord(first.trackRecord, { agents, quotes: new Map([["SOL", { mid: 101, bid: 100.5, ask: 101.5 }]]), now: NOW + HOUR });
+  const row = result.resolved.find((item) => item.horizon === "1h" && item.agentId === "scout");
+  assert.equal(row.returnPct, 1, "gross direction uses the mid price");
+  assert.equal(row.hit, true);
+  assert.ok(row.netReturnPct < 0, "fees and spread turn the same call negative");
+  assert.equal(row.netHit, false);
+  const summary = summarizeTrackRecord(result.trackRecord);
+  const cell = summary.bots.find((entry) => entry.agentId === "scout").horizons["1h"].all;
+  assert.equal(cell.avgReturnPct, 1);
+  assert.equal(cell.net.n, 1);
+  assert.equal(cell.net.hits, 0);
+  assert.ok(cell.net.avgReturnPct < 0);
+  assert.equal(cell.net.calibration.label, "te-weinig");
+  assert.equal(summary.costs.feePerSidePct, 0.5);
+  assert.equal(summary.costs.usesObservedSpread, true);
+});
+
+test("older buckets without bid/ask keep their gross record and leave net empty", () => {
+  const summary = summarizeTrackRecord({ version: 1, updatedAt: NOW,
+    stats: { scout: { "1h": { RISK_ON: { n: 2, hits: 1, sumReturnPct: 0.5 } } } } });
+  const cell = summary.bots.find((entry) => entry.agentId === "scout").horizons["1h"].all;
+  assert.equal(cell.n, 2);
+  assert.equal(cell.avgReturnPct, 0.25);
+  assert.equal(cell.net, null);
+});
+
 test("the 95% Wilson band calibrates hit-rate labels from the observed sample", () => {
   const [low, high] = wilsonHitRateBand(55, 100);
   assert.ok(low < 50 && high > 50, `55 of 100 is not yet distinguishable from chance: ${low}-${high}`);
@@ -171,7 +203,7 @@ test("warnings and ask-heavy books are scored as down calls, with regime and coo
   quotes.set("SOL", quote(98));
   const result = updateTrackRecord(record.trackRecord, { agents: downAgents, quotes, now: NOW + HOUR });
   assert.ok(result.resolved.every((row) => row.hit && row.returnPct === -2));
-  assert.deepEqual(result.trackRecord.stats.shill["1h"].RISK_OFF, { n: 1, hits: 1, sumReturnPct: -2 });
+  assert.deepEqual(result.trackRecord.stats.shill["1h"].RISK_OFF, { n: 1, hits: 1, sumReturnPct: -2, netN: 0, netHits: 0, sumNetReturnPct: 0 });
 
   const scoutOn = [bot("chief", "CHIEF", "NEUTRAAL"), bot("scout", "SCOUT", "KANS", "SCANNING", { symbol: "SOL" })];
   const scoutOff = [bot("chief", "CHIEF", "NEUTRAAL"), bot("scout", "SCOUT", "GEEN_KANS", "SCANNING")];

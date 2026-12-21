@@ -364,9 +364,10 @@ function renderLog(data) {
 function trackCell(cell, track) {
   if (!cell || !cell.n) return '<span class="track-none">—</span>';
   const small = cell.n < (track.minimumSample || 5) ? ' <em class="track-small">klein</em>' : "";
-  const cal = cell.calibration, labels = { "boven-kans": "boven kans", "onder-kans": "onder kans", "onbeslist": "onbeslist" };
-  const calHtml = cal && labels[cal.label] ? ` <em class="track-cal ${cal.label}" title="95%-band ${fmtNum(cal.lower, 1)}–${fmtNum(cal.upper, 1)}%">${labels[cal.label]}</em>` : "";
-  return `<strong>${fmtNum(cell.hitRate, 0)}%</strong><span>${cell.hits} van ${cell.n} · ${fmtPct(cell.avgReturnPct, true)}</span><span class="track-flags">${small}${calHtml}</span>`;
+  const labels = { "boven-kans": "boven kans", "onder-kans": "onder kans", "onbeslist": "onbeslist" };
+  const badge = (cal, prefix, title) => cal && labels[cal.label] ? ` <em class="track-cal ${prefix ? "net " : ""}${cal.label}" title="${title} ${fmtNum(cal.lower, 1)}–${fmtNum(cal.upper, 1)}%">${prefix}${labels[cal.label]}</em>` : "";
+  const net = cell.net, netHtml = net ? `<span class="track-net" title="Netto na kosten en spread: ${net.hits} van ${net.n} positief">netto ${fmtPct(net.avgReturnPct, true)} · ${fmtNum(net.hitRate, 0)}% positief</span>` : "";
+  return `<strong>${fmtNum(cell.hitRate, 0)}%</strong><span>${cell.hits} van ${cell.n} · ${fmtPct(cell.avgReturnPct, true)} bruto</span>${netHtml}<span class="track-flags">${small}${badge(cell.calibration, "", "95%-band")}${badge(net?.calibration, "netto ", "Netto 95%-band")}</span>`;
 }
 
 function renderTrackRecord(data) {
@@ -381,7 +382,7 @@ function renderTrackRecord(data) {
   const hasData = (track.bots || []).some((bot) => bot.horizons?.[state.trackHorizon]?.all);
   const stored = data.health?.storage?.configured && data.health?.storage?.readOk;
   note.innerHTML = stored
-    ? `Richting gemeten na ${escapeHtml(horizonLabel.toLowerCase())}, zonder kosten. Een uitslag telt bij de eerste verversing na de termijn.${track.pending ? ` Nog ${track.pending} open oproep${track.pending === 1 ? "" : "en"}.` : ""}${track.updatedAt ? ` Bijgewerkt ${escapeHtml(fmtShortDate(track.updatedAt))}.` : ""} <span>Klein = minder dan ${track.minimumSample || 5} gevallen. De band telt automatisch: 95%-marge; 'boven kans' alleen als de onderkant boven 50% ligt.</span>`
+    ? `Richting gemeten na ${escapeHtml(horizonLabel.toLowerCase())}. Bruto is zonder kosten; netto is na 0,5% per kant en de gemeten spread (bied/laat bij oproep en uitslag) en verschijnt voor nieuwe oproepen. Een uitslag telt bij de eerste verversing na de termijn.${track.pending ? ` Nog ${track.pending} open oproep${track.pending === 1 ? "" : "en"}.` : ""}${track.updatedAt ? ` Bijgewerkt ${escapeHtml(fmtShortDate(track.updatedAt))}.` : ""} <span>Klein = minder dan ${track.minimumSample || 5} gevallen. De band telt automatisch: 95%-marge; 'boven kans' alleen als de onderkant boven 50% ligt.</span>`
     : "Geen leesbare blijvende opslag: de staat van dienst wordt nu niet bijgehouden.";
   if (!stored) {
     target.innerHTML = '<p class="desk-empty">Zonder opslag verdwijnt een meting bij het herladen. Herstel de opslag en start de desk opnieuw.</p>';
@@ -476,9 +477,22 @@ function renderBottom(data) {
     html += `</div><div class="db-foot">Totaal ${portfolio.closedTrades ?? 0} afgesloten trades · ${portfolio.wins ?? 0} winst / ${portfolio.losses ?? 0} verlies · resultaat ${fmtEurSigned(portfolio.realized)}</div>`;
   } else if (state.tab === "reviews") {
     const types = { published: "Gepubliceerd", opened: "Geopend", closed: "Gesloten", expired: "Verlopen", invalidated: "Ongeldig", cancelled: "Geannuleerd", "signal-rejected": "Afgewezen" };
-    const list = portfolio.tradeReviews || [];
+    const list = portfolio.tradeReviews || [], summary = portfolio.reviewOutcomes || {}, counts = summary.counts || {};
     const side = (entries, cls) => entries?.length ? entries.map((bot) => `<span class="review-bot ${cls}"><b>${escapeHtml(bot.name)}</b> ${escapeHtml(bot.reason)}</span>`).join("") : '<span class="review-none">—</span>';
-    html = list.length ? `<div class="review-list">${list.slice(0, 8).map((item) => `<article class="review-item"><div class="review-head"><strong>${escapeHtml(types[item.type] || item.type)}</strong>${item.symbol ? `<button type="button" class="sym-link" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button>` : ""}<span>${fmtShortDate(item.at)}</span>${isNum(item.net) ? `<b class="${item.net > 0 ? "positive" : item.net < 0 ? "negative" : ""}">${fmtEurSigned(item.net)}</b>` : ""}</div>${item.review ? `<div class="review-row"><small>Steunde</small><div>${side(item.review.supporters, "support")}</div></div><div class="review-row"><small>Blokkeerde</small><div>${side(item.review.blockers, "block")}</div></div>` : '<p class="review-none">Geen botreview vastgelegd (trade van vóór deze versie).</p>'}</article>`).join("")}</div><p class="db-foot">WHALE en SIGNAL doen niet mee in de paperbotcontrole. De review wordt vastgelegd op het moment van de papertrade.</p>` : '<p class="desk-empty">Nog geen papertrade met vastgelegde botreview.</p>';
+    const record = (bucket) => !bucket?.n ? "—" : `${bucket.right} goed / ${bucket.wrong} fout${bucket.neutral ? ` · ${bucket.neutral} gelijk` : ""}`;
+    const score = (summary.bots || []).filter((bot) => bot.supported?.n || bot.blocked?.n).map((bot) => `<div class="review-score-row"><b>${escapeHtml(bot.name)}</b><span>Steunde ${bot.supported.n}×: ${record(bot.supported)}</span><span>Blokkeerde ${bot.blocked.n}×: ${record(bot.blocked)}</span></div>`).join("");
+    const outcome = (item) => {
+      const o = item.outcome;
+      if (!o) return "";
+      if (o.status === "closed") return ` <span class="review-outcome ${o.verdict}">${o.verdict === "win" ? "winst" : o.verdict === "loss" ? "verlies" : "gelijk"}</span>`;
+      if (o.status === "rejected-check") return ` <span class="review-outcome ${o.verdict}">4 u: ${fmtPct(o.netReturnPct, true)} · ${o.verdict === "loss" ? "bezwaar terecht" : o.verdict === "win" ? "bezwaar onterecht" : "gelijk"}</span>`;
+      if (o.status === "rejected-pending") return ' <span class="review-none">wacht op 4-uurscontrole</span>';
+      if (o.status === "rejected-uncheckable") return ' <span class="review-none">geen prijs vastgelegd</span>';
+      if (o.status === "unavailable") return ' <span class="review-none">geen verse koers na 4 uur</span>';
+      return ' <span class="review-none">geen papertrade</span>';
+    };
+    const scores = score ? `<div class="review-scores"><div class="review-score-head"><strong>Uitkomst per bot</strong><small>Goed = steunde winst of blokkeerde verlies. Afgewezen signalen: koers na 4 uur, met 0,5% per kant en spread.</small></div>${score}<p class="review-none">${counts.closed || 0} gesloten trade${counts.closed === 1 ? "" : "s"} · ${counts.rejected || 0} afgewezen getoetst${counts.rejectedPending ? ` · ${counts.rejectedPending} wacht` : ""}${counts.noTrade ? ` · ${counts.noTrade} zonder trade` : ""}${counts.rejectedUncheckable ? ` · ${counts.rejectedUncheckable} zonder prijs` : ""}.</p></div>` : "";
+    html = scores + (list.length ? `<div class="review-list">${list.slice(0, 8).map((item) => `<article class="review-item"><div class="review-head"><strong>${escapeHtml(types[item.type] || item.type)}</strong>${item.symbol ? `<button type="button" class="sym-link" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button>` : ""}<span>${fmtShortDate(item.at)}</span>${isNum(item.net) ? `<b class="${item.net > 0 ? "positive" : item.net < 0 ? "negative" : ""}">${fmtEurSigned(item.net)}</b>` : ""}${outcome(item)}</div>${item.review ? `<div class="review-row"><small>Steunde</small><div>${side(item.review.supporters, "support")}</div></div><div class="review-row"><small>Blokkeerde</small><div>${side(item.review.blockers, "block")}</div></div>` : '<p class="review-none">Geen botreview vastgelegd (trade van vóór deze versie).</p>'}</article>`).join("")}</div><p class="db-foot">WHALE en SIGNAL doen niet mee in de paperbotcontrole. EXIT sluit de trade en telt niet als voorspelling. De review wordt vastgelegd op het moment van de papertrade.</p>` : '<p class="desk-empty">Nog geen papertrade met vastgelegde botreview.</p>');
   } else {
     const positionValue = (portfolio.equity ?? 0) - (portfolio.cash ?? 0);
     const stat = (label, value, tone = "") => `<div class="db-stat"><span>${escapeHtml(label)}</span><strong class="${tone}">${escapeHtml(value)}</strong></div>`;

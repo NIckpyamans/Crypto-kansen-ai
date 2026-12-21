@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   COST_MODELS, ENTRY_FAMILIES, EXIT_FAMILIES, FILTER_FAMILIES, SIZING_FAMILIES, STOPS, TIMEFRAMES, TOTAL_COMBINATIONS,
-  classify, dedupeFinalists, evaluateConfig, generateCandidates, metricsFrom, monteCarlo, parameterSensitivity,
-  passesHardFilters, researchScore, robustness, strategyId, validConfig, walkForward
+  bootstrapMonteCarlo, classify, dedupeFinalists, dropBestTrades, evaluateConfig, generateCandidates, metricsFrom, monteCarlo,
+  parameterSensitivity, passesHardFilters, regimeReport, researchScore, robustness, strategyId, validConfig, walkForward, wilsonInterval
 } from "../lib/strategy-engine.js";
 
 const config = { entry: "EMA_CROSS", exit: "FIXED_TP_SL", timeframe: "5m", stop: 0.01, sizing: "FIXED_CASH", filter: "NONE" };
@@ -208,7 +208,7 @@ test("delayed fills stay causal and robustness flags fragile results", () => {
   assert.ok(delayed.trades[0].entryIndex >= free.trades[0].entryIndex + 1);
   for (const trade of delayed.trades) assert.ok(trade.exitIndex > trade.entryIndex);
   const tests = robustness(bars, config, { costs: COST_MODELS.zero });
-  assert.deepEqual(tests.map((row) => row.test), ["slippage_x1.5", "slippage_x2", "entry_delay_1_bar", "entry_delay_2_bars"]);
+  assert.deepEqual(tests.map((row) => row.test), ["slippage_x1.5", "slippage_x2", "entry_delay_1_bar", "entry_delay_2_bars", "next_bar_open", "drop_best_5pct"]);
   assert.ok(tests.every((row) => typeof row.positive === "boolean"));
   assert.equal(tests[0].netReturn, tests[1].netReturn, "zero slippage stays zero when multiplied");
   const strong = { tradeCount: 300, maxDrawdown: 0.1, profitFactor: 1.4, expectancy: 5, stability: 0.7, netReturn: 0.3 };
@@ -218,4 +218,52 @@ test("delayed fills stay causal and robustness flags fragile results", () => {
   assert.ok(fragile.reasons.includes("FRAGILE_UNDER_SLIPPAGE_OR_DELAY"));
   const robust = classify({ inSample: strong, outOfSample: oos, stress: { netReturn: 0.02 }, sensitivity: { tested: 4, positive: 3, score: 0.75 }, robustness: [{ test: "slippage_x2", positive: true }] });
   assert.equal(robust.decision, "KEEP");
+});
+
+test("next-open fills, Wilson intervals, bootstrap, drop-best and regimes follow the roadmap", () => {
+  const bars = waveBars(600);
+  const next = evaluateConfig(bars, config, { costs: COST_MODELS.zero, fillAtNextOpen: true });
+  assert.ok(next.trades.length > 0);
+  for (const trade of next.trades.slice(0, 5)) {
+    assert.ok(Math.abs(trade.entryPrice - bars[trade.entryIndex].open) < 1e-12, "zero slippage fills at the next open");
+  }
+  const close = evaluateConfig(bars, config, { costs: COST_MODELS.zero });
+  assert.ok(next.trades[0].entryIndex >= close.trades[0].entryIndex + 1);
+  // Wilson interval for 30 of 54 wins is roughly 0.43 to 0.67.
+  const [lo, hi] = wilsonInterval(30, 54);
+  assert.ok(lo > 0.4 && lo < 0.5 && hi > 0.6 && hi < 0.7);
+  assert.deepEqual(wilsonInterval(0, 0), [0, 1]);
+  const metrics = metricsFrom([{ net: 1 }, { net: -1 }, { net: 2 }], 100002);
+  assert.equal(metrics.winRateInterval95.length, 2);
+  // Dropping the best 5% removes exactly one of twenty trades.
+  const sample = [{ net: -1 }, { net: 5 }, { net: 2 }, { net: 3 }, { net: -1 }, { net: 4 }, { net: 1 }, { net: -1 }, { net: 2 }, { net: 0 },
+    { net: 1 }, { net: -1 }, { net: 3 }, { net: 2 }, { net: -1 }, { net: 1 }, { net: 2 }, { net: -1 }, { net: 1 }, { net: 1 }];
+  const dropped = dropBestTrades(sample, 0.05);
+  assert.equal(dropped.dropped, 1);
+  assert.equal(dropped.kept, 19);
+  assert.equal(dropped.netResult, 17, "the single best trade (+5) is removed from a total of 22");
+  assert.equal(dropBestTrades(sample, 0).dropped, 0);
+  const returns = [0.02, -0.01, 0.03, -0.005, 0.01, -0.02, 0.015];
+  const a = bootstrapMonteCarlo(returns, { runs: 300, seed: 42 });
+  const b = bootstrapMonteCarlo(returns, { runs: 300, seed: 42 });
+  assert.deepEqual(a, b);
+  assert.ok(a.p05 <= a.p50 && a.p50 <= a.p95);
+  assert.ok(a.probabilityBelowStart >= 0 && a.probabilityBelowStart <= 1);
+  assert.equal(bootstrapMonteCarlo([]).runs, 0);
+  const regimes = regimeReport(bars, evaluateConfig(bars, config).trades);
+  const allowed = /^(trend_up|trend_down|high_vol|mid_vol|low_vol)(:(high_vol|mid_vol|low_vol))?$/;
+  for (const name of Object.keys(regimes)) assert.match(name, allowed);
+  for (const row of Object.values(regimes)) {
+    assert.equal(row.winRate, row.tradeCount ? row.wins / row.tradeCount : 0);
+    assert.equal(typeof row.netReturn, "number");
+  }
+  // The bootstrap gate: a negative 5th percentile rejects, a high 95th-percentile drawdown reviews.
+  const strong = { tradeCount: 300, maxDrawdown: 0.1, profitFactor: 1.4, expectancy: 5, stability: 0.7, netReturn: 0.3 };
+  const oos = { tradeCount: 80, maxDrawdown: 0.08, profitFactor: 1.2, expectancy: 3, stability: 0.6, netReturn: 0.1 };
+  const base = { inSample: strong, outOfSample: oos, stress: { netReturn: 0.02 }, sensitivity: { tested: 4, positive: 3, score: 0.75 }, robustness: [{ test: "slippage_x2", positive: true }] };
+  const negative = classify({ ...base, bootstrap: { p05: 99000, worstDrawdown95: 0.1 } });
+  assert.equal(negative.decision, "REJECT");
+  assert.ok(negative.reasons.includes("NEGATIVE_BOOTSTRAP_P05"));
+  assert.equal(classify({ ...base, bootstrap: { p05: 101000, worstDrawdown95: 0.5 } }).decision, "REVIEW");
+  assert.equal(classify({ ...base, bootstrap: { p05: 101000, worstDrawdown95: 0.1 } }).decision, "KEEP");
 });

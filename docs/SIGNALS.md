@@ -15,11 +15,12 @@ Deze laag komt uit vijf gidsen: *24/7 AI Trading Bot Using Grok*, *Build an Algo
 
 `POST /api/signal` accepteert één alert per oproep. Stel eerst `SIGNAL_WEBHOOK_SECRET` in als afgeschermde omgevingsvariabele. Zonder die waarde antwoordt de route met 503 en staat hij uit.
 
-Drie manieren van bewijzen, alle tegen dat ene geheim:
+Vier manieren van bewijzen, alle tegen dat ene geheim:
 
 - `Authorization: Bearer <geheim>` (scripts en Hermes).
 - `X-Signature: sha256=<hex>`: HMAC-SHA256 over de **canonieke JSON** van de body (sleutels gesorteerd, geen spaties). Zie `canonicalJson` in `lib/signal-intake.js`.
-- `?token=<geheim>` in de URL, voor TradingView-alerts die geen eigen header kunnen meesturen. Gebruik dit alleen via https en deel de URL niet.
+- het veld `"token": "<geheim>"` in de alerttekst. TradingView-alerts kunnen geen eigen header sturen; het boek raadt daarom een lang willekeurig token in de body aan. De app verwijdert dat veld direct en slaat het nooit op en echoot het nooit terug.
+- `?token=<geheim>` in de URL. Gebruik dit alleen via https en deel de URL niet.
 
 De body is maximaal 4096 bytes en moet deze velden hebben:
 

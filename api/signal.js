@@ -42,9 +42,12 @@ export default async function handler(request, response) {
 
   const { parsed, raw } = readBody(request);
   if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return response.status(413).json({ error: "body_too_large" });
-  const auth = authorizeSignal(request, raw);
+  const bodyToken = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.token : undefined;
+  const auth = authorizeSignal(request, raw, process.env.SIGNAL_WEBHOOK_SECRET, bodyToken);
   if (!auth.ok) return response.status(auth.status).json({ error: auth.error });
   if (parsed === undefined || parsed === null || typeof parsed !== "object") return response.status(400).json({ error: "invalid_json" });
+  // Never store or echo the webhook secret that TradingView sends in the message.
+  if (bodyToken !== undefined) delete parsed.token;
 
   try {
     const inbox = await readSource(INBOX_KEY) || { version: 1, updatedAt: null, signals: [], seen: [] };

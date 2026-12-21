@@ -4,9 +4,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
-  COST_MODELS, POLICY, START_EQUITY, TOTAL_COMBINATIONS, classify, dedupeFinalists, evaluateConfig,
-  generateCandidates, monteCarlo, parameterSensitivity, passesHardFilters, researchScore, robustness, strategyId, walkForward
+  COST_MODELS, POLICY, START_EQUITY, TOTAL_COMBINATIONS, bootstrapMonteCarlo, classify, dedupeFinalists, evaluateConfig,
+  generateCandidates, monteCarlo, parameterSensitivity, passesHardFilters, regimeReport, researchScore, robustness, strategyId, walkForward
 } from "../lib/strategy-engine.js";
+import { validateOHLCV } from "../lib/data-validation.js";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((list, item, index, all) => {
   if (item.startsWith("--")) list.push([item.slice(2), all[index + 1] && !all[index + 1].startsWith("--") ? all[index + 1] : "true"]);
@@ -48,7 +49,9 @@ async function fetchCandles(symbol, timeframe, days) {
 }
 
 function runSeries(bars, timeframe, candidates) {
-  if (bars.length < 200) return { skipped: true, reason: "too_few_bars", bars: bars.length };
+  const dataValidation = validateOHLCV(bars);
+  if (!dataValidation.ok) return { skipped: true, reason: "data_validation_failed", bars: bars.length, dataValidation };
+  if (bars.length < 200) return { skipped: true, reason: "too_few_bars", bars: bars.length, dataValidation };
   const isEnd = Math.floor(bars.length * 0.6), valEnd = Math.floor(bars.length * 0.8);
   const inSample = [], failing = [], bestInSample = [];
   let withTrades = 0;
@@ -74,14 +77,18 @@ function runSeries(bars, timeframe, candidates) {
     const folds = walkForward(bars, config, { folds: 3, costs: COST_MODELS.realistic });
     const tradeReturns = row.trades.map((trade) => trade.net / START_EQUITY);
     const mc = monteCarlo(tradeReturns, { runs: 5000, seed: 42 });
+    const bootstrap = bootstrapMonteCarlo(tradeReturns, { runs: 5000, seed: 42 });
     const robust = robustness(bars, config, { costs: COST_MODELS.realistic, from: isEnd, to: bars.length });
-    const verdict = classify({ inSample: row.metrics, outOfSample, stress, sensitivity, robustness: robust });
+    const regimes = Object.fromEntries(Object.entries(regimeReport(bars, row.trades)).map(([name, value]) => [name, { tradeCount: value.tradeCount, winRate: round1(value.winRate), netResult: round1(value.netResult) }]));
+    const verdict = classify({ inSample: row.metrics, outOfSample, stress, sensitivity, robustness: robust, bootstrap });
     evaluated.push({
       strategyId: row.candidate.id, config, score: Number(row.score.toFixed(6)), decision: verdict.decision, reasons: verdict.reasons,
       inSample: round(row.metrics), validation: round(row.validation), outOfSample: round(outOfSample),
       costStress: { conservativePositive: conservative.netReturn > 0, stress: round(stress) },
       parameterSensitivity: sensitivity, robustness: robust, walkForward: folds.map((fold) => ({ fold: fold.fold, netReturn: round1(fold.metrics.netReturn), trades: fold.metrics.tradeCount, positive: fold.metrics.netReturn > 0 })),
-      monteCarlo: { runs: mc.runs, seed: mc.seed, p05: round1(mc.p05), p50: round1(mc.p50), p95: round1(mc.p95), worstDrawdown95: round1(mc.worstDrawdown95), worstLossStreak95: mc.worstLossStreak95 }
+      monteCarlo: { runs: mc.runs, seed: mc.seed, p05: round1(mc.p05), p50: round1(mc.p50), p95: round1(mc.p95), worstDrawdown95: round1(mc.worstDrawdown95), worstLossStreak95: mc.worstLossStreak95 },
+      bootstrap: { runs: bootstrap.runs, seed: bootstrap.seed, p05: round1(bootstrap.p05), p50: round1(bootstrap.p50), p95: round1(bootstrap.p95), worstDrawdown95: round1(bootstrap.worstDrawdown95), worstLossStreak95: bootstrap.worstLossStreak95, probabilityBelowStart: round1(bootstrap.probabilityBelowStart) },
+      regimes
     });
   }
   const finalists = dedupeFinalists(evaluated, maxFinalists);
@@ -95,13 +102,13 @@ function runSeries(bars, timeframe, candidates) {
       reasons: passesHardFilters(row.metrics).reasons
     }));
   return {
-    bars: bars.length, split: { inSample: `0-${isEnd}`, validation: `${isEnd}-${valEnd}`, outOfSample: `${valEnd}-${bars.length}` },
+    bars: bars.length, dataValidation, split: { inSample: `0-${isEnd}`, validation: `${isEnd}-${valEnd}`, outOfSample: `${valEnd}-${bars.length}` },
     candidates: candidates.length, withTrades, passedInSampleFilters: inSample.length,
     filterReasons: reasonCounts, finalists, nearMisses
   };
 }
 const round1 = (value) => Math.round(value * 1e4) / 1e4;
-const round = (metrics) => ({ tradeCount: metrics.tradeCount, winRate: round1(metrics.winRate), netReturn: round1(metrics.netReturn), maxDrawdown: round1(metrics.maxDrawdown), profitFactor: round1(metrics.profitFactor), expectancy: round1(metrics.expectancy), stability: round1(metrics.stability) });
+const round = (metrics) => ({ tradeCount: metrics.tradeCount, winRate: round1(metrics.winRate), winRateInterval95: (metrics.winRateInterval95 || [0, 1]).map(round1), netReturn: round1(metrics.netReturn), maxDrawdown: round1(metrics.maxDrawdown), profitFactor: round1(metrics.profitFactor), expectancy: round1(metrics.expectancy), stability: round1(metrics.stability) });
 
 const started = Date.now();
 const space = generateCandidates({ limit: candidateLimit });

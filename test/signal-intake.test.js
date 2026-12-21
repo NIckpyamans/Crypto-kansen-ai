@@ -158,13 +158,24 @@ test("the signal route stores accepted alerts, refuses bad auth and never touche
     assert.equal(refused.body.record.reason, "stale_signal");
     assert.equal(storedInbox().signals.length, 2, "rejected alerts are logged, not treated as accepted");
 
+    // TradingView can only put a token inside the alert message; it must never be stored or echoed.
+    const bodyToken = payload({ event_id: "tv_20261221_bodytok", token: "webhook-secret", timestamp: new Date().toISOString() });
+    const viaBody = await call("POST", { body: bodyToken });
+    assert.equal(viaBody.statusCode, 200);
+    assert.equal(viaBody.body.accepted, true);
+    assert.ok(!JSON.stringify(viaBody.body).includes("webhook-secret"));
+    assert.ok(!JSON.stringify(storedInbox()).includes("webhook-secret"));
+    assert.equal(storedInbox().signals.length, 3);
+    const wrongToken = payload({ event_id: "tv_20261221_badtok1", token: "wrong-secret" });
+    assert.equal((await call("POST", { body: wrongToken })).statusCode, 401);
+
     const big = await call("POST", { body: { ...fresh, pad: "x".repeat(5000) }, headers: { authorization: "Bearer webhook-secret" } });
     assert.equal(big.statusCode, 413);
 
     const view = await call("GET", { headers: { authorization: auth } });
     assert.equal(view.statusCode, 200);
     assert.equal(view.body.configured, true);
-    assert.equal(view.body.inbox.signals.length, 2);
+    assert.equal(view.body.inbox.signals.length, 3);
     assert.equal(view.body.governor.allowed, true);
     assert.ok(view.body.signals === undefined);
 

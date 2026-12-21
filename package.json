@@ -10,7 +10,7 @@
     "start": "node server.js",
     "research": "node scripts/strategy-research.mjs",
     "test": "node --test",
-    "check": "node --check api/app.js && node --check api/cron.js && node --check api/market.js && node --check api/signal.js && node --check api/status.js && node --check api/strategy.js && node --check lib/analyzer.js && node --check lib/engine.js && node --check lib/bitvavo-order.js && node --check lib/live.js && node --check api/mode.js && node --check lib/paper.js && node --check lib/risk-rules.js && node --check lib/signal-intake.js && node --check lib/strategy-engine.js && node --check lib/technical.js && node --check public/app.js",
+    "check": "node --check api/app.js && node --check api/cron.js && node --check api/market.js && node --check api/signal.js && node --check api/status.js && node --check api/strategy.js && node --check lib/analyzer.js && node --check lib/data-validation.js && node --check lib/engine.js && node --check lib/bitvavo-order.js && node --check lib/live.js && node --check api/mode.js && node --check lib/paper.js && node --check lib/risk-rules.js && node --check lib/signal-intake.js && node --check lib/strategy-engine.js && node --check lib/technical.js && node --check public/app.js",
     "monitor:code": "node scripts/code-quality-audit.js"
   },
   "dependencies": {

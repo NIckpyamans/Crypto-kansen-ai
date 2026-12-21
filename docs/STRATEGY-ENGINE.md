@@ -11,7 +11,11 @@ De engine in `lib/strategy-engine.js` volgt het boek *100,000 Trading Strategies
 - **Harde filters**: minstens 200 trades in de steekproef, drawdown hooguit 20%, winstfactor minstens 1,20, positieve verwachte opbrengst per trade.
 - **Volgorde van validatie**: 60% ontwikkelen, 20% valideren, 20% buiten de steekproef. Finalisten krijgen een kostensstress, parametergevoeligheid (buurwaarden ±10%), walk-forward in drie vensters en een Monte Carlo van 5.000 herordeningen (seed 42).
 - **Gate**: `KEEP` alleen als alle cijfers kloppen, inclusief positief resultaat buiten de steekproef, kostensstress en stabiele parametergevoeligheid. `REVIEW` bij twijfel (bijvoorbeeld alleen parameterfragiliteit of een strategie die omklapt bij meer slippage of een latere instap). `REJECT` bij elke mislukte numerieke check. Een `KEEP` kan een mislukte check nooit overschrijven.
-- **Robuustheid** (uit de prop-firm- en Bank Nifty-gidsen): voor elke finalist draait de engine vier controles waarbij één aanname verandert: slippage ×1,5, slippage ×2, instap één kaars later en instap twee kaarsen later. Blijft een van die varianten niet positief, dan wordt een `KEEP` een `REVIEW` met reden `FRAGILE_UNDER_SLIPPAGE_OR_DELAY`.
+- **Robuustheid** (uit de prop-firm-, Bank Nifty- en Real Roadmap-gidsen): voor elke finalist draait de engine zes controles waarbij één aanname verandert: slippage ×1,5, slippage ×2, instap één kaars later, instap twee kaarsen later, vullen op de **open van de volgende kaars** en het weglaten van de **beste 5% trades**. Blijft een van die varianten niet positief, dan wordt een `KEEP` een `REVIEW` met reden `FRAGILE_UNDER_SLIPPAGE_OR_DELAY`.
+- **Datavalidatie** (Real Roadmap, `lib/data-validation.js`): voor elke reeks een rapport met fouten (dubbele of ongesorteerde tijdstempels, niet-eindige getallen, niet-positieve prijzen, onmogelijke high/low, negatief volume) en waarschuwingen (beweging van meer dan 25% in één kaars, tien gelijke sluitkoersen op rij). Nooit stil repareren: een reeks met fouten wordt overgeslagen, het rapport staat in `dataValidation`.
+- **Wilson-interval**: elke winstkans in het rapport krijgt een 95%-interval; 54 trades zeggen weinig, zoals de Forex-gids laat zien.
+- **Bootstrap-Monte Carlo** (Real Roadmap): naast herschudden ook 5.000 keer trekken met teruglegging. Het rapport toont p05/p50/p95 eindvermogen, de 95e-percentiel drawdown, de langste verliesreeks en de kans op eindigen onder het startkapitaal. Een `KEEP` eist p05 boven start; een drawdown boven de limiet maakt er `REVIEW` (`HIGH_BOOTSTRAP_DRAWDOWN`) van.
+- **Regimesplit** (Real Roadmap): elk resultaat wordt gesplitst naar trend (slot boven of onder EMA200) en volatiliteit (expanderend percentiel, minstens 120 eerdere waarden), met alleen data uit het verleden.
 
 ## Wat bewust niet is overgenomen
 
@@ -27,6 +31,10 @@ node scripts/strategy-research.mjs --symbols BTC --timeframes 1h --limit 100000
 ```
 
 Het script haalt alleen openbare Bitvavo-kaarsen op (geen sleutels), slaat XRP en ONDO over en schrijft `research/strategy-report.json`. Het dashboard toont de laatste run onder **Schaduwanalyse → Strategie-onderzoek**; dezelfde gegevens staan op het afgeschermde `GET /api/strategy`.
+
+## Wat uit de latere boeken niet is overgenomen
+
+De OpenTerminalUI-, OpenBB- en NautilusTrader-gidsen draaien op een Python/React-stack (FastAPI, pandas, Rust-kern) en India-securities; die passen niet bij deze zero-dependency Node-app op Vercel. De ideeën die wel passen (provenance, sanity-checks op kleine aantallen, het dashboard toont en beslist niet) zitten al in de engine: elk rapport noemt bron en instellingen, de filters eisen 200 trades en de gate overschrijft nooit een mislukte check. De AI-lagen (Jev/TypeSafe, Claude, Grok) blijven buiten de app: geen sleutel, geen kosten, en de deterministische gate doet hetzelfde sorteerwerk.
 
 ## Uitkomst van de eerste run (21 december 2026)
 

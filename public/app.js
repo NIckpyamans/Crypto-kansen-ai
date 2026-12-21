@@ -408,7 +408,7 @@ document.querySelectorAll('[data-view]').forEach(button => {
   });
 });
 
-const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage of latere instap' };
+const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage, latere instap of zonder beste 5% trades', NEGATIVE_BOOTSTRAP_P05: 'bootstrap: 5e percentiel onder startkapitaal', HIGH_BOOTSTRAP_DRAWDOWN: 'bootstrap: hoge drawdown in de slechtste 5%' };
 const strategyLine = row => {
   const config = row.config || {};
   const metrics = row.inSample || {};
@@ -418,6 +418,8 @@ const strategyLine = row => {
     ' · score ' + (Number.isFinite(row.score) ? row.score.toFixed(3) : '—') +
     ' · in steekproef ' + (metrics.tradeCount || 0) + ' trades, PF ' + (metrics.profitFactor ?? '—') + ', drawdown ' + returnText(metrics.maxDrawdown) +
     (oos ? ' · buiten steekproef ' + returnText(oos.netReturn) + ' (' + (oos.tradeCount || 0) + ' trades, PF ' + (oos.profitFactor ?? '—') + ')' : '') +
+    (Array.isArray(row.robustness) ? ' · robuust ' + row.robustness.filter(test => test.positive).length + '/' + row.robustness.length : '') +
+    (row.bootstrap ? ' · bootstrap p05 ' + Math.round(row.bootstrap.p05) + ', p95 ' + Math.round(row.bootstrap.p95) : '') +
     (row.reasons?.length ? ' · ' + row.reasons.map(reason => strategyReasons[reason] || reason).join(', ') : '') + '</p>';
 };
 function renderStrategy(report) {

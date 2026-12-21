@@ -74,8 +74,28 @@
               <p id="desk-spotlight" class="desk-spotlight">Bots starten…</p>
             </div>
             <div id="desk-consensus" class="desk-consensus" aria-live="polite"></div>
+            <details class="desk-explainer">
+              <summary>Hoe werken de bots?</summary>
+              <p>Alle tien bots gebruiken vaste, deterministische regels op live openbare Bitvavo-data. Er is geen taalmodel en er zijn geen betaalde AI-aanroepen. Dezelfde invoer geeft dezelfde uitkomst.</p>
+              <p>Elke bot heeft een eigen taak. De desk vat hun oordelen samen, maar plaatst nooit een order en wijzigt het papierregister niet. De paperbot blijft de enige beslisser. Een kans, setup of waarschuwing is observatie, geen voorspelling.</p>
+            </details>
             <div id="desk-agents" class="desk-agents" role="list"></div>
             <div id="desk-agent-detail" class="desk-agent-detail" aria-live="polite"></div>
+          </section>
+
+          <section class="desk-card desk-research-card" aria-label="SCOUT dieper onderzoek">
+            <div class="desk-card-head"><span>SCOUT · dieper onderzoek</span><small id="desk-research-meta">—</small></div>
+            <p id="desk-research-note" class="desk-track-note"></p>
+            <div id="desk-research" class="desk-research"></div>
+          </section>
+
+          <section class="desk-card desk-notify-card" aria-label="Meldingen">
+            <div class="desk-card-head">
+              <span>Meldingen <em id="desk-notify-count" class="notify-count" hidden></em></span>
+              <span class="desk-notify-actions"><button type="button" id="desk-notify-enable">Browser-meldingen aan</button><button type="button" id="desk-notify-read">Markeer gelezen</button></span>
+            </div>
+            <p id="desk-notify-note" class="desk-track-note"></p>
+            <div id="desk-notifications" class="desk-notifications"></div>
           </section>
 
           <section class="desk-card desk-track-card" aria-label="Staat van dienst van de bots">
@@ -107,6 +127,7 @@
               <button type="button" data-desk-tab="positions" aria-pressed="true">Posities</button>
               <button type="button" data-desk-tab="risk" aria-pressed="false">Risicogrenzen</button>
               <button type="button" data-desk-tab="trades" aria-pressed="false">Handel</button>
+              <button type="button" data-desk-tab="reviews" aria-pressed="false">Botreview</button>
               <button type="button" data-desk-tab="cashflow" aria-pressed="false">Kasstroom</button>
               <span id="desk-scan-status" class="desk-scan-status">● LIVE</span>
             </div>
@@ -119,6 +140,7 @@
               <span class="desk-system-actions"><small id="desk-system-meta">—</small><button type="button" id="desk-selfcheck">Zelftest</button></span>
             </div>
             <div id="desk-system-checks" class="desk-system-checks"></div>
+            <p id="desk-usage" class="desk-usage"></p>
             <div id="desk-selfcheck-result" class="desk-selfcheck-result" role="status"></div>
           </section>
         </section>

@@ -12,8 +12,38 @@ const bigNumber = new Intl.NumberFormat("nl-NL", { notation: "compact", maximumF
 
 const $ = (selector) => document.querySelector(selector);
 const isNum = (value) => typeof value === "number" && Number.isFinite(value);
-const state = { data: null, symbol: null, selectedAgent: null, agentTouched: false, tab: "positions", loading: false, lastSuccess: 0, error: null,
-  logFilter: "all", trackHorizon: "1h", selfcheck: null, selfcheckError: null };
+const PREFS_KEY = "crypto-kansen-desk-v1", SEEN_KEY = "crypto-kansen-notify-seen", BROWSER_KEY = "crypto-kansen-notify-browser";
+const TABS = new Set(["positions", "risk", "trades", "reviews", "cashflow"]);
+const HORIZONS = new Set(["15m", "1h", "4h", "24h", "7d"]);
+function readPrefs() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") || {}; } catch { /* geen browseropslag */ }
+  const query = new URLSearchParams(location.search);
+  const pick = (key) => query.has(key) ? query.get(key) : saved[key];
+  const symbol = String(pick("symbol") || "").toUpperCase();
+  const tab = pick("tab"), horizon = pick("horizon");
+  return { symbol: /^[A-Z0-9]{2,15}$/.test(symbol) ? symbol : null, bot: typeof pick("bot") === "string" ? pick("bot") : null,
+    tab: TABS.has(tab) ? tab : "positions", horizon: HORIZONS.has(horizon) ? horizon : "1h",
+    log: typeof pick("log") === "string" ? pick("log") : "all" };
+}
+const initialPrefs = readPrefs();
+const state = { data: null, symbol: initialPrefs.symbol, selectedAgent: initialPrefs.bot, agentTouched: Boolean(initialPrefs.bot),
+  tab: initialPrefs.tab, loading: false, lastSuccess: 0, error: null, logFilter: initialPrefs.log,
+  trackHorizon: initialPrefs.horizon, selfcheck: null, selfcheckError: null };
+function savePrefs() {
+  const prefs = { symbol: state.symbol, bot: state.agentTouched ? state.selectedAgent : null, tab: state.tab, horizon: state.trackHorizon, log: state.logFilter };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* geen browseropslag */ }
+  const params = new URLSearchParams();
+  if (prefs.symbol) params.set("symbol", prefs.symbol);
+  if (prefs.bot) params.set("bot", prefs.bot);
+  if (prefs.tab !== "positions") params.set("tab", prefs.tab);
+  if (prefs.horizon !== "1h") params.set("horizon", prefs.horizon);
+  if (prefs.log !== "all") params.set("log", prefs.log);
+  const next = `${location.pathname}${params.toString() ? `?${params}` : ""}${location.hash}`;
+  try { history.replaceState(null, "", next); } catch { /* geen URL-wijziging */ }
+}
+function readStoredNumber(key) { try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; } }
+function storeNumber(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* geen browseropslag */ } }
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -46,6 +76,21 @@ function fmtCompact(value) {
 function fmtClockTime(at) { const ms = typeof at === "number" ? at : Date.parse(at); return isNum(ms) ? clockFmt.format(new Date(ms)) : "—"; }
 function fmtShortTime(at) { return isNum(at) ? shortTimeFmt.format(new Date(at)) : "—"; }
 function fmtShortDate(at) { return isNum(at) ? shortDateFmt.format(new Date(at)) : "—"; }
+function fmtBytes(value) {
+  if (!isNum(value)) return "—";
+  return value >= 1e6 ? `${fmtNum(value / 1e6, 1)} MB` : value >= 1e3 ? `${fmtNum(value / 1e3, 1)} kB` : `${Math.round(value)} B`;
+}
+function linkSymbols(text) {
+  const raw = String(text ?? ""), re = /\b([A-Z0-9]{2,15})\/EUR\b/g;
+  let out = "", last = 0, match;
+  while ((match = re.exec(raw))) {
+    out += escapeHtml(raw.slice(last, match.index));
+    const symbol = match[1];
+    out += `<button type="button" class="sym-link${symbol === state.symbol ? " current" : ""}" data-symbol="${escapeHtml(symbol)}">${escapeHtml(symbol)}/EUR</button>`;
+    last = re.lastIndex;
+  }
+  return out + escapeHtml(raw.slice(last));
+}
 const plannerLabels = { healthy: "op schema", rebuilding: "herbouwt de zes controles", late: "te laat", stopped: "gestopt", no_delivery: "nog geen oproepen" };
 const plannerLabel = (planner) => plannerLabels[planner?.verdict] || "onbekend";
 const plannerNote = (planner) => isNum(planner?.lastAt) ? `laatste oproep ${Math.max(0, Math.round((Date.now() - planner.lastAt) / 60000))} min geleden` : "nog geen vertrouwde oproep";
@@ -214,10 +259,10 @@ function renderAgentDetail(agent) {
   const target = $("#desk-agent-detail");
   if (!agent) { target.innerHTML = ""; return; }
   const findings = (agent.findings || []).map((finding) =>
-    `<li><span>${escapeHtml(finding.label)}</span><strong class="${toneClass(finding.tone)}">${escapeHtml(finding.value)}</strong></li>`).join("");
+    `<li><span>${escapeHtml(finding.label)}</span><strong class="${toneClass(finding.tone)}">${linkSymbols(finding.value)}</strong></li>`).join("");
   const nextSteps = (agent.nextSteps || []).length
     ? `<div class="ad-next"><b>Wat moet er gebeuren</b><ul>${agent.nextSteps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul></div>` : "";
-  target.innerHTML = `<div class="ad-head" style="--bot:${escapeHtml(agent.color)}">${orb(agent.color, "ad-orb")}<div class="ad-title"><p><strong style="color:${escapeHtml(agent.color)}">${escapeHtml(agent.name)}</strong> <span class="chip">${escapeHtml(agent.role)}</span> <span class="chip ad-status ${toneClass(agent.tone)}">${escapeHtml(agent.status)}</span></p><p class="ad-character">${escapeHtml(agent.character)} · laatst onderzocht ${fmtClockTime(agent.at)}</p></div></div><div class="ad-body"><p class="ad-headline">${escapeHtml(agent.headline)}</p><p class="ad-summary">${escapeHtml(agent.summary)}</p>${findings ? `<ul class="ad-findings">${findings}</ul>` : ""}${nextSteps}</div>`;
+  target.innerHTML = `<div class="ad-head" style="--bot:${escapeHtml(agent.color)}">${orb(agent.color, "ad-orb")}<div class="ad-title"><p><strong style="color:${escapeHtml(agent.color)}">${escapeHtml(agent.name)}</strong> <span class="chip">${escapeHtml(agent.role)}</span> <span class="chip ad-status ${toneClass(agent.tone)}">${escapeHtml(agent.status)}</span></p><p class="ad-character">${escapeHtml(agent.character)} · laatst onderzocht ${fmtClockTime(agent.at)}</p></div></div><div class="ad-body"><p class="ad-headline">${linkSymbols(agent.headline)}</p><p class="ad-summary">${linkSymbols(agent.summary)}</p>${findings ? `<ul class="ad-findings">${findings}</ul>` : ""}${nextSteps}</div>`;
 }
 
 function renderAgents(data) {
@@ -232,6 +277,48 @@ function renderAgents(data) {
     <i class="agent-dot ${dotClass(agent.tone)}" aria-hidden="true"></i>
   </button>`).join("");
   renderAgentDetail(agents.find((agent) => agent.id === state.selectedAgent) || agents[0]);
+}
+
+function renderResearch(data) {
+  const target = $("#desk-research"), meta = $("#desk-research-meta"), note = $("#desk-research-note");
+  if (!target) return;
+  const research = data.scoutResearch || {}, items = research.items || [];
+  if (meta) meta.textContent = items.length ? `${research.health?.complete || 0} van ${items.length} volledig` : "geen kandidaat";
+  if (note) note.textContent = items.length ? "Orderboek, recente trades en 5m/15m/1u/4u/1d-kaarsen voor de top 3 van SCOUT. Momentopname, geen instap." : "Geen SCOUT-kandidaat binnen het venster; niets extra onderzocht.";
+  target.innerHTML = items.map((item) => {
+    const q = item.market || {}, ob = item.orderBook || {}, flow = item.flow || {}, tech = item.technical || {};
+    const trend = (frame) => !frame?.available ? "geen data" : frame.bullish ? "opwaarts" : frame.aboveEma20 ? "boven EMA20" : "zwak";
+    const missing = Object.entries(item.checks || {}).filter(([, ok]) => !ok).map(([key]) => key);
+    return `<article class="research-item">
+      <div class="research-head"><span class="research-rank">#${item.rank}</span><button type="button" class="research-sym" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><strong class="${q.change24h >= 0 ? "positive" : "negative"}">${fmtPct(q.change24h, true)}</strong><small>${fmtCompact(q.volumeQuote)} volume · spread ${fmtPct(q.spreadPct)}</small></div>
+      <div class="research-grid"><span><small>Orderboek</small><strong>${ob.available ? `${fmtCompact(ob.depth2pct)} diep · ${fmtPct(ob.imbalancePct, true)} bieddruk` : "niet gelezen"}</strong><small>${ob.available ? `Grootste muren: ${fmtCompact(ob.largestBid?.value)} bied / ${fmtCompact(ob.largestAsk?.value)} laat` : ""}</small></span>
+      <span><small>Trades (${flow.count || 0})</small><strong class="${flow.netFlow > 0 ? "positive" : flow.netFlow < 0 ? "negative" : ""}">${flow.available ? `${fmtEurSigned(flow.netFlow)} netto` : "niet gelezen"}</strong></span>
+      <span><small>Techniek</small><strong>RSI ${fmtNum(tech.rsi5m, 1)} · volume ${fmtNum(tech.volumeRatio, 1)}×</strong><small>1u ${trend(tech.hour)} · 4u ${trend(tech.fourHour)} · 1d ${trend(tech.day)}</small></span></div>
+      <p class="research-status ${item.complete ? "ok" : "warn"}">${item.complete ? "Alle onderdelen gelezen." : `Ontbreekt: ${escapeHtml(missing.join(", "))}.`}</p></article>`;
+  }).join("");
+}
+
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT" };
+function renderNotifications(data) {
+  const box = data.notifications || {}, items = box.items || [], target = $("#desk-notifications"), note = $("#desk-notify-note");
+  if (!target) return;
+  const persistent = Boolean(box.persistent), seen = readStoredNumber(SEEN_KEY);
+  const unread = items.filter((item) => (item.at || 0) > seen).length;
+  const count = $("#desk-notify-count"), read = $("#desk-notify-read"), enable = $("#desk-notify-enable");
+  if (count) { count.hidden = !unread; count.textContent = `${unread} nieuw`; }
+  if (read) read.hidden = !items.length || !unread;
+  if (note) note.textContent = persistent ? (items.length ? "Alleen belangrijke wijzigingen. Browser-meldingen werken zolang dit dashboard open staat." : "Nog geen meldingen. De desk meldt alleen belangrijke wijzigingen.") : "Geen leesbare blijvende opslag: meldingen worden niet bewaard.";
+  if (enable) { if (!("Notification" in window)) enable.hidden = true; else { enable.hidden = false; const p = Notification.permission; enable.disabled = p !== "default"; enable.textContent = p === "granted" ? "Browser-meldingen staan aan" : p === "denied" ? "Browser-meldingen geblokkeerd" : "Browser-meldingen aan"; } }
+  target.innerHTML = items.length ? items.slice(0, 5).map((item) => `<button type="button" class="notify-item ${toneClass(item.tone)}" data-symbol="${escapeHtml(item.symbol || "")}" ${item.symbol ? "" : "disabled"}><span class="notify-kind">${escapeHtml(NOTIFY_KINDS[item.kind] || "DESK")}</span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.text)}</small><time>${fmtShortDate(item.at)}</time></button>`).join("") : `<p class="desk-empty">${persistent ? "Geen meldingen." : "Meldingen zijn niet beschikbaar zonder opslag."}</p>`;
+}
+function maybeBrowserNotify(data) {
+  const items = data.notifications?.items || [];
+  if (!items.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  const last = readStoredNumber(BROWSER_KEY);
+  const fresh = items.filter((item) => (item.at || 0) > last).slice(0, 3).reverse();
+  if (!fresh.length) return;
+  storeNumber(BROWSER_KEY, Math.max(...fresh.map((item) => item.at || 0)));
+  for (const item of fresh) { try { new Notification(item.title, { body: item.text, tag: item.id }); } catch { /* browser blokkeert melding */ } }
 }
 
 function bookRow(row, side, maxCumulative) {
@@ -277,7 +364,9 @@ function renderLog(data) {
 function trackCell(cell, track) {
   if (!cell || !cell.n) return '<span class="track-none">—</span>';
   const small = cell.n < (track.minimumSample || 5) ? ' <em class="track-small">klein</em>' : "";
-  return `<strong>${fmtNum(cell.hitRate, 0)}%</strong><span>${cell.hits} van ${cell.n} · ${fmtPct(cell.avgReturnPct, true)}</span>${small}`;
+  const cal = cell.calibration, labels = { "boven-kans": "boven kans", "onder-kans": "onder kans", "onbeslist": "onbeslist" };
+  const calHtml = cal && labels[cal.label] ? ` <em class="track-cal ${cal.label}" title="95%-band ${fmtNum(cal.lower, 1)}–${fmtNum(cal.upper, 1)}%">${labels[cal.label]}</em>` : "";
+  return `<strong>${fmtNum(cell.hitRate, 0)}%</strong><span>${cell.hits} van ${cell.n} · ${fmtPct(cell.avgReturnPct, true)}</span><span class="track-flags">${small}${calHtml}</span>`;
 }
 
 function renderTrackRecord(data) {
@@ -292,7 +381,7 @@ function renderTrackRecord(data) {
   const hasData = (track.bots || []).some((bot) => bot.horizons?.[state.trackHorizon]?.all);
   const stored = data.health?.storage?.configured && data.health?.storage?.readOk;
   note.innerHTML = stored
-    ? `Richting gemeten na ${escapeHtml(horizonLabel.toLowerCase())}, zonder kosten. Een uitslag telt bij de eerste verversing na de termijn.${track.pending ? ` Nog ${track.pending} open oproep${track.pending === 1 ? "" : "en"}.` : ""}${track.updatedAt ? ` Bijgewerkt ${escapeHtml(fmtShortDate(track.updatedAt))}.` : ""} <span>Klein = minder dan ${track.minimumSample || 5} gevallen.</span>`
+    ? `Richting gemeten na ${escapeHtml(horizonLabel.toLowerCase())}, zonder kosten. Een uitslag telt bij de eerste verversing na de termijn.${track.pending ? ` Nog ${track.pending} open oproep${track.pending === 1 ? "" : "en"}.` : ""}${track.updatedAt ? ` Bijgewerkt ${escapeHtml(fmtShortDate(track.updatedAt))}.` : ""} <span>Klein = minder dan ${track.minimumSample || 5} gevallen. De band telt automatisch: 95%-marge; 'boven kans' alleen als de onderkant boven 50% ligt.</span>`
     : "Geen leesbare blijvende opslag: de staat van dienst wordt nu niet bijgehouden.";
   if (!stored) {
     target.innerHTML = '<p class="desk-empty">Zonder opslag verdwijnt een meting bij het herladen. Herstel de opslag en start de desk opnieuw.</p>';
@@ -344,6 +433,13 @@ function renderSystem(data) {
     ["Journaal", !journal.warning && isNum(journal.savedAt), isNum(journal.savedAt) ? `laatst opgeslagen ${fmtShortDate(journal.savedAt)}` : "nog niet opgeslagen"]
   ];
   target.innerHTML = checks.map(([label, ok, detail]) => `<span class="sys-check ${ok ? "ok" : "bad"}" title="${escapeHtml(detail)}"><i></i>${escapeHtml(label)}: ${escapeHtml(detail)}</span>`).join("");
+  const usage = $("#desk-usage");
+  if (usage) {
+    const budget = storage.sourcesBudget, parts = [];
+    if (budget) parts.push(`Bronnenbudget vandaag: ${fmtNum(budget.percentBytes, 1)}% bytes (${fmtBytes(budget.usedBytes)} van ${fmtBytes(budget.limitBytes)}) · ${fmtNum(budget.percentCommands, 1)}% opdrachten (${budget.usedCommands} van ${budget.limitCommands ?? "—"})`);
+    if (market.cacheTtlMs) parts.push(`Marktdata-cache ${Math.round(market.cacheTtlMs / 1000)} s${market.cached ? " · nu uit cache" : ""}`);
+    usage.textContent = parts.join(" · ");
+  }
   renderSelfcheck();
 }
 
@@ -378,6 +474,11 @@ function renderBottom(data) {
       ? trades.map((trade) => `<div class="db-row"><span><strong>${escapeHtml(trade.symbol || "—")}/EUR</strong></span><span>${fmtShortDate(trade.at)}</span><span>${escapeHtml(reasons[trade.reason] || trade.reason || "—")}</span><span class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEurSigned(trade.net)}</span></div>`).join("")
       : '<div class="db-row db-empty-row"><span>Nog geen afgesloten fictieve trades.</span></div>';
     html += `</div><div class="db-foot">Totaal ${portfolio.closedTrades ?? 0} afgesloten trades · ${portfolio.wins ?? 0} winst / ${portfolio.losses ?? 0} verlies · resultaat ${fmtEurSigned(portfolio.realized)}</div>`;
+  } else if (state.tab === "reviews") {
+    const types = { published: "Gepubliceerd", opened: "Geopend", closed: "Gesloten", expired: "Verlopen", invalidated: "Ongeldig", cancelled: "Geannuleerd", "signal-rejected": "Afgewezen" };
+    const list = portfolio.tradeReviews || [];
+    const side = (entries, cls) => entries?.length ? entries.map((bot) => `<span class="review-bot ${cls}"><b>${escapeHtml(bot.name)}</b> ${escapeHtml(bot.reason)}</span>`).join("") : '<span class="review-none">—</span>';
+    html = list.length ? `<div class="review-list">${list.slice(0, 8).map((item) => `<article class="review-item"><div class="review-head"><strong>${escapeHtml(types[item.type] || item.type)}</strong>${item.symbol ? `<button type="button" class="sym-link" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button>` : ""}<span>${fmtShortDate(item.at)}</span>${isNum(item.net) ? `<b class="${item.net > 0 ? "positive" : item.net < 0 ? "negative" : ""}">${fmtEurSigned(item.net)}</b>` : ""}</div>${item.review ? `<div class="review-row"><small>Steunde</small><div>${side(item.review.supporters, "support")}</div></div><div class="review-row"><small>Blokkeerde</small><div>${side(item.review.blockers, "block")}</div></div>` : '<p class="review-none">Geen botreview vastgelegd (trade van vóór deze versie).</p>'}</article>`).join("")}</div><p class="db-foot">WHALE en SIGNAL doen niet mee in de paperbotcontrole. De review wordt vastgelegd op het moment van de papertrade.</p>` : '<p class="desk-empty">Nog geen papertrade met vastgelegde botreview.</p>';
   } else {
     const positionValue = (portfolio.equity ?? 0) - (portfolio.cash ?? 0);
     const stat = (label, value, tone = "") => `<div class="db-stat"><span>${escapeHtml(label)}</span><strong class="${tone}">${escapeHtml(value)}</strong></div>`;
@@ -397,7 +498,8 @@ function renderError() {
     persistent_store_unavailable: "Papierregister tijdelijk niet leesbaar; RISK blijft voorzichtig.",
     budget_exhausted: "Dagbudget voor opslag bereikt; RISK kan het papierregister tijdelijk niet lezen.",
     journal_write_failed: "Het journaal kon niet worden opgeslagen; de bots blijven wel live werken.",
-    track_record_write_failed: "De staat van dienst kon niet worden opgeslagen; de bots en marktdata blijven live werken."
+    track_record_write_failed: "De staat van dienst kon niet worden opgeslagen; de bots en marktdata blijven live werken.",
+    notifications_write_failed: "De meldingen konden niet worden opgeslagen; de bots en marktdata blijven live werken."
   };
   const codes = Array.isArray(state.data?.warnings) && state.data.warnings.length
     ? state.data.warnings : state.data?.warning ? [state.data.warning] : [];
@@ -424,6 +526,8 @@ function renderAll() {
   renderChart(data);
   renderPortfolio(data);
   renderConsensus(data);
+  renderResearch(data);
+  renderNotifications(data);
   renderAgents(data);
   renderTrackRecord(data);
   renderOrderBook(data);
@@ -439,6 +543,7 @@ function selectAgent(id) {
   state.selectedAgent = id;
   state.agentTouched = true;
   renderAgents(state.data);
+  savePrefs();
 }
 
 async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = false } = {}) {
@@ -462,6 +567,8 @@ async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = fals
     if (state.agentTouched && !agents.some((agent) => agent.id === state.selectedAgent)) state.agentTouched = false;
     if (!state.agentTouched) state.selectedAgent = data.spotlight?.id || agents[0]?.id || null;
     renderAll();
+    savePrefs();
+    maybeBrowserNotify(data);
   } catch (error) {
     state.error = error?.message || "De live AI-desk is tijdelijk niet bereikbaar.";
     renderError();
@@ -498,11 +605,41 @@ $("#desk-track-tabs").addEventListener("click", (event) => {
   const button = event.target.closest("[data-track-horizon]");
   if (!button) return;
   state.trackHorizon = button.dataset.trackHorizon;
+  savePrefs();
   if (state.data) renderTrackRecord(state.data);
 });
 $("#desk-log-filter").addEventListener("change", (event) => {
   state.logFilter = event.target.value || "all";
+  savePrefs();
   if (state.data) renderLog(state.data);
+});
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .notify-item[data-symbol]");
+  if (!button) return;
+  const symbol = button.dataset.symbol;
+  if (!symbol || symbol === state.symbol) return;
+  loadDesk({ symbol });
+});
+$("#desk-notify-enable").addEventListener("click", async () => {
+  if (!("Notification" in window) || Notification.permission !== "default") return;
+  const permission = await Notification.requestPermission();
+  if (permission === "granted") {
+    const items = state.data?.notifications?.items || [];
+    storeNumber(BROWSER_KEY, items.reduce((top, item) => Math.max(top, item.at || 0), 0));
+  }
+  if (state.data) renderNotifications(state.data);
+});
+$("#desk-notify-read").addEventListener("click", () => {
+  const items = state.data?.notifications?.items || [];
+  storeNumber(SEEN_KEY, items.reduce((top, item) => Math.max(top, item.at || 0), 0));
+  if (state.data) renderNotifications(state.data);
+});
+window.addEventListener("popstate", () => {
+  const prefs = readPrefs();
+  state.tab = prefs.tab; state.trackHorizon = prefs.horizon; state.logFilter = prefs.log;
+  state.agentTouched = Boolean(prefs.bot); if (prefs.bot) state.selectedAgent = prefs.bot;
+  if (prefs.symbol && prefs.symbol !== state.symbol) loadDesk({ symbol: prefs.symbol });
+  else if (state.data) renderAll();
 });
 $("#desk-selfcheck").addEventListener("click", async () => {
   const button = $("#desk-selfcheck");
@@ -518,6 +655,7 @@ $("#desk-selfcheck").addEventListener("click", async () => {
 });
 document.querySelectorAll("[data-desk-tab]").forEach((button) => button.addEventListener("click", () => {
   state.tab = button.dataset.deskTab || "positions";
+  savePrefs();
   renderBottom(state.data);
 }));
 $("#refresh").addEventListener("click", () => loadDesk({ fresh: true }));

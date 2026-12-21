@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildConsensus } from "../lib/consensus.js";
-import { normalizeTrackRecord, summarizeTrackRecord, updateTrackRecord } from "../lib/track-record.js";
+import { calibrateHitRate, normalizeTrackRecord, summarizeTrackRecord, updateTrackRecord, wilsonHitRateBand } from "../lib/track-record.js";
 import { budgetSnapshot, marketHealth, runDeskSelfCheck } from "../lib/desk-health.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
@@ -89,17 +89,18 @@ test("a quiet desk waits and EXIT or a broken signal chain raises an alert", () 
 
 const quote = (mid, stale = false) => ({ mid, stale });
 
-test("the track record captures calls once, resolves 1h, 4h and 24h and summarises per regime", () => {
+test("the track record captures CHIEF and the other calls once and resolves 15m, 1h, 4h, 24h and 7d", () => {
   const quotes = new Map([["SOL", quote(100)]]);
-  const agents = [bot("chief", "CHIEF", "RISK_ON"), bot("scout", "SCOUT", "KANS", "SCANNING", { symbol: "SOL" }),
+  const agents = [bot("chief", "CHIEF", "RISK_ON", "BRIEFING", { symbol: "SOL" }), bot("scout", "SCOUT", "KANS", "SCANNING", { symbol: "SOL" }),
     bot("sniper", "SNIPER", "SETUP_KLAAR", "READY", { symbol: "SOL" }),
     bot("whale", "WHALE", "BID_HEAVY", "READING", { symbol: "SOL" })];
   const first = updateTrackRecord(null, { agents, quotes, now: NOW });
   assert.equal(first.changed, true);
-  assert.equal(first.newCalls.length, 3);
-  assert.equal(first.trackRecord.pending.length, 3);
-  assert.deepEqual(first.newCalls.map((call) => call.agentId), ["scout", "sniper", "whale"]);
+  assert.equal(first.newCalls.length, 4);
+  assert.equal(first.trackRecord.pending.length, 4);
+  assert.deepEqual(first.newCalls.map((call) => call.agentId), ["chief", "scout", "sniper", "whale"]);
   assert.ok(first.newCalls.every((call) => call.regime === "RISK_ON" && call.price === 100 && call.direction === "up"));
+  assert.ok(first.newCalls.every((call) => Object.keys(call.due).length === 5));
 
   const again = updateTrackRecord(first.trackRecord, { agents, quotes, now: NOW + 20000 });
   assert.equal(again.changed, false, "a call that stays active is not recorded twice");
@@ -107,32 +108,57 @@ test("the track record captures calls once, resolves 1h, 4h and 24h and summaris
 
   quotes.set("SOL", quote(101));
   const oneHour = updateTrackRecord(again.trackRecord, { agents, quotes, now: NOW + HOUR });
-  assert.equal(oneHour.resolved.length, 3);
-  assert.ok(oneHour.resolved.every((row) => row.horizon === "1h" && row.hit && row.returnPct === 1));
-  assert.equal(oneHour.trackRecord.pending.length, 3, "4h and 24h remain open");
+  assert.equal(oneHour.resolved.length, 8, "15m and 1h resolve at the first refresh after 15 minutes");
+  assert.ok(oneHour.resolved.every((row) => ["15m", "1h"].includes(row.horizon) && row.hit && row.returnPct === 1));
+  assert.equal(oneHour.trackRecord.pending.length, 4, "4h, 24h and 7d remain open");
   const stats = oneHour.trackRecord.stats;
   assert.deepEqual(stats.scout["1h"].RISK_ON, { n: 1, hits: 1, sumReturnPct: 1 });
+  assert.equal(stats.chief["1h"].RISK_ON.n, 1);
   assert.equal(stats.whale["1h"].RISK_ON.n, 1);
 
   quotes.set("SOL", quote(99));
   const fourHours = updateTrackRecord(oneHour.trackRecord, { agents, quotes, now: NOW + 4 * HOUR });
-  assert.equal(fourHours.resolved.length, 3);
+  assert.equal(fourHours.resolved.length, 4);
   assert.ok(fourHours.resolved.every((row) => row.horizon === "4h" && !row.hit && row.returnPct === -1));
   quotes.set("SOL", quote(102));
   const day = updateTrackRecord(fourHours.trackRecord, { agents, quotes, now: NOW + 24 * HOUR });
-  assert.equal(day.resolved.length, 3);
-  assert.equal(day.trackRecord.pending.length, 0, "all horizons are resolved");
+  assert.equal(day.resolved.length, 4);
+  assert.equal(day.trackRecord.pending.length, 4, "the 7d horizon is still open");
+  quotes.set("SOL", quote(103));
+  const week = updateTrackRecord(day.trackRecord, { agents, quotes, now: NOW + 7 * 24 * HOUR });
+  assert.equal(week.resolved.length, 4);
+  assert.ok(week.resolved.every((row) => row.horizon === "7d" && row.hit && row.returnPct === 3));
+  assert.equal(week.trackRecord.pending.length, 0, "all five horizons are resolved");
 
-  const summary = summarizeTrackRecord(day.trackRecord);
+  const summary = summarizeTrackRecord(week.trackRecord);
   assert.equal(summary.pending, 0);
   assert.equal(summary.minimumSample, 5);
+  assert.equal(summary.calibration.method, "wilson95");
+  assert.deepEqual(summary.horizons.map((horizon) => horizon.key), ["15m", "1h", "4h", "24h", "7d"]);
   const scout = summary.bots.find((entry) => entry.agentId === "scout");
-  assert.deepEqual(scout.horizons["1h"].all, { n: 1, hits: 1, hitRate: 100, avgReturnPct: 1 });
-  assert.deepEqual(scout.horizons["4h"].all, { n: 1, hits: 0, hitRate: 0, avgReturnPct: -1 });
-  assert.deepEqual(scout.horizons["24h"].all, { n: 1, hits: 1, hitRate: 100, avgReturnPct: 2 });
+  assert.equal(scout.horizons["15m"].all.n, 1);
+  assert.equal(scout.horizons["15m"].all.hitRate, 100);
+  assert.equal(scout.horizons["1h"].all.avgReturnPct, 1);
+  assert.equal(scout.horizons["4h"].all.avgReturnPct, -1);
+  assert.equal(scout.horizons["4h"].all.hits, 0);
+  assert.equal(scout.horizons["24h"].all.avgReturnPct, 2);
+  assert.equal(scout.horizons["7d"].all.avgReturnPct, 3);
+  assert.equal(scout.horizons["1h"].all.calibration.label, "te-weinig");
   assert.equal(scout.horizons["1h"].regimes.RISK_ON.n, 1);
   assert.equal(scout.horizons["1h"].regimes.RISK_OFF, undefined);
-  assert.equal(summary.bots.length, 5);
+  assert.equal(summary.bots.length, 6);
+  assert.equal(summary.bots[0].agentId, "chief");
+});
+
+test("the 95% Wilson band calibrates hit-rate labels from the observed sample", () => {
+  const [low, high] = wilsonHitRateBand(55, 100);
+  assert.ok(low < 50 && high > 50, `55 of 100 is not yet distinguishable from chance: ${low}-${high}`);
+  assert.equal(calibrateHitRate({ hits: 55, n: 100 }).label, "onbeslist");
+  assert.equal(calibrateHitRate({ hits: 70, n: 100 }).label, "boven-kans");
+  assert.equal(calibrateHitRate({ hits: 30, n: 100 }).label, "onder-kans");
+  assert.equal(calibrateHitRate({ hits: 4, n: 4 }).label, "te-weinig");
+  assert.equal(calibrateHitRate({ hits: 70, n: 100 }).edgePp, 20);
+  assert.equal(calibrateHitRate({ hits: 0, n: 0 }), null);
 });
 
 test("warnings and ask-heavy books are scored as down calls, with regime and cooldown", () => {
@@ -167,8 +193,10 @@ test("an old or missing quote delays the outcome instead of inventing a price", 
   assert.equal(stale.trackRecord.pending[0].due["1h"], NOW + HOUR);
   const missing = updateTrackRecord(first.trackRecord, { agents, quotes: new Map(), now: NOW + HOUR });
   assert.equal(missing.resolved.length, 0);
-  const expired = updateTrackRecord(first.trackRecord, { agents, quotes: new Map(), now: NOW + 37 * HOUR });
-  assert.equal(expired.trackRecord.pending.length, 0, "an unresolved call expires after 36 hours");
+  const stillOpen = updateTrackRecord(first.trackRecord, { agents, quotes: new Map(), now: NOW + 37 * HOUR });
+  assert.equal(stillOpen.trackRecord.pending.length, 1, "the 7d horizon stays open after 36 hours");
+  const expired = updateTrackRecord(first.trackRecord, { agents, quotes: new Map(), now: NOW + 8 * 24 * HOUR + HOUR });
+  assert.equal(expired.trackRecord.pending.length, 0, "an unresolved call expires after 8 days");
   assert.equal(normalizeTrackRecord(null).pending.length, 0);
 });
 
@@ -208,4 +236,13 @@ test("health snapshots and the self-check report each step honestly", async () =
     storageConfigured: false, startedAt: NOW, now: NOW, finishedAt: NOW + 5 });
   assert.equal(noStore.ok, false);
   assert.match(noStore.checks.find((check) => check.id === "journaal").detail, /Geen blijvende opslag/);
+
+  const researchCheck = await runDeskSelfCheck({ health: { ...health, research: { candidates: 3, complete: 2, failedFields: 2 } },
+    journal: { entries: [] }, storageConfigured: true, startedAt: NOW, now: NOW, finishedAt: NOW + 10,
+    writeJournal: async () => {}, readBudget: async () => ({ used: {} }) });
+  const research = researchCheck.checks.find((check) => check.id === "onderzoek");
+  assert.equal(research.ok, false);
+  assert.equal(research.optional, true);
+  assert.match(research.detail, /2 van 3/);
+  assert.equal(researchCheck.ok, true, "optional research check does not fail the core self-check");
 });

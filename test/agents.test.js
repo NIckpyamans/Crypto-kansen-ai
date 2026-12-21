@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENTS, JOURNAL_MAX_ENTRIES, JOURNAL_REPEAT_COOLDOWN_MS, buildSpotlight, evaluateAgents, normalizeJournal, updateJournal } from "../lib/agents.js";
+import { AGENTS, JOURNAL_MAX_ENTRIES, JOURNAL_REPEAT_COOLDOWN_MS, buildSpotlight, evaluateAgents, normalizeJournal, summarizeBtcWeek, updateJournal } from "../lib/agents.js";
 import { buildPortfolio, emaSeries, normalizeMarketRows, summarizeOrderBook, summarizeTrades } from "../lib/desk.js";
 import { plannerSummary } from "../lib/cadence.js";
 import { ledgerGovernor } from "../lib/risk-rules.js";
@@ -102,6 +102,23 @@ test("a healthy live snapshot gives every bot its own evidence and verdict", () 
   assert.equal(bots.signal.verdict, "WEBHOOK_UIT");
   assert.equal(bots.journal.verdict, "VASTGELEGD");
   assert.equal(buildSpotlight(agents).id, "sniper", "a confirmed setup outranks routine bots");
+});
+
+test("CHIEF gets the seven-day BTC change and daily volatility from closed daily candles", () => {
+  const closes = [100, 105, 103, 108, 110, 106, 112, 114];
+  const candles = closes.map((close, index) => ({ timestamp: NOW - (closes.length - index) * 86400000, open: close, high: close, low: close, close, volume: 1 }));
+  const week = summarizeBtcWeek(candles);
+  assert.equal(week.days, 7);
+  assert.equal(week.changePct, 14);
+  assert.equal(week.samples, 7);
+  assert.ok(week.volatilityPct > 0 && week.volatilityPct < 10);
+  assert.equal(summarizeBtcWeek(candles.slice(0, 7)), null, "eight daily closes are needed");
+
+  const chief = byId(evaluateAgents(makeContext({ btcWeek: week }))).chief;
+  const finding = (label) => chief.findings.find((entry) => entry.label === label);
+  assert.equal(finding("BTC 7 dagen").value, "+14,00%");
+  assert.match(finding("Volatiliteit 7d").value, /per dag/);
+  assert.match(chief.summary, /7 dagen \+14,00%/);
 });
 
 test("RISK vetoes blocked entries and RUG and SHILL warn about weak or hot markets", () => {

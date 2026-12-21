@@ -10,6 +10,7 @@ const state = { mode: "paper", initialCash: 5, cash: 5, position: null, pending:
 const inbox = { version: 1, updatedAt: 1, signals: [{ symbol: "SOL" }], seen: [] };
 const journal = { version: 1, updatedAt: 2, entries: [{ agentId: "scout", text: "Kans gezien", evidence: "volume: €8,0 mln" }], last: {}, recent: {} };
 const track = { version: 1, updatedAt: 3, pending: [], stats: { scout: { "1h": { RISK_ON: { n: 1, hits: 1, sumReturnPct: 1 } } } }, last: {}, recent: {} };
+const notifications = { version: 1, updatedAt: 4, initialized: true, items: [{ id: "scout_chance|SOL|5", kind: "scout_chance", tone: "positive", title: "Nieuwe SCOUT-kans: SOL/EUR", text: "Kans gezien", symbol: "SOL", at: 5 }], last: {}, recent: {}, seenOpenedAt: null, seenClosedAt: null };
 
 async function withRedisEnv(fetchImpl) {
   const original = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
@@ -23,9 +24,10 @@ async function withRedisEnv(fetchImpl) {
   };
 }
 
-test("the combined desk read returns ledger, inbox, journal, track record and meter", async () => {
+test("the combined desk read returns ledger, inbox, journal, track record, notifications and meter", async () => {
   const db = new Map([[STATE_KEY, JSON.stringify(state)], [`${SOURCE_PREFIX}signals-inbox`, JSON.stringify(inbox)],
-    [`${SOURCE_PREFIX}agent-journal`, JSON.stringify(journal)], [`${SOURCE_PREFIX}agent-track-record`, JSON.stringify(track)]]);
+    [`${SOURCE_PREFIX}agent-journal`, JSON.stringify(journal)], [`${SOURCE_PREFIX}agent-track-record`, JSON.stringify(track)],
+    [`${SOURCE_PREFIX}agent-notifications`, JSON.stringify(notifications)]]);
   const restore = await withRedisEnv(async (url, options) => {
     const parts = JSON.parse(options.body);
     const budget = budgetMock(parts, db);
@@ -39,24 +41,29 @@ test("the combined desk read returns ledger, inbox, journal, track record and me
     assert.deepEqual(context.inbox, inbox);
     assert.deepEqual(context.journal, journal);
     assert.deepEqual(context.trackRecord, track);
+    assert.deepEqual(context.notifications, notifications);
     assert.equal(context.budget.lane, "sources");
     assert.equal(context.budget.commands, 4);
     const updated = { ...journal, entries: [...journal.entries, { agentId: "sniper", text: "Setup klaar" }], updatedAt: 9 };
     await writeSource("agent-journal", updated);
+    const updatedNotifications = { ...notifications, updatedAt: 10, items: [...notifications.items, { ...notifications.items[0], id: "risk_cleared|markt|10", kind: "risk_cleared", at: 10 }] };
+    await writeSource("agent-notifications", updatedNotifications);
     const next = await readDeskContext();
     assert.deepEqual(next.journal, updated);
     assert.deepEqual(next.trackRecord, track);
+    assert.deepEqual(next.notifications, updatedNotifications);
     db.clear();
     const missing = await readDeskContext();
     assert.equal(missing.state, null);
     assert.equal(missing.journal, null);
     assert.equal(missing.trackRecord, null);
+    assert.equal(missing.notifications, null);
   } finally {
     await restore();
   }
 });
 
-test("real Redis: the desk context round-trips four sources and its meter",
+test("real Redis: the desk context round-trips five sources and its meter",
   { skip: !process.env.REDIS_TEST_PORT }, async () => {
     const restore = await withRedisEnv(async (url, options) => {
       assert.equal(url, "https://redis.test");
@@ -69,32 +76,38 @@ test("real Redis: the desk context round-trips four sources and its meter",
       await writeSource("signals-inbox", inbox);
       await writeSource("agent-journal", journal);
       await writeSource("agent-track-record", track);
+      await writeSource("agent-notifications", notifications);
       const first = await readDeskContext();
       assert.deepEqual(first.state, state);
       assert.deepEqual(first.inbox, inbox);
       assert.deepEqual(first.journal, journal);
       assert.deepEqual(first.trackRecord, track);
+      assert.deepEqual(first.notifications, notifications);
       assert.equal(first.budget.lane, "sources");
       assert.equal(first.budget.limitBytes, 40000000);
       assert.ok(first.budget.bytes > 0);
       assert.ok(first.budget.commands > 0);
       const updatedJournal = { ...journal, entries: [...journal.entries, { agentId: "whale", text: "Kopers zwaarder" }], updatedAt: 10 };
       const updatedTrack = { ...track, pending: [{ agentId: "scout", kind: "KANS", symbol: "SOL", direction: "up", price: 54, at: 11, regime: "RISK_ON", due: { "1h": 12 } }], updatedAt: 11 };
+      const updatedNotifications = { ...notifications, updatedAt: 23, items: [{ ...notifications.items[0], id: "risk_cleared|markt|23", kind: "risk_cleared", at: 23 }] };
       await writeSource("agent-journal", updatedJournal);
       await writeSource("agent-track-record", updatedTrack);
+      await writeSource("agent-notifications", updatedNotifications);
       const second = await readDeskContext();
       assert.deepEqual(second.state, state);
       assert.deepEqual(second.inbox, inbox);
       assert.deepEqual(second.journal, updatedJournal);
       assert.deepEqual(second.trackRecord, updatedTrack);
-      assert.ok(second.budget.bytes > first.budget.bytes, "the meter records the two new writes");
+      assert.deepEqual(second.notifications, updatedNotifications);
+      assert.ok(second.budget.bytes > first.budget.bytes, "the meter records the three new writes");
       assert.equal(second.budget.lane, "sources");
-      await redisTestCommand(["DEL", STATE_KEY, `${SOURCE_PREFIX}signals-inbox`, `${SOURCE_PREFIX}agent-journal`, `${SOURCE_PREFIX}agent-track-record`]);
+      await redisTestCommand(["DEL", STATE_KEY, `${SOURCE_PREFIX}signals-inbox`, `${SOURCE_PREFIX}agent-journal`, `${SOURCE_PREFIX}agent-track-record`, `${SOURCE_PREFIX}agent-notifications`]);
       const cleared = await readDeskContext();
       assert.equal(cleared.state, null);
       assert.equal(cleared.inbox, null);
       assert.equal(cleared.journal, null);
       assert.equal(cleared.trackRecord, null);
+      assert.equal(cleared.notifications, null);
     } finally {
       await restore();
     }

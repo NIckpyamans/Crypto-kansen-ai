@@ -6,7 +6,7 @@ Het eerste scherm van het dashboard is een live handelsdesk met openbare Bitvavo
 
 | Bot | Karakter | Wat de bot onderzoekt |
 | --- | --- | --- |
-| CHIEF | Kalm en zakelijk | BTC 24 uur, marktbreedte, regime, handelsmodus en minuutplanner. Geeft de richting van de desk. |
+| CHIEF | Kalm en zakelijk | BTC 24 uur en 7 dagen, 7-daagse volatiliteit, marktbreedte, regime, handelsmodus en minuutplanner. Geeft de richting van de desk. |
 | SCOUT | Snel en nieuwsgierig | Toegestane EUR-markten met een stijging van 0,5% tot 8%, minstens €250k volume en spread onder 0,5%. |
 | RUG | Argwanend | Spread, volume, 24u-range, verouderde koersen en orderboekdiepte. Waarschuwt voor kwetsbare markten; dit is geen fraudeoordeel. |
 | WHALE | Geduldig | Bied- en laatwaarde in de bovenste 25 orderboekniveaus, de grootste ordermuur en de netto stroom van de laatste 30 trades. |
@@ -19,9 +19,13 @@ Het eerste scherm van het dashboard is een live handelsdesk met openbare Bitvavo
 
 ## Live gegevens
 
-`GET /api/desk` is alleen voor de eigenaar en is alleen-lezen. De route haalt per oproep openbare Bitvavo-data op: alle EUR-tickers, 5m-kaarsen voor de marktstrook, 15m/1u/4u/1d-kaarsen voor de gekozen markt, het orderboek (25 niveaus) en de laatste 30 trades. De pagina ververst elke 20 seconden zolang het tabblad open is. Een klik op een marktkaart kiest een andere markt.
+`GET /api/desk` is alleen voor de eigenaar en is alleen-lezen. De route haalt openbare Bitvavo-data op: alle EUR-tickers, 5m-kaarsen voor de marktstrook, 15m/1u/4u/1d-kaarsen voor de gekozen markt, het orderboek (25 niveaus), de laatste 30 trades en dagkaarsen van BTC voor de 7-daagse trend en volatiliteit. Voor de top 3 van SCOUT komen daar automatisch orderboek, recente trades en 5m/15m/1u/4u/1d-kaarsen bij; gedeelde aanvragen worden maar één keer gedaan. De pagina ververst elke 20 seconden zolang het tabblad open is. Een korte marktdata-cache van 10 seconden deelt een recente oproep tussen snel herladen, zelftest en parallelle tabbladen. De systeemstatus toont of de marktdata uit die cache komen.
 
-Het papierregister, de signaleninbox, het botjournaal en de staat van dienst komen uit Redis. De desk leest die vier in één gecombineerde, budgetbewuste bronaanvraag en houdt de uitkomst tien minuten warm. Zonder Redis blijft de marktdata en de botlogica werken; RISK blokkeert dan omdat het papierregister niet leesbaar is.
+Het papierregister, de signaleninbox, het botjournaal, de staat van dienst en het meldingsarchief komen uit Redis. De desk leest die vijf in één gecombineerde, budgetbewuste bronaanvraag en houdt de uitkomst tien minuten warm. Zonder Redis blijft de marktdata en de botlogica werken; RISK blokkeert dan omdat het papierregister niet leesbaar is. De systeemstatus toont het verbruik van het bronbudget in bytes en opdrachten.
+
+## SCOUT-onderzoek en klikbare munten
+
+De kaart **SCOUT · dieper onderzoek** toont de top 3 kandidaten uit hetzelfde venster als SCOUT: 24u-stijging tussen 0,5% en 8%, minstens €250k volume en spread onder 0,5%. Voor elke kandidaat leest de desk het orderboek (diepte, bieddruk, grootste muren), de netto stroom van recente trades en de techniek op 5m, 15m, 1u, 4u en 1d. Ontbrekende onderdelen staan er eerlijk bij; de kaart is een momentopname en geen instap. Muntnamen in de bevindingen, het deskadvies, de meldingen en de botreview zijn klikbaar en openen dezelfde markt in de grafiek. Bij het extra onderzoek let de desk op de Bitvavo-limieten: alleen de top 3, gedeelde aanvragen en een korte cache.
 
 ## Botjournaal
 
@@ -33,13 +37,23 @@ Boven de bots staat één conclusie voor de gekozen markt: `GEBLOKKEERD`, `SETUP
 
 ## Staat van dienst
 
-De desk meet de richting van oproepen van vijf bots: SCOUT (kans, koers omhoog), SNIPER (setup klaar, koers omhoog), WHALE (bieddruk omhoog of laatdruk omlaag), SHILL (hype-alarm, koers omlaag) en RUG (let op, koers omlaag). Bij zo'n oproep bewaart de desk een compacte momentopname en meet later de koersbeweging na 1 uur, 4 uur en 24 uur. De uitslag telt bij de eerste deskverversing na de termijn, zonder handelskosten. Een oproep die actief blijft, telt één keer. Dezelfde oproep van dezelfde bot en munt telt binnen vier uur niet opnieuw. Maximaal 48 oproepen staan open; een open oproep zonder verse koers verloopt na 36 uur.
+De desk meet de richting van oproepen van zes bots: CHIEF (risk-on omhoog, risk-off omlaag), SCOUT (kans, koers omhoog), SNIPER (setup klaar, koers omhoog), WHALE (bieddruk omhoog of laatdruk omlaag), SHILL (hype-alarm, koers omlaag) en RUG (let op, koers omlaag). Bij zo'n oproep bewaart de desk een compacte momentopname en meet later de koersbeweging na 15 minuten, 1 uur, 4 uur, 24 uur en 7 dagen. De uitslag telt bij de eerste deskverversing na de termijn, zonder handelskosten. Een oproep die actief blijft, telt één keer. Dezelfde oproep van dezelfde bot en munt telt binnen vier uur niet opnieuw. Maximaal 120 oproepen staan open; een open oproep zonder verse koers verloopt na 8 dagen.
 
-De uitkomst staat in `crypto-kansen-ai:sources:v1:agent-track-record` als kleine tellers per bot, termijn en marktregime van CHIEF (`RISK_ON`, `NEUTRAAL`, `RISK_OFF`). De desk toont per termijn de trefkans, het aantal gevallen en de gemiddelde koersbeweging, per bot en per regime. Bij minder dan vijf gevallen staat het label `klein`. Zonder leesbare blijvende opslag houdt de desk de staat van dienst niet bij. CHIEF, RISK, EXIT, SIGNAL en JOURNAL geven geen richting en tellen niet mee. Een hoge trefkans op weinig gevallen is geen bewijs van voorspelkracht.
+De uitkomst staat in `crypto-kansen-ai:sources:v1:agent-track-record` als kleine tellers per bot, termijn en marktregime van CHIEF (`RISK_ON`, `NEUTRAAL`, `RISK_OFF`). De desk toont per termijn de trefkans, het aantal gevallen en de gemiddelde koersbeweging, per bot en per regime. Bij minder dan vijf gevallen staat het label `klein`. De interpretatie komt niet uit een vaste grens: per cel berekent de desk een Wilson 95%-band uit de waargenomen treffers en gevallen. Alleen als de hele band boven 50% ligt, staat er `boven kans`; ligt de band onder 50%, dan staat er `onder kans`; anders `onbeslist`. Zonder leesbare blijvende opslag houdt de desk de staat van dienst niet bij. RISK, EXIT, SIGNAL en JOURNAL geven geen richting en tellen niet mee. Een hoge trefkans op weinig gevallen is geen bewijs van voorspelkracht.
+
+## Paperbot-review en meldingen
+
+Bij elke nieuwe papertrade legt de paperbot op het moment van de gebeurtenis een compacte `botReview` vast in het papierregister: welke bots steunden, welke blokkeerden en met welke reden. Dat gebeurt bij publiceren, openen, sluiten, verlopen, ongeldig worden en afgewezen signalen. WHALE en SIGNAL doen niet mee in de paperbotcontrole en staan als niet geraadpleegd vermeld. De review gebruikt de regels van de paperbot zelf (marktregime, momentum, techniek, Kraken-controle, instapregel, risicogrens, EXIT-regel). Oudere trades van vóór deze versie hebben geen review; de desk vult die niet achteraf in. De tab **Botreview** toont de laatste reviews en de munt is klikbaar. De paperbot blijft de enige beslisser; de review verandert geen regel en plaatst geen order.
+
+De desk bewaart belangrijke wijzigingen in `crypto-kansen-ai:sources:v1:agent-notifications` (maximaal 30 meldingen). Alleen deze gebeurtenissen geven een melding: een nieuwe SCOUT-kans, een RISK-blokkade die ontstaat of verdwijnt, een EXIT-alarm, een gebroken signaalketen en een nieuwe papertrade die opent of sluit. De eerste run legt alleen een nulmeting vast en stuurt geen oude gebeurtenissen. Dezelfde melding heeft een korte cooldown, zodat een flapperende bot niet blijft melden. De kaart **Meldingen** toont de laatste meldingen en telt nieuwe meldingen sinds je op **Markeer gelezen** klikte. Met **Browser-meldingen aan** vraagt de pagina toestemming voor meldingen van de browser. Die werken alleen zolang het dashboard in een tabblad open staat; er is geen externe pushdienst, e-mail of extra sleutel. Zonder leesbare opslag worden meldingen niet bewaard.
+
+## Deelbaar en uitleg
+
+De gekozen markt, bot, tab, termijn en logfilter staan in de link (`?symbol=ETH&bot=scout&tab=research&horizon=7d&log=whale`) en worden ook in de browser onthouden. Een gedeelde link opent dezelfde stand; zonder parameters vult de browser de laatst gekozen stand in. De uitklapbare uitleg **Hoe werken de bots?** vertelt dat de bots vaste, deterministische regels gebruiken zonder taalmodel of betaalde AI-aanroep en dat alleen de paperbot beslist.
 
 ## Systeemstatus, RISK en zelftest
 
-De desk toont de leeftijd van de koers, het aantal gelezen kaarsen, de orderboek- en trade-status, of de opslag leesbaar is, het gebruikte bronbudget en wanneer het journaal voor het laatst is opgeslagen. RISK geeft bij een veto concrete stappen: welke opslagvariabelen ontbreken, hoeveel vertrouwde minuutoproepen nog nodig zijn, of welke spread te wijd is. De knop **Zelftest** roept `GET /api/desk?selfcheck=1` aan. Die alleen-voor-de-eigenaar-route test marktdata, opslaglezen, een echte journaalwrite en het opslagbudget. Een zelftest verbruikt een paar opslageenheden en draait alleen op verzoek.
+De desk toont de leeftijd van de koers, het aantal gelezen kaarsen, de orderboek- en trade-status, of de opslag leesbaar is, het gebruikte bronbudget in bytes en opdrachten, de marktdata-cache en wanneer het journaal voor het laatst is opgeslagen. RISK geeft bij een veto concrete stappen: welke opslagvariabelen ontbreken, hoeveel vertrouwde minuutoproepen nog nodig zijn, of welke spread te wijd is. De knop **Zelftest** roept `GET /api/desk?selfcheck=1` aan. Die alleen-voor-de-eigenaar-route test marktdata, opslaglezen, een echte journaalwrite en het opslagbudget. Als optionele controle meldt hij ook of het SCOUT-onderzoek volledig is gelezen. Een zelftest verbruikt een paar opslageenheden en draait alleen op verzoek.
 
 ## Veiligheid
 

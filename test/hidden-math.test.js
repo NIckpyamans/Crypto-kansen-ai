@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   adjustmentCoefficient, annualSharpe, bootstrapMeanCI, breakevenRewardRisk, breakevenWinRate, cushionForRuin, dsr,
-  expectedMaxSharpe, normalCdf, normalInv, psr, rAudit, ruinProbability, sharpeSe, signFlipPValue, tStat, tradesNeeded,
+  expectedMaxSharpe, luckThreshold, normalCdf, normalInv, psr, rAudit, ruinProbability, sharpeSe, signFlipPValue, sortino, tStat, tradesNeeded,
   yearsToSignificance
 } from "../lib/hidden-math.js";
-import { emptyJournal, loadJournal, luckBarFor, recordExperiment } from "../lib/experiments.js";
+import { emptyJournal, journalFingerprint, loadHoldout, loadJournal, luckBarFor, recordExperiment, saveHoldout } from "../lib/experiments.js";
 import {
-  START_EQUITY, buyAndHoldReturn, classify, evaluateConfig, robustness, COST_MODELS
+  COST_MODELS, POLICY, POLICY_HASH, START_EQUITY, buyAndHoldReturn, classify, evaluateConfig, fragility, lookaheadNudge, robustness
 } from "../lib/strategy-engine.js";
 
 function waveBars(count) {
@@ -42,6 +42,16 @@ test("break-even, expectancy and required trades follow the hidden math examples
   assert.ok(Math.abs(expectedMaxSharpe(100) - 3.0349) < 1e-3);
   assert.ok(Math.abs(expectedMaxSharpe(1000) - 3.7169) < 1e-3);
   assert.equal(expectedMaxSharpe(1), 0);
+  // Research Engine luck threshold: (sqrt(2 ln N) + z) / sqrt(T).
+  const plain = luckThreshold(100000, 5, { z: 0 });
+  assert.ok(Math.abs(plain - Math.sqrt(2 * Math.log(100000)) / Math.sqrt(5)) < 1e-12);
+  const margined = luckThreshold(100000, 5, { z: 2 });
+  assert.ok(Math.abs(margined - plain - 2 / Math.sqrt(5)) < 1e-12);
+  assert.ok(luckThreshold(500000, 5) > luckThreshold(100000, 5), "more attempts raise the bar");
+  assert.ok(luckThreshold(100000, 10) < luckThreshold(100000, 5), "more years lower the bar");
+  assert.ok(sortino([0.02, -0.01, 0.03, -0.005]) > 0);
+  assert.equal(sortino([0.02, 0.01]), 0, "no losing trade gives no downside deviation");
+  assert.equal(sortino([]), 0);
 });
 
 test("normal distribution, PSR and DSR penalise multiple testing", () => {
@@ -126,6 +136,52 @@ test("backtester records risk and R, fills gaps at the open and compares to buy-
   assert.equal(below.decision, "REVIEW");
   assert.ok(below.reasons.includes("BELOW_LUCK_BAR"));
   assert.equal(classify({ ...base, luck: { sharpeAnnual: 3.5, luckBar: 3.1 } }).decision, "KEEP");
+});
+
+test("fill jitter, look-ahead nudge, gate hash and the new review reasons work", () => {
+  const bars = waveBars(600);
+  const config = { entry: "EMA_CROSS", exit: "FIXED_TP_SL", timeframe: "5m", stop: 0.01, sizing: "FIXED_CASH", filter: "NONE" };
+  const frag = fragility(bars, config, { costs: COST_MODELS.realistic });
+  assert.equal(frag.tested, 5);
+  assert.equal(frag.pass, frag.positive >= 4);
+  assert.equal(fragility(bars, config, { costs: COST_MODELS.zero }).tested, 5);
+  const nudge = lookaheadNudge(bars, config, { costs: COST_MODELS.realistic });
+  assert.equal(nudge.identical, true, "changing a later bar never changes trades closed before it");
+  assert.equal(nudge.cuts, 2);
+  assert.ok(nudge.checked > 0);
+  assert.match(POLICY_HASH, /^[0-9a-f]{64}$/);
+  assert.equal(POLICY_HASH, POLICY_HASH);
+  assert.equal(POLICY.minOosReturn, 0);
+  const strong = { tradeCount: 300, maxDrawdown: 0.1, profitFactor: 1.4, expectancy: 5, stability: 0.7, netReturn: 0.3 };
+  const oos = { tradeCount: 80, maxDrawdown: 0.08, profitFactor: 1.2, expectancy: 3, stability: 0.6, netReturn: 0.1 };
+  const base = { inSample: strong, outOfSample: oos, stress: { netReturn: 0.02 }, sensitivity: { tested: 4, positive: 3, score: 0.75 }, robustness: [{ test: "slippage_x2", positive: true }], bootstrap: { p05: START_EQUITY + 1000, worstDrawdown95: 0.1 } };
+  const jitter = classify({ ...base, fragility: { tested: 5, positive: 3, pass: false } });
+  assert.equal(jitter.decision, "REVIEW");
+  assert.ok(jitter.reasons.includes("FRAGILE_FILL_JITTER"));
+  const peek = classify({ ...base, lookahead: { checked: 5, identical: false } });
+  assert.equal(peek.decision, "REJECT");
+  assert.ok(peek.reasons.includes("LOOKAHEAD_DETECTED"));
+  const card = classify({ ...base, card: { ok: false, reasons: ["entry_without_numbers"] } });
+  assert.equal(card.decision, "REVIEW");
+  assert.ok(card.reasons.includes("RULE_CARD_INVALID"));
+  assert.equal(classify({ ...base, fragility: { tested: 5, positive: 4, pass: true }, lookahead: { checked: 5, identical: true }, card: { ok: true, reasons: [] } }).decision, "KEEP");
+});
+
+test("holdout vault stores one look per strategy and survives a bad file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ck-holdout-"));
+  const file = join(dir, "holdout.json");
+  assert.deepEqual(loadHoldout(file), { version: 1, updatedAt: null, looked: {} });
+  const store = loadHoldout(file);
+  store.looked.abc = { firstLookAt: "2026-12-21T17:00:00.000Z", outOfSample: { netReturn: 0.05 } };
+  saveHoldout(file, store, new Date("2026-12-21T17:00:00Z"));
+  const loaded = loadHoldout(file);
+  assert.equal(loaded.looked.abc.outOfSample.netReturn, 0.05);
+  assert.equal(loaded.updatedAt, "2026-12-21T17:00:00.000Z");
+  writeFileSync(file, "[]");
+  assert.deepEqual(loadHoldout(file), { version: 1, updatedAt: null, looked: {} });
+  const journal = { experiments: [{ id: "a" }, { id: "b" }] };
+  assert.match(journalFingerprint(journal), /^[0-9a-f]{64}$/);
+  assert.notEqual(journalFingerprint(journal), journalFingerprint({ experiments: [{ id: "a" }, { id: "c" }] }));
 });
 
 test("experiment journal keeps a rising trial counter and survives a bad file", () => {

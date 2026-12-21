@@ -53,7 +53,24 @@ Uit *The Hidden Math Behind Algo Trading*, *Gold Algo Trading: Two Case Studies*
 
 Niet overgenomen: de Python/ML-stack (Qlib, FinRL, TensorTrade, scikit-learn), Colab, de aandelen- en goudmarkten en de VectorBT/Backtrader/LEAN/Nautilus-code. De lessen daarvan zitten wel in de engine: varianten tellen, uitkomst buiten de steekproef, kosten Stress, buy-and-hold als lat en een experimentlog. De AI-planner uit het JARVIS-boek is niet gebouwd: het boek zelf zet geen model aan en de deterministische gate doet het sorteerwerk. De volledige risicochecklijst per order (twaalf checks in vaste volgorde met fuzz-test) is nog niet gebouwd; de bestaande live-gates en `lib/risk-rules.js` blijven de grens.
 
+## Derde ronde: Strategy Research Engine, Self-Improving Bot en AI Quant Research Pipeline (21 december 2026)
+
+Uit *The Strategy Research Engine*, *The Ultimate Self-Improving Trading Bot* en *Build an AI Quant Research Pipeline* is het onderzoeksproces strenger gemaakt:
+
+- **Geluksgrens met veiligheidsmarge en datalengte**: `luckThreshold(N, T) = (√(2 ln N) + 2) / √T` (`lib/hidden-math.js`), met N de proefteller uit het journaal en T de jaren data van de reeks. Meer pogingen verhogen de lat, meer data verlaagt hem. De oude grens zonder marge staat nog in het journaal naar de UI toont de marge-loze waarde.
+- **Sturen alleen op ontwikkeldata**: de rangschikking `researchScore` gebruikt alleen de steekproef; het validatierendement wordt getoond maar telt niet mee. Zo wordt validatie geen deel van de zoektocht.
+- **Holdout-kluis, één blik per strategie** (`research/holdout.json`, `lib/experiments.js`): de eerste keer dat een strategie op het laatste deel van de data wordt getoetst, worden de cijfers vastgelegd onder `munt:timeframe:strategie-id`. Latere runs hergebruiken die cijfers (`holdout.look: "reused"`) en kijken niet opnieuw. De sleutel bevat de munt, want dezelfde regels op BTC en ETH zijn twee verschillende toetsen.
+- **Gate-hash en code-pin**: `POLICY_HASH` (sha256 van de drempels) staat in het rapport en het journaal. `research/harness.lock` bevat de sha256 van engine, wiskunde, journaalcode, regelkaart en script; een wijziging wordt gemeld als `harness.changed`. Het journaal krijgt een `fingerprint` over alle rijen.
+- **Fill-jitter-controle** (`fragility`): vijf kleine verstoringen van de vulprijs (−5 tot +5 bp); minstens vier moeten positief blijven, anders `REVIEW` met `FRAGILE_FILL_JITTER`.
+- **Look-ahead-nudge**: één kaars wordt 5% duurder gemaakt; alle trades die daarvoor al gesloten waren moeten identiek blijven. Zo niet, dan `REJECT` met `LOOKAHEAD_DETECTED`.
+- **Regelkaart** (`lib/rule-card.js`): `validateCard` weigert vage woorden ("strong", "oversold"), regels zonder getal, ontbrekende sizing, vullen op dezelfde kaars, onbekende velden en parameters buiten hun bereik. `cardFromConfig` maakt zo'n kaart voor elke engine-configuratie; een ongeldige kaart geeft `REVIEW` (`RULE_CARD_INVALID`).
+- **Turnover en Sortino**: elke finalist toont trades per jaar (`turnoverPerYear`) en Sortino naast Sharpe.
+- **Onderzoekssandbox**: het script weigert te starten als `BITVAVO_API_KEY`, `BITVAVO_API_SECRET` of `LIVE_TRADING_ENABLED` in de omgeving zichtbaar zijn.
+- **Bronboeken (`Arwaz-Az` brochures)**: alleen marketingmateriaal (diensten en een training van de auteur), geen handelsregels; niets overgenomen.
+
+Niet overgenomen uit deze ronde: de AI-onderzoeksagent en Qlib/scikit-learn/LightGBM-pipeline (betaalde AI en Python-stack horen niet bij deze zero-dependency Node-app; de lessen over point-in-time data, chronologische splits, next-open-vulling, kosten per turnover en een benchmark zitten al in de engine), en een order-toestandsmachine met brokerreconciliatie (Bitvavo market-orders vullen direct en de live-laag heeft nog nooit met echt geld gedraaid; de bestaande live-gates blijven de grens).
+
 ## Tests
 
-`test/hidden-math.test.js` controleert de formules (break-even, benodigde trades, θ en kussen, PSR/DSR, geluksgrens), gap-vulling, R-registratie per trade, de buy-and-hold-vergelijking en het experimentjournaal.
+`test/rule-card.test.js` controleert de regelkaart (elke engine-familie geldig; vage tekst, zelfde-kaars-vulling en onbekende velden geweigerd). `test/hidden-math.test.js` controleert de formules (break-even, benodigde trades, θ en kussen, PSR/DSR, geluksgrens), gap-vulling, R-registratie per trade, de buy-and-hold-vergelijking en het experimentjournaal.
 `test/strategy-engine.test.js` controleert de zoekruimte (100.000 deterministisch, geen ongeldige combinaties), blik-vooruit-bias (een latere kaars verandert geen eerdere trade), kosten en slippage, de metrics, filters, score, walk-forward, parametergevoeligheid, Monte Carlo en de gate.

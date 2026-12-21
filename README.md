@@ -31,6 +31,10 @@ Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief 
 
 `lib/strategy-engine.js` en `scripts/strategy-research.mjs` voegen het onderzoeksdeel uit *100,000 Trading Strategies with Jev* toe: 100.000 kandidaatconfiguraties op openbare Bitvavo-kaarsen, met backtest, harde filters, walk-forward, parametergevoeligheid, Monte Carlo en een deterministische KEEP/REVIEW/REJECT-gate. `npm run research` schrijft `research/strategy-report.json`; het dashboard toont de laatste run onder Schaduwanalyse en `GET /api/strategy` geeft dezelfde gegevens. De engine plaatst geen orders, roept geen AI-betaaldienst aan en wijzigt het fictieve register niet. Details en de eerste uitkomst: docs/STRATEGY-ENGINE.md.
 
+## Externe signalen
+
+`POST /api/signal` ontvangt ondertekende alerts van TradingView, Hermes of een eigen script. De webhook controleert het geheim (`SIGNAL_WEBHOOK_SECRET`, Bearer, HMAC of token), de vaste vorm, een versienummer op de strategie, de muntlijst (XRP en ONDO geweigerd), de leeftijd (maximaal 120 seconden) en dubbele leveringen op `event_id`. Daarna volgt een deterministische risicogrens op het fictieve register (standaard 2% dagstop, 7% totaalstop, 1 positie). Elk besluit is `WATCH` of `NO_ACTION`: een alert wordt nooit een order. Het dashboard toont de inbox onder **Externe signalen**; `GET /api/signal` geeft dezelfde gegevens voor de eigenaar. Details: docs/SIGNALS.md.
+
 ## Productie-instellingen
 
 Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.

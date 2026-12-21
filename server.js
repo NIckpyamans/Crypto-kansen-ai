@@ -2,6 +2,7 @@ import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import market from './api/market.js';
+import signal from './api/signal.js';
 import {initialLedger} from './lib/paper.js';
 import {requireOwner} from './lib/security.js';
 const db=new DatabaseSync(process.env.PAPER_DB || 'paper.sqlite');
@@ -17,6 +18,11 @@ http.createServer(async(req,res)=>{
   if(path==='/api/status'){
     res.setHeader('Content-Type','application/json');
     return res.end(JSON.stringify({mode:'paper-preparation',liveTrading:false,monitoring:false,notifications:false,ledger:JSON.parse(db.prepare('SELECT value FROM ledger WHERE id=1').get().value)}));
+  }
+  if(path==='/api/signal'){
+    res.status=code=>{res.statusCode=code;return res};
+    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
+    return signal(req,res);
   }
   if(path==='/api/strategy'){
     res.setHeader('Content-Type','application/json');

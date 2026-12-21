@@ -408,7 +408,7 @@ document.querySelectorAll('[data-view]').forEach(button => {
   });
 });
 
-const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest' };
+const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage of latere instap' };
 const strategyLine = row => {
   const config = row.config || {};
   const metrics = row.inSample || {};
@@ -444,4 +444,27 @@ async function loadStrategy() {
   } catch (error) { document.querySelector('#strategy-status').textContent = error.message; }
 }
 loadStrategy();
+
+const signalReasons = { ok: 'aanvaard als observatie', stale_signal: 'te oud', future_timestamp: 'tijdstip in de toekomst', duplicate_event: 'dubbele levering', protected_symbol: 'beschermde munt (XRP/ONDO)', unsupported_symbol: 'munt niet toegestaan', invalid_schema: 'vorm klopt niet', unsupported_schema_version: 'onbekende schemaversie', invalid_event_id: 'ongeldig event-id', unversioned_strategy: 'strategie zonder versie', invalid_symbol: 'ongeldige munt', invalid_price: 'ongeldige prijs', invalid_timestamp: 'ongeldig tijdstip', daily_loss_limit: 'dagverliesgrens bereikt', total_loss_limit: 'totaalverliesgrens bereikt', max_positions: 'maximaal aantal posities bereikt' };
+function renderSignals(data) {
+  const target = document.querySelector('#signals-list');
+  const status = document.querySelector('#signals-status');
+  const inbox = data?.inbox || {};
+  const signals = inbox.signals || [];
+  const governor = data?.governor;
+  status.textContent = !data?.configured
+    ? 'Webhook staat uit: stel SIGNAL_WEBHOOK_SECRET in als afgeschermde omgevingsvariabele.'
+    : 'Webhook actief · ' + signals.length + ' ontvangen signaal(en)' + (inbox.updatedAt ? ' · laatst bijgewerkt ' + dateTime(inbox.updatedAt) : '') +
+      (governor ? ' · risicogrens: ' + (governor.allowed ? 'open' : 'dicht (' + (signalReasons[governor.reason] || governor.reason) + ')') : '');
+  if (!signals.length) { target.innerHTML = '<p>Nog geen externe signalen ontvangen.</p>'; return; }
+  target.innerHTML = [...signals].reverse().map(signal => '<p><strong>' + escapeHtml(String(signal.event_id || '')) + '</strong> · ' + escapeHtml(String(signal.receivedAt ? dateTime(signal.receivedAt) : '—')) + ' · ' + escapeHtml(String(signal.strategy || '')) + ' · ' + escapeHtml(String(signal.symbol || '')) + ' ' + escapeHtml(String(signal.timeframe || '')) + ' ' + escapeHtml(String(signal.direction || '')) + ' @ ' + escapeHtml(String(signal.price ?? '—')) + ' · ' + escapeHtml(String(signal.status || '')) + ' (' + escapeHtml(signalReasons[signal.reason] || String(signal.reason || '')) + ') · actie ' + escapeHtml(String(signal.action || 'NO_ACTION')) + (signal.latencyMs !== undefined ? ' · vertraging ' + Math.max(0, Math.round(signal.latencyMs / 1000)) + ' s' : '') + '</p>').join('');
+}
+async function loadSignals() {
+  try {
+    const response = await fetch('/api/signal', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw Error('Externe signalen niet bereikbaar.');
+    renderSignals(await response.json());
+  } catch (error) { document.querySelector('#signals-status').textContent = error.message; }
+}
+loadSignals();
 

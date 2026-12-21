@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
   COST_MODELS, POLICY, START_EQUITY, TOTAL_COMBINATIONS, classify, dedupeFinalists, evaluateConfig,
-  generateCandidates, monteCarlo, parameterSensitivity, passesHardFilters, researchScore, strategyId, walkForward
+  generateCandidates, monteCarlo, parameterSensitivity, passesHardFilters, researchScore, robustness, strategyId, walkForward
 } from "../lib/strategy-engine.js";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((list, item, index, all) => {
@@ -74,12 +74,13 @@ function runSeries(bars, timeframe, candidates) {
     const folds = walkForward(bars, config, { folds: 3, costs: COST_MODELS.realistic });
     const tradeReturns = row.trades.map((trade) => trade.net / START_EQUITY);
     const mc = monteCarlo(tradeReturns, { runs: 5000, seed: 42 });
-    const verdict = classify({ inSample: row.metrics, outOfSample, stress, sensitivity });
+    const robust = robustness(bars, config, { costs: COST_MODELS.realistic, from: isEnd, to: bars.length });
+    const verdict = classify({ inSample: row.metrics, outOfSample, stress, sensitivity, robustness: robust });
     evaluated.push({
       strategyId: row.candidate.id, config, score: Number(row.score.toFixed(6)), decision: verdict.decision, reasons: verdict.reasons,
       inSample: round(row.metrics), validation: round(row.validation), outOfSample: round(outOfSample),
       costStress: { conservativePositive: conservative.netReturn > 0, stress: round(stress) },
-      parameterSensitivity: sensitivity, walkForward: folds.map((fold) => ({ fold: fold.fold, netReturn: round1(fold.metrics.netReturn), trades: fold.metrics.tradeCount, positive: fold.metrics.netReturn > 0 })),
+      parameterSensitivity: sensitivity, robustness: robust, walkForward: folds.map((fold) => ({ fold: fold.fold, netReturn: round1(fold.metrics.netReturn), trades: fold.metrics.tradeCount, positive: fold.metrics.netReturn > 0 })),
       monteCarlo: { runs: mc.runs, seed: mc.seed, p05: round1(mc.p05), p50: round1(mc.p50), p95: round1(mc.p95), worstDrawdown95: round1(mc.worstDrawdown95), worstLossStreak95: mc.worstLossStreak95 }
     });
   }

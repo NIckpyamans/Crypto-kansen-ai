@@ -10,7 +10,8 @@ De engine in `lib/strategy-engine.js` volgt het boek *100,000 Trading Strategies
 - **Backtest**: long-only, één positie tegelijk. Instap op de slotkoers van de signaalkaars met slippage, daarna stop of koersdoel binnen de kaars. Als stop én doel in dezelfde kaars passen, wint de stop (conservatief). Kosten 0,05% per kant en 0,02% slippage bij het realistische model; drie zwaardere kostenscenario's (conservatief, stress, nul) staan ernaast.
 - **Harde filters**: minstens 200 trades in de steekproef, drawdown hooguit 20%, winstfactor minstens 1,20, positieve verwachte opbrengst per trade.
 - **Volgorde van validatie**: 60% ontwikkelen, 20% valideren, 20% buiten de steekproef. Finalisten krijgen een kostensstress, parametergevoeligheid (buurwaarden ±10%), walk-forward in drie vensters en een Monte Carlo van 5.000 herordeningen (seed 42).
-- **Gate**: `KEEP` alleen als alle cijfers kloppen, inclusief positief resultaat buiten de steekproef, kostensstress en stabiele parametergevoeligheid. `REVIEW` bij twijfel (bijvoorbeeld alleen parameterfragiliteit). `REJECT` bij elke mislukte numerieke check. Een `KEEP` kan een mislukte check nooit overschrijven.
+- **Gate**: `KEEP` alleen als alle cijfers kloppen, inclusief positief resultaat buiten de steekproef, kostensstress en stabiele parametergevoeligheid. `REVIEW` bij twijfel (bijvoorbeeld alleen parameterfragiliteit of een strategie die omklapt bij meer slippage of een latere instap). `REJECT` bij elke mislukte numerieke check. Een `KEEP` kan een mislukte check nooit overschrijven.
+- **Robuustheid** (uit de prop-firm- en Bank Nifty-gidsen): voor elke finalist draait de engine vier controles waarbij één aanname verandert: slippage ×1,5, slippage ×2, instap één kaars later en instap twee kaarsen later. Blijft een van die varianten niet positief, dan wordt een `KEEP` een `REVIEW` met reden `FRAGILE_UNDER_SLIPPAGE_OR_DELAY`.
 
 ## Wat bewust niet is overgenomen
 

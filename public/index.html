@@ -59,6 +59,12 @@
         <button id="export-ledger">Download fictief register</button>
         <p id="ledger-status" role="status"></p>
       </section>
+      <section class="panel" aria-label="Externe signalen">
+        <h2>Externe signalen</h2>
+        <p>Alerts van TradingView, Hermes of een eigen script komen binnen via een ondertekende webhook (<code>POST /api/signal</code>), met minimale leeftijd, vaste vorm, muntcontrole en dubbele-leveringscontrole. Een alert is alleen observatie: de actie is altijd WATCH en er wordt nooit een order geplaatst. Ook het fictieve register verandert niet.</p>
+        <p id="signals-status" role="status">Signalen laden…</p>
+        <div id="signals-list"></div>
+      </section>
       <section class="panel" aria-label="Fictieve handelsmonitor">
         <div class="section-heading">
           <div><p class="eyebrow">Uitvoering</p><h2>Fictieve handelsmonitor</h2></div>

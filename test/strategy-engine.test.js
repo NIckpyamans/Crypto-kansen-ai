@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   COST_MODELS, ENTRY_FAMILIES, EXIT_FAMILIES, FILTER_FAMILIES, SIZING_FAMILIES, STOPS, TIMEFRAMES, TOTAL_COMBINATIONS,
   classify, dedupeFinalists, evaluateConfig, generateCandidates, metricsFrom, monteCarlo, parameterSensitivity,
-  passesHardFilters, researchScore, strategyId, validConfig, walkForward
+  passesHardFilters, researchScore, robustness, strategyId, validConfig, walkForward
 } from "../lib/strategy-engine.js";
 
 const config = { entry: "EMA_CROSS", exit: "FIXED_TP_SL", timeframe: "5m", stop: 0.01, sizing: "FIXED_CASH", filter: "NONE" };
@@ -198,4 +198,24 @@ test("a full evaluation reports the funnel reasons for an ordinary configuration
   const verdict = passesHardFilters(result.metrics);
   assert.equal(typeof verdict.pass, "boolean");
   assert.ok(Array.isArray(verdict.reasons));
+});
+
+test("delayed fills stay causal and robustness flags fragile results", () => {
+  const bars = waveBars(600);
+  const free = evaluateConfig(bars, config, { costs: COST_MODELS.zero });
+  const delayed = evaluateConfig(bars, config, { costs: COST_MODELS.zero, entryDelay: 1 });
+  assert.ok(delayed.trades.length > 0);
+  assert.ok(delayed.trades[0].entryIndex >= free.trades[0].entryIndex + 1);
+  for (const trade of delayed.trades) assert.ok(trade.exitIndex > trade.entryIndex);
+  const tests = robustness(bars, config, { costs: COST_MODELS.zero });
+  assert.deepEqual(tests.map((row) => row.test), ["slippage_x1.5", "slippage_x2", "entry_delay_1_bar", "entry_delay_2_bars"]);
+  assert.ok(tests.every((row) => typeof row.positive === "boolean"));
+  assert.equal(tests[0].netReturn, tests[1].netReturn, "zero slippage stays zero when multiplied");
+  const strong = { tradeCount: 300, maxDrawdown: 0.1, profitFactor: 1.4, expectancy: 5, stability: 0.7, netReturn: 0.3 };
+  const oos = { tradeCount: 80, maxDrawdown: 0.08, profitFactor: 1.2, expectancy: 3, stability: 0.6, netReturn: 0.1 };
+  const fragile = classify({ inSample: strong, outOfSample: oos, stress: { netReturn: 0.02 }, sensitivity: { tested: 4, positive: 3, score: 0.75 }, robustness: [{ test: "slippage_x2", positive: false }] });
+  assert.equal(fragile.decision, "REVIEW");
+  assert.ok(fragile.reasons.includes("FRAGILE_UNDER_SLIPPAGE_OR_DELAY"));
+  const robust = classify({ inSample: strong, outOfSample: oos, stress: { netReturn: 0.02 }, sensitivity: { tested: 4, positive: 3, score: 0.75 }, robustness: [{ test: "slippage_x2", positive: true }] });
+  assert.equal(robust.decision, "KEEP");
 });

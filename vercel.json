@@ -1,10 +1,11 @@
 {
   "framework": null,
-  "functions": { "api/app.js": { "includeFiles": "public/**" }, "api/strategy.js": { "includeFiles": "research/strategy-report.json" } },
+  "functions": { "api/app.js": { "includeFiles": "public/**" }, "api/strategy.js": { "includeFiles": "research/strategy-report.json" }, "api/desk.js": { "includeFiles": "research/strategy-report.json" } },
   "routes": [
     { "src": "/", "dest": "/api/app?asset=index.html" },
     { "src": "/index.html", "dest": "/api/app?asset=index.html" },
     { "src": "/app.js", "dest": "/api/app?asset=app.js" },
+    { "src": "/desk.js", "dest": "/api/app?asset=desk.js" },
     { "src": "/styles.css", "dest": "/api/app?asset=styles.css" },
     { "src": "/api/(.*)", "dest": "/api/$1", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }
   ]

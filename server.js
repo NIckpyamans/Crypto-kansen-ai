@@ -1,6 +1,7 @@
 import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import desk from './api/desk.js';
 import market from './api/market.js';
 import signal from './api/signal.js';
 import {initialLedger} from './lib/paper.js';
@@ -8,7 +9,7 @@ import {requireOwner} from './lib/security.js';
 const db=new DatabaseSync(process.env.PAPER_DB || 'paper.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)');
 db.prepare('INSERT OR IGNORE INTO ledger VALUES (1, ?)').run(JSON.stringify(initialLedger()));
-const files={'/':'index.html','/app.js':'app.js','/styles.css':'styles.css'};
+const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/styles.css':'styles.css'};
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -29,6 +30,11 @@ http.createServer(async(req,res)=>{
     try{return res.end(readFileSync(new URL('./research/strategy-report.json',import.meta.url)));}
     catch{return res.end(JSON.stringify({version:1,status:'Nog geen strategie-run beschikbaar. Draai npm run research.'}));}
   }
+  if(path==='/api/desk'){
+    res.status=code=>{res.statusCode=code;return res};
+    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
+    return desk(req,res);
+  }
   if(path==='/api/market'){
     res.status=code=>{res.statusCode=code;return res};
     res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
@@ -37,4 +43,4 @@ http.createServer(async(req,res)=>{
   if(!files[path]){res.writeHead(404);return res.end('Not found');}
   res.setHeader('Content-Type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');
   res.end(readFileSync(new URL('./public/'+files[path],import.meta.url)));
-}).listen(Number(process.env.PORT || 3000),'127.0.0.1',()=>console.log('Crypto dashboard: http://127.0.0.1:3000'));
+}).listen(Number(process.env.PORT || 3000),process.env.HOST||'127.0.0.1',()=>console.log('Crypto dashboard: http://'+(process.env.HOST||'127.0.0.1')+':'+(process.env.PORT||3000)));

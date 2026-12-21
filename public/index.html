@@ -3,129 +3,213 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Objectieve fictieve crypto-handelscontrole voor Nick." />
-    <title>Crypto Kansen AI</title>
+    <meta name="description" content="Live AI-desk en fictieve crypto-handelscontrole voor Nick." />
+    <title>Crypto Kansen AI · AI-desk</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <main>
-      <header>
-        <div>
-          <p class="eyebrow">Fictieve proef · geen echte orders</p>
-          <h1>Crypto Kansen AI</h1>
-          <p class="intro">Marktregime, liquide EUR-munten en risicobewaking in één apart systeem.</p>
+      <header class="desk-topbar">
+        <a class="desk-brand" href="/" aria-label="Crypto Kansen AI">
+          <span class="desk-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15l5-6 4 3 7-8"/><path d="M16 4h3v3"/></svg>
+          </span>
+          <span class="desk-brand-text"><strong>Crypto Kansen AI</strong><small>Advanced · fictieve proef</small></span>
+        </a>
+        <nav class="view-tabs" aria-label="Pagina kiezen">
+          <button type="button" data-view="overview" aria-pressed="true">AI-desk</button>
+          <button type="button" data-view="history" aria-pressed="false">Handelingen</button>
+          <button type="button" data-view="research" aria-pressed="false">Schaduwanalyse</button>
+        </nav>
+        <div class="desk-top-status">
+          <span class="live-pill"><i aria-hidden="true"></i>10 agents · live</span>
+          <span id="desk-clock" class="desk-clock" aria-label="Live klok">--:--:--</span>
+          <button id="refresh" type="button">Vernieuwen</button>
         </div>
-        <button id="refresh">Vernieuwen</button>
       </header>
-      <nav class="view-tabs" aria-label="Pagina kiezen">
-        <button type="button" data-view="overview" aria-pressed="true">Overzicht</button>
-        <button type="button" data-view="history" aria-pressed="false">Handelingen</button>
-        <button type="button" data-view="research" aria-pressed="false">Schaduwanalyse</button>
-      </nav>
+
       <div id="view-overview">
-      <section class="grid summary" aria-label="Marktsamenvatting">
-        <article><span>Marktregime</span><strong id="regime">Laden…</strong></article>
-        <article><span>BTC 24 uur</span><strong id="btc-change">—</strong></article>
-        <article><span>Marktbreedte</span><strong id="breadth">—</strong></article>
-        <article><span>Fictieve cash</span><strong id="paper-cash">€5,00</strong></article>
-      </section>
-      <section class="panel" aria-label="Handelmodus">
-        <div class="section-heading">
-          <div><p class="eyebrow">Uitvoering</p><h2>Handelmodus</h2></div>
-          <strong id="mode-badge">Fictief</strong>
-        </div>
-        <p id="mode-status" role="status">Modus laden…</p>
-        <p id="mode-blockers"></p>
-        <div class="mode-actions">
-          <button type="button" id="mode-paper">Fictief · alles virtueel</button>
-          <button type="button" id="mode-live" class="danger">Actief · echte Bitvavo-orders</button>
-        </div>
-        <label for="mode-phrase">Bevestiging om actief te zetten: typ <code>ACTIEF HANDELEN</code></label>
-        <input id="mode-phrase" autocomplete="off" spellcheck="false" />
-        <p id="mode-log"></p>
-        <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. De paperbot blijft de beslissingen nemen. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
-      </section>
-      <section class="panel" aria-label="Botstatus">
-        <h2>Paperbot · proefweek</h2>
-        <p id="bot-status">Status laden…</p>
-        <p id="trial-period"></p>
-        <p id="decision-status" role="status"></p>
-        <p>Doel: marktcontrole elke vijf minuten en elke minuut bij een koopzone of open positie. De minuutplanner vergelijkt per dag het verwachte aantal minuutoproepen met het werkelijk verwerkte aantal; jitter van enkele seconden telt niet als gemiste minuut. GitHub en een geopend browservenster bieden deze garantie niet. 5m/15m/1u/4u/1d zijn candlelengtes. Winstdoel: 5% vóór kosten; geen winstgarantie.</p>
-        <p id="data-status" role="status"></p>
-        <p id="planner-status" role="status"></p>
-        <div id="frame-status"></div>
-        <p>Maximaal €0,10 gepland risico per trade, één positie tegelijk en maximaal 72 uur. Echte orders zijn technisch uitgeschakeld.</p>
-        <div id="position"></div>
-        <button id="export-ledger">Download fictief register</button>
-        <p id="ledger-status" role="status"></p>
-      </section>
-      <section class="panel" aria-label="Externe signalen">
-        <h2>Externe signalen</h2>
-        <p>Alerts van TradingView, Hermes of een eigen script komen binnen via een ondertekende webhook (<code>POST /api/signal</code>), met minimale leeftijd, vaste vorm, muntcontrole en dubbele-leveringscontrole. Een alert is alleen observatie: de actie is altijd WATCH en er wordt nooit een order geplaatst. Ook het fictieve register verandert niet.</p>
-        <p id="signals-status" role="status">Signalen laden…</p>
-        <div id="signals-list"></div>
-      </section>
-      <section class="panel" aria-label="Fictieve handelsmonitor">
-        <div class="section-heading">
-          <div><p class="eyebrow">Uitvoering</p><h2>Fictieve handelsmonitor</h2></div>
-          <p id="paper-activity">Koersdata laden…</p>
-        </div>
-        <div class="grid trading-summary">
-          <article><span>Huidig vermogen</span><strong id="paper-equity">€5,00</strong><small id="paper-equity-detail">Inclusief open positie</small></article>
-          <article><span>Open winst/verlies</span><strong id="paper-open-pnl">—</strong><small id="paper-open-pnl-detail">Geen open positie</small></article>
-          <article><span>Handelsstatus</span><strong id="paper-trade-status">Wachten</strong><small id="paper-trade-detail">Geen actief signaal</small></article>
-        </div>
-        <div class="trade-chart-wrap"><h3 id="price-chart-title">Koersgrafiek</h3><div id="price-chart" class="trade-chart" role="img" aria-labelledby="price-chart-title"></div></div>
-        <div class="trade-chart-wrap"><h3 id="equity-chart-title">Vermogenscurve</h3><div id="equity-chart" class="trade-chart" role="img" aria-labelledby="equity-chart-title"></div></div>
-        <p class="notice">Groene en rode markers zijn uitsluitend afgeronde fictieve aankopen en verkopen uit het paperregister; het zijn geen voorspellingen of echte orders.</p>
-      </section>
-      <section class="panel" aria-label="Bitvavo account">
-        <h2>Mijn Bitvavo · echt saldo</h2>
-        <p>Alleen uitlezen. Dit saldo staat los van de fictieve proef. XRP en ONDO blijven beschermd.</p>
-        <p id="account-status" role="status">Verbinding controleren…</p>
-        <div id="account-balances"></div>
-        <div id="account-orders"></div>
-      </section>
-      <section class="panel">
-        <div class="section-heading">
-          <div><p class="eyebrow">Voorselectie</p><h2>Liquide kandidaten</h2></div>
-          <p id="updated">Nog niet geladen</p>
-        </div>
-        <p class="notice">Een hoge score is nog geen koopactie. Een positie telt pas na een vooraf gemeld en werkelijk geraakt instapniveau.</p>
-        <div id="candidates" class="candidate-list"></div>
-      </section>
-      <section class="panel" aria-label="Bronnen en marktcontext">
-        <h2>Bronnen en marktcontext</h2>
-        <p id="universe-status">Muntselectie laden…</p>
-        <p id="source-budget"></p>
-        <div id="source-status"></div>
-        <h3>Extra koerscontrole · Kraken</h3>
-        <div id="cross-checks"></div>
-        <h3>Belangstelling en sectoren · CoinGecko</h3>
-        <p id="trending-context"></p><p id="sector-context"></p>
-        <h3>Officiële berichten</h3>
-        <p>Nieuws is achtergrondinformatie, geen koopbewijs of voorspelling. Geen continue X-feed. Bronnen worden ongeveer ieder uur ververst; koerscontroles lopen apart.</p>
-        <div id="news-context"></div>
-      </section>
-      <section class="grid two">
-        <article class="panel">
-          <p class="eyebrow">Vaste posities</p>
-          <h2>Apart bewaakt</h2>
-          <p><strong>XRP en ONDO</strong> zijn uitgesloten van automatische kortetermijnhandel.</p>
-          <p>Alle pagina’s en API-routes vereisen de eigenaar-login.</p>
-        </article>
-        <article class="panel">
-          <p class="eyebrow">Kwaliteitslaag</p>
-          <h2>Wat het systeem blokkeert</h2>
-          <ul>
-            <li>Risk-off markt of zwakke breedte</li>
-            <li>Verticale stijging vanaf ongeveer 8%</li>
-            <li>Onvoldoende liquiditeit of netto R:R onder 1:2</li>
-            <li>Geen bevestiging op 1u, 4u en 1d</li>
-          </ul>
-        </article>
-      </section>
+        <section class="desk" id="desk" aria-label="Live AI-desk">
+          <p id="desk-error" class="desk-error" role="alert"></p>
+          <p id="desk-warning" class="desk-warning" role="status"></p>
+          <div id="desk-markets" class="desk-markets" aria-label="Live markten"></div>
+
+          <div class="desk-main">
+            <section class="desk-card desk-chart-card">
+              <div class="desk-chart-head">
+                <div class="desk-pair-wrap"><span class="desk-pair" id="desk-pair">—</span><span class="desk-pair-sub">Bitvavo · EUR</span></div>
+                <strong id="desk-price" class="desk-price">—</strong>
+                <span class="desk-scan-pill"><i aria-hidden="true"></i>10 bots scannen</span>
+                <div id="desk-ohlc" class="desk-ohlc"></div>
+              </div>
+              <div id="desk-chart" class="desk-chart" role="img" aria-label="Live koersgrafiek met EMA 20 en EMA 50"></div>
+              <p class="desk-foot">5-minutenkaarsen van Bitvavo · EMA 20 (blauw) en EMA 50 (goud) · alleen observatie, geen order.</p>
+            </section>
+
+            <aside class="desk-card desk-portfolio" aria-label="Papierportefeuille">
+              <div class="desk-card-head"><span>Portefeuille</span><small>papier · live</small></div>
+              <div class="desk-equity-row">
+                <div class="desk-equity-main">
+                  <span class="desk-label">Papiervermogen</span>
+                  <strong id="desk-equity">€5,00</strong>
+                  <small id="desk-net-pnl">Netto P&amp;L —</small>
+                </div>
+                <div id="desk-equity-chart" class="desk-equity-chart" role="img" aria-label="Vermogenscurve van de fictieve proef"></div>
+              </div>
+              <dl class="desk-stats">
+                <div><dt>Netto P&amp;L</dt><dd id="desk-net">—</dd></div>
+                <div><dt>Rendement</dt><dd id="desk-roi">—</dd></div>
+                <div><dt>Stack</dt><dd id="desk-stack">—</dd></div>
+                <div><dt>Gescreend</dt><dd id="desk-scanned">—</dd></div>
+                <div><dt>Harde stop</dt><dd id="desk-hardstop">—</dd></div>
+                <div><dt>Start</dt><dd id="desk-start">—</dd></div>
+              </dl>
+              <div class="desk-portfolio-foot"><span id="desk-cash-badge">In cash</span><span id="desk-portfolio-note">Alleen virtueel</span></div>
+            </aside>
+          </div>
+
+          <section class="desk-card desk-agents-card" aria-label="AI-desk met tien bots">
+            <div class="desk-agents-head">
+              <span class="desk-eyebrow">AI DESK</span>
+              <p id="desk-spotlight" class="desk-spotlight">Bots starten…</p>
+            </div>
+            <div id="desk-agents" class="desk-agents" role="list"></div>
+            <div id="desk-agent-detail" class="desk-agent-detail" aria-live="polite"></div>
+          </section>
+
+          <div class="desk-lower">
+            <section class="desk-card desk-lower-card" aria-label="Orderboek">
+              <div class="desk-card-head"><span>Orderboek</span><small id="desk-book-meta">diepte 25</small></div>
+              <div id="desk-orderbook" class="desk-orderbook"></div>
+            </section>
+            <section class="desk-card desk-lower-card" aria-label="Markttrades">
+              <div class="desk-card-head"><span>Markttrades</span><small id="desk-trades-meta">laatste 30</small></div>
+              <div id="desk-trades" class="desk-trades"></div>
+            </section>
+            <section class="desk-card desk-lower-card" aria-label="Botlog">
+              <div class="desk-card-head"><span>AI-desk / log</span><small>10 agents</small></div>
+              <div id="desk-log" class="desk-log" aria-live="polite"></div>
+            </section>
+          </div>
+
+          <section class="desk-card desk-bottom" aria-label="Overzicht">
+            <div class="desk-bottom-tabs" role="tablist" aria-label="Overzicht kiezen">
+              <button type="button" data-desk-tab="positions" aria-pressed="true">Posities</button>
+              <button type="button" data-desk-tab="risk" aria-pressed="false">Risicogrenzen</button>
+              <button type="button" data-desk-tab="trades" aria-pressed="false">Handel</button>
+              <button type="button" data-desk-tab="cashflow" aria-pressed="false">Kasstroom</button>
+              <span id="desk-scan-status" class="desk-scan-status">● LIVE</span>
+            </div>
+            <div id="desk-bottom-panel" class="desk-bottom-panel" role="tabpanel"></div>
+          </section>
+        </section>
+
+        <div class="legacy-divider"><span>Paperbot, signalen en bronnen</span></div>
+
+        <section class="grid summary" aria-label="Marktsamenvatting">
+          <article><span>Marktregime</span><strong id="regime">Laden…</strong></article>
+          <article><span>BTC 24 uur</span><strong id="btc-change">—</strong></article>
+          <article><span>Marktbreedte</span><strong id="breadth">—</strong></article>
+          <article><span>Fictieve cash</span><strong id="paper-cash">€5,00</strong></article>
+        </section>
+        <section class="panel" aria-label="Handelmodus">
+          <div class="section-heading">
+            <div><p class="eyebrow">Uitvoering</p><h2>Handelmodus</h2></div>
+            <strong id="mode-badge">Fictief</strong>
+          </div>
+          <p id="mode-status" role="status">Modus laden…</p>
+          <p id="mode-blockers"></p>
+          <div class="mode-actions">
+            <button type="button" id="mode-paper">Fictief · alles virtueel</button>
+            <button type="button" id="mode-live" class="danger">Actief · echte Bitvavo-orders</button>
+          </div>
+          <label for="mode-phrase">Bevestiging om actief te zetten: typ <code>ACTIEF HANDELEN</code></label>
+          <input id="mode-phrase" autocomplete="off" spellcheck="false" />
+          <p id="mode-log"></p>
+          <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. De paperbot blijft de beslissingen nemen. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
+        </section>
+        <section class="panel" aria-label="Botstatus">
+          <h2>Paperbot · proefweek</h2>
+          <p id="bot-status">Status laden…</p>
+          <p id="trial-period"></p>
+          <p id="decision-status" role="status"></p>
+          <p>Doel: marktcontrole elke vijf minuten en elke minuut bij een koopzone of open positie. De minuutplanner vergelijkt per dag het verwachte aantal minuutoproepen met het werkelijk verwerkte aantal; jitter van enkele seconden telt niet als gemiste minuut. GitHub en een geopend browservenster bieden deze garantie niet. 5m/15m/1u/4u/1d zijn candlelengtes. Winstdoel: 5% vóór kosten; geen winstgarantie.</p>
+          <p id="data-status" role="status"></p>
+          <p id="planner-status" role="status"></p>
+          <div id="frame-status"></div>
+          <p>Maximaal €0,10 gepland risico per trade, één positie tegelijk en maximaal 72 uur. Echte orders zijn technisch uitgeschakeld.</p>
+          <div id="position"></div>
+          <button id="export-ledger">Download fictief register</button>
+          <p id="ledger-status" role="status"></p>
+        </section>
+        <section class="panel" aria-label="Externe signalen">
+          <h2>Externe signalen</h2>
+          <p>Alerts van TradingView, Hermes of een eigen script komen binnen via een ondertekende webhook (<code>POST /api/signal</code>), met minimale leeftijd, vaste vorm, muntcontrole en dubbele-leveringscontrole. Een alert is alleen observatie: de actie is altijd WATCH en er wordt nooit een order geplaatst. Ook het fictieve register verandert niet.</p>
+          <p id="signals-status" role="status">Signalen laden…</p>
+          <div id="signals-list"></div>
+        </section>
+        <section class="panel" aria-label="Fictieve handelsmonitor">
+          <div class="section-heading">
+            <div><p class="eyebrow">Uitvoering</p><h2>Fictieve handelsmonitor</h2></div>
+            <p id="paper-activity">Koersdata laden…</p>
+          </div>
+          <div class="grid trading-summary">
+            <article><span>Huidig vermogen</span><strong id="paper-equity">€5,00</strong><small id="paper-equity-detail">Inclusief open positie</small></article>
+            <article><span>Open winst/verlies</span><strong id="paper-open-pnl">—</strong><small id="paper-open-pnl-detail">Geen open positie</small></article>
+            <article><span>Handelsstatus</span><strong id="paper-trade-status">Wachten</strong><small id="paper-trade-detail">Geen actief signaal</small></article>
+          </div>
+          <div class="trade-chart-wrap"><h3 id="price-chart-title">Koersgrafiek</h3><div id="price-chart" class="trade-chart" role="img" aria-labelledby="price-chart-title"></div></div>
+          <div class="trade-chart-wrap"><h3 id="equity-chart-title">Vermogenscurve</h3><div id="equity-chart" class="trade-chart" role="img" aria-labelledby="equity-chart-title"></div></div>
+          <p class="notice">Groene en rode markers zijn uitsluitend afgeronde fictieve aankopen en verkopen uit het paperregister; het zijn geen voorspellingen of echte orders.</p>
+        </section>
+        <section class="panel" aria-label="Bitvavo account">
+          <h2>Mijn Bitvavo · echt saldo</h2>
+          <p>Alleen uitlezen. Dit saldo staat los van de fictieve proef. XRP en ONDO blijven beschermd.</p>
+          <p id="account-status" role="status">Verbinding controleren…</p>
+          <div id="account-balances"></div>
+          <div id="account-orders"></div>
+        </section>
+        <section class="panel">
+          <div class="section-heading">
+            <div><p class="eyebrow">Voorselectie</p><h2>Liquide kandidaten</h2></div>
+            <p id="updated">Nog niet geladen</p>
+          </div>
+          <p class="notice">Een hoge score is nog geen koopactie. Een positie telt pas na een vooraf gemeld en werkelijk geraakt instapniveau.</p>
+          <div id="candidates" class="candidate-list"></div>
+        </section>
+        <section class="panel" aria-label="Bronnen en marktcontext">
+          <h2>Bronnen en marktcontext</h2>
+          <p id="universe-status">Muntselectie laden…</p>
+          <p id="source-budget"></p>
+          <div id="source-status"></div>
+          <h3>Extra koerscontrole · Kraken</h3>
+          <div id="cross-checks"></div>
+          <h3>Belangstelling en sectoren · CoinGecko</h3>
+          <p id="trending-context"></p><p id="sector-context"></p>
+          <h3>Officiële berichten</h3>
+          <p>Nieuws is achtergrondinformatie, geen koopbewijs of voorspelling. Geen continue X-feed. Bronnen worden ongeveer ieder uur ververst; koerscontroles lopen apart.</p>
+          <div id="news-context"></div>
+        </section>
+        <section class="grid two">
+          <article class="panel">
+            <p class="eyebrow">Vaste posities</p>
+            <h2>Apart bewaakt</h2>
+            <p><strong>XRP en ONDO</strong> zijn uitgesloten van automatische kortetermijnhandel.</p>
+            <p>Alle pagina’s en API-routes vereisen de eigenaar-login.</p>
+          </article>
+          <article class="panel">
+            <p class="eyebrow">Kwaliteitslaag</p>
+            <h2>Wat het systeem blokkeert</h2>
+            <ul>
+              <li>Risk-off markt of zwakke breedte</li>
+              <li>Verticale stijging vanaf ongeveer 8%</li>
+              <li>Onvoldoende liquiditeit of netto R:R onder 1:2</li>
+              <li>Geen bevestiging op 1u, 4u en 1d</li>
+            </ul>
+          </article>
+        </section>
       </div>
+
       <section id="view-history" class="panel" hidden aria-label="Handelingen">
         <h2>Handelingen</h2>
         <p>Fictieve proef · geen uitgevoerde Bitvavo-orders. Bedragen zijn inclusief de gesimuleerde handelskosten; winst/verlies wordt pas bij verkoop gerealiseerd.</p>
@@ -139,6 +223,7 @@
         <div id="event-history"></div>
         <p>Echte handel is nog uitgeschakeld. Gewenst startbudget: €5, met hergebruik van gerealiseerde winst en aftrek van verliezen en kosten. Dit budget is nog niet als live handelslimiet geactiveerd.</p>
       </section>
+
       <section id="view-research" class="panel" hidden aria-label="Schaduwanalyse">
         <h2>Schaduwanalyse</h2>
         <h3>Strategie-onderzoek (100.000 configuraties)</h3>

@@ -55,6 +55,8 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.ok(Array.isArray(desk.portfolio.tradeReviews));
     assert.equal(desk.portfolio.reviewOutcomes.bots.length, 6);
     assert.equal(desk.portfolio.reviewOutcomes.counts.closed, 0);
+    assert.equal(desk.shadowPortfolios.items.length, 3);
+    assert.ok(desk.shadowPortfolios.items.every((item) => item.initialCash === 5 && item.tradesCount === 0));
     assert.equal(desk.health.trackRecord.writeOk, false);
     assert.equal(desk.health.trackRecord.changedCount, 0);
     assert.equal(desk.health.storage.configured, false);

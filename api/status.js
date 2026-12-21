@@ -12,7 +12,7 @@ export default async function handler(request, response) {
   if (!storeAvailable()) return response.status(200).json({ mode: "paper", liveTrading: false, ready: false, ledger: initialLedger(), planner: null, blocker: "Blijvende opslag moet nog in Vercel worden gekoppeld." });
   try {
     const ledger = await loadState(initialLedger);
-    const {research, ...publicLedger} = ledger;
+    const {research, shadowPortfolios, ...publicLedger} = ledger;
     return response.status(200).json({ mode: "paper", liveTrading: tradingMode(publicLedger) === "live", ready: true, ledger: publicLedger, research: researchSummary(research),
       planner: plannerSummary(publicLedger.cadence), trading: liveSummary(publicLedger),
       integrations:{coingeckoDemoConfigured:Boolean(process.env.COINGECKO_DEMO_API_KEY)} });

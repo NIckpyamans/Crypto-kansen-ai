@@ -401,6 +401,18 @@ function renderTrackRecord(data) {
   target.innerHTML = `<div class="track-scroll">${header}${rows}</div><p class="track-foot">SCOUT en SNIPER: goed als de koers stijgt. WHALE: bieddruk goed bij stijging, laatdruk goed bij daling. SHILL en RUG-waarschuwing: goed als de koers daalt. CHIEF, RISK, EXIT, SIGNAL en JOURNAL geven geen richting en tellen niet mee.</p>`;
 }
 
+function renderShadow(data) {
+  const target = $("#desk-shadow"), items = data.shadowPortfolios?.items || [];
+  if (!target) return;
+  const reasons = { stop: "stop", target: "doel", timeout: "72 uur", "trend-break": "trendbreuk" };
+  target.innerHTML = items.map((item) => {
+    const pos = item.position, last = (item.trades || []).slice(0, 3).map((t) => `${escapeHtml(t.symbol)} ${fmtEurSigned(t.net)} (${escapeHtml(reasons[t.reason] || t.reason || "—")})`).join(" · ");
+    const stateText = pos ? `Open: ${escapeHtml(pos.symbol)}/EUR · ${fmtPct(pos.openPnlPct, true)}` : item.blocked ? `Geblokkeerd: ${escapeHtml(item.blockedLabel || item.blocked)}` : "Geen positie";
+    const limits = `risico ${fmtNum(item.riskPct, 1)}% · dagstop ${fmtNum(item.maxDailyLoss, 1)}% · totaalstop ${fmtNum(item.maxTotalLoss, 1)}%`;
+    return `<article class="shadow-item"><div class="shadow-head"><strong>${escapeHtml(item.name)}</strong><b class="${item.netPnl >= 0 ? "positive" : "negative"}">${fmtEurSigned(item.netPnl)}</b></div><p class="shadow-rule">${escapeHtml(item.rule)}</p><div class="shadow-meta"><span>${stateText}</span><span>${item.tradesCount || 0} ${(item.tradesCount || 0) === 1 ? "trade" : "trades"} · ${item.wins || 0} winst / ${item.losses || 0} verlies</span><small>${limits}${last ? ` · Laatste: ${last}` : ""}</small></div></article>`;
+  }).join("") || '<p class="desk-empty">Proefportfolio\'s starten bij de volgende paperronde.</p>';
+}
+
 function fmtAge(at) {
   if (!isNum(at)) return "—";
   const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -544,6 +556,7 @@ function renderAll() {
   renderNotifications(data);
   renderAgents(data);
   renderTrackRecord(data);
+  renderShadow(data);
   renderOrderBook(data);
   renderTrades(data);
   renderLog(data);

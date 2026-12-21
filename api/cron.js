@@ -6,6 +6,7 @@ import { syncLive } from "../lib/live.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
+import { updateShadowPortfolios } from "../lib/shadow-portfolios.js";
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
@@ -48,6 +49,7 @@ export default async function handler(request, response) {
     const next = advancePaperTrial(state, market, evaluatedAt);
     updateResearch(next, state, market, evaluatedAt);
     updateFocusResearch(next, market, evaluatedAt);
+    next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt);
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

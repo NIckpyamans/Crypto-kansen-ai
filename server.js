@@ -18,6 +18,11 @@ http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');
     return res.end(JSON.stringify({mode:'paper-preparation',liveTrading:false,monitoring:false,notifications:false,ledger:JSON.parse(db.prepare('SELECT value FROM ledger WHERE id=1').get().value)}));
   }
+  if(path==='/api/strategy'){
+    res.setHeader('Content-Type','application/json');
+    try{return res.end(readFileSync(new URL('./research/strategy-report.json',import.meta.url)));}
+    catch{return res.end(JSON.stringify({version:1,status:'Nog geen strategie-run beschikbaar. Draai npm run research.'}));}
+  }
   if(path==='/api/market'){
     res.status=code=>{res.statusCode=code;return res};
     res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};

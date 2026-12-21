@@ -27,6 +27,10 @@ Het dashboard toont per dag hoeveel minuutoproepen zijn ontvangen ten opzichte v
 
 Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief eist `LIVE_TRADING_ENABLED=1`, een Bitvavo-sleutel met lees- en handelsrechten zonder opnamerechten, een gezonde minuutplanner en de getypte bevestiging `ACTIEF HANDELEN`. De paperbot blijft de beslissingen nemen; actief plaatst per fictieve positie één marktkoop en bij het sluiten één marktverkoop, met `LIVE_MAX_ORDER_EUR` als orderplafond en `LIVE_DAILY_LOSS_EUR` als dagverliesstop. Elke fout, onverwachte munt of overschrijding zet de schakelaar terug naar fictief en vraagt om een nieuwe bevestiging. Details: docs/LIVE-TRADING.md.
 
+## Strategie-onderzoek
+
+`lib/strategy-engine.js` en `scripts/strategy-research.mjs` voegen het onderzoeksdeel uit *100,000 Trading Strategies with Jev* toe: 100.000 kandidaatconfiguraties op openbare Bitvavo-kaarsen, met backtest, harde filters, walk-forward, parametergevoeligheid, Monte Carlo en een deterministische KEEP/REVIEW/REJECT-gate. `npm run research` schrijft `research/strategy-report.json`; het dashboard toont de laatste run onder Schaduwanalyse en `GET /api/strategy` geeft dezelfde gegevens. De engine plaatst geen orders, roept geen AI-betaaldienst aan en wijzigt het fictieve register niet. Details en de eerste uitkomst: docs/STRATEGY-ENGINE.md.
+
 ## Productie-instellingen
 
 Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.

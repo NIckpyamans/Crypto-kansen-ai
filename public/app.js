@@ -408,3 +408,40 @@ document.querySelectorAll('[data-view]').forEach(button => {
   });
 });
 
+const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest' };
+const strategyLine = row => {
+  const config = row.config || {};
+  const metrics = row.inSample || {};
+  const oos = row.outOfSample;
+  const returnText = value => Number.isFinite(value) ? (value * 100).toFixed(2) + '%' : '—';
+  return '<p><strong>' + escapeHtml(row.decision || '') + '</strong> · ' + escapeHtml(String(config.entry || '')) + ' / ' + escapeHtml(String(config.exit || '')) + ' / ' + escapeHtml(String(config.timeframe || '')) + ' · stop ' + returnText(config.stop) + ' · ' + escapeHtml(String(config.sizing || '')) + ' · filter ' + escapeHtml(String(config.filter || '')) +
+    ' · score ' + (Number.isFinite(row.score) ? row.score.toFixed(3) : '—') +
+    ' · in steekproef ' + (metrics.tradeCount || 0) + ' trades, PF ' + (metrics.profitFactor ?? '—') + ', drawdown ' + returnText(metrics.maxDrawdown) +
+    (oos ? ' · buiten steekproef ' + returnText(oos.netReturn) + ' (' + (oos.tradeCount || 0) + ' trades, PF ' + (oos.profitFactor ?? '—') + ')' : '') +
+    (row.reasons?.length ? ' · ' + row.reasons.map(reason => strategyReasons[reason] || reason).join(', ') : '') + '</p>';
+};
+function renderStrategy(report) {
+  const target = document.querySelector('#strategy-results');
+  const status = document.querySelector('#strategy-status');
+  if (!report || !report.series) { status.textContent = report?.status || 'Nog geen strategie-run beschikbaar.'; target.innerHTML = ''; return; }
+  const funnel = report.funnel || {};
+  status.textContent = 'Laatste run ' + dateTime(report.generatedAt) + ' · ' + (funnel.candidates || 0) + ' kandidaten uit ' + (report.settings?.validSpace || 0) + ' geldige configuraties · ' + (funnel.passedInSampleFilters || 0) + ' door de filters · ' + (funnel.kept || 0) + ' KEEP, ' + (funnel.review || 0) + ' REVIEW, ' + (funnel.rejected || 0) + ' REJECT.';
+  const rows = Object.entries(report.series || {}).map(([key, result]) => {
+    if (result.skipped) return '<p><strong>' + escapeHtml(key) + '</strong> · overgeslagen: ' + escapeHtml(String(result.reason || 'onbekend')) + '</p>';
+    const finalists = result.finalists || [];
+    const nearMisses = result.nearMisses || [];
+    return '<p><strong>' + escapeHtml(key) + '</strong> · ' + (result.bars || 0) + ' kaarsen · ' + (result.candidates || 0) + ' kandidaten · ' + (result.passedInSampleFilters || 0) + ' door de filters · ' + finalists.length + ' finalisten</p>' +
+      finalists.slice(0, 3).map(strategyLine).join('') +
+      (finalists.length ? '' : nearMisses.slice(0, 2).map(row => '<p>Beste bijna-kandidaat · ' + escapeHtml(String(row.config?.entry || '')) + ' / ' + escapeHtml(String(row.config?.exit || '')) + ' / ' + escapeHtml(String(row.config?.timeframe || '')) + ' · score ' + (Number.isFinite(row.score) ? row.score.toFixed(3) : '—') + ' · in steekproef ' + (row.inSample?.tradeCount || 0) + ' trades, PF ' + (row.inSample?.profitFactor ?? '—') + (row.reasons?.length ? ' · ' + row.reasons.map(reason => strategyReasons[reason] || reason).join(', ') : '') + '</p>').join(''));
+  }).join('');
+  target.innerHTML = rows + '<p>' + escapeHtml(report.warning || '') + '</p>';
+}
+async function loadStrategy() {
+  try {
+    const response = await fetch('/api/strategy', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw Error('Strategie-onderzoek niet bereikbaar.');
+    renderStrategy(await response.json());
+  } catch (error) { document.querySelector('#strategy-status').textContent = error.message; }
+}
+loadStrategy();
+

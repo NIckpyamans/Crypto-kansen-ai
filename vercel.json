@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "functions": { "api/app.js": { "includeFiles": "public/**" } },
+  "functions": { "api/app.js": { "includeFiles": "public/**" }, "api/strategy.js": { "includeFiles": "research/strategy-report.json" } },
   "routes": [
     { "src": "/", "dest": "/api/app?asset=index.html" },
     { "src": "/index.html", "dest": "/api/app?asset=index.html" },

@@ -2,7 +2,7 @@ import { requireOwner } from "../lib/security.js";
 import { initialLedger } from "../lib/paper.js";
 import { loadState, readSource, storeAvailable, writeSource } from "../lib/store.js";
 import { governorFromEnv, ledgerGovernor } from "../lib/risk-rules.js";
-import { MAX_BODY_BYTES, assessSignal, authorizeSignal, canonicalJson, nextInbox } from "../lib/signal-intake.js";
+import { MAX_BODY_BYTES, SIGNAL_FIELDS, assessSignal, authorizeSignal, canonicalJson, nextInbox, verifyInbox } from "../lib/signal-intake.js";
 
 const INBOX_KEY = "signals-inbox";
 
@@ -31,8 +31,8 @@ export default async function handler(request, response) {
       const inbox = await readSource(INBOX_KEY) || { version: 1, updatedAt: null, signals: [], seen: [] };
       const state = await loadState(initialLedger);
       return response.status(200).json({
-        configured: Boolean(process.env.SIGNAL_WEBHOOK_SECRET), inbox, governor: ledgerGovernor(state, governor, now),
-        schema: { version: "1.0", fields: ["schema_version", "event_id", "strategy", "symbol", "timeframe", "direction", "price", "timestamp"] }
+        configured: Boolean(process.env.SIGNAL_WEBHOOK_SECRET), inbox, audit: verifyInbox(inbox), governor: ledgerGovernor(state, governor, now),
+        schema: { version: "1.0", fields: SIGNAL_FIELDS, unknownFieldsRejected: true }
       });
     } catch (error) {
       return response.status(503).json({ error: "signals_unavailable", message: error.message });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import handler from "../api/signal.js";
 import { initialLedger } from "../lib/paper.js";
-import { assessSignal, authorizeSignal, canonicalJson, nextInbox, SIGNAL_SCHEMA_VERSION } from "../lib/signal-intake.js";
+import { assessSignal, authorizeSignal, canonicalJson, nextInbox, SIGNAL_SCHEMA_VERSION, verifyInbox } from "../lib/signal-intake.js";
 import { DEFAULT_GOVERNOR } from "../lib/risk-rules.js";
 import { budgetMock } from "./budget-mock.js";
 import { decodeStoredJson, encodeStoredJson } from "../lib/store.js";
@@ -194,6 +194,39 @@ test("the signal route stores accepted alerts, refuses bad auth and never touche
 });
 
 // Guard: the paper state key must stay untouched even when a test seeds one.
+test("unknown fields are refused and the inbox is a verifiable hash chain", () => {
+  const smuggled = assessSignal(payload({ override_risk: true, approved: true }), { now: NOW });
+  assert.equal(smuggled.status, "REJECTED");
+  assert.equal(smuggled.reason, "unknown_field");
+  assert.equal(smuggled.action, "NO_ACTION");
+  assert.deepEqual(smuggled.unknownFields, ["override_risk", "approved"]);
+
+  let inbox = null;
+  for (let i = 0; i < 3; i++) {
+    inbox = nextInbox(inbox, assessSignal(payload({ event_id: `tv_20261221_chain0${i}` }), { now: NOW }), NOW).inbox;
+  }
+  assert.deepEqual(inbox.signals.map((row) => row.seq), [1, 2, 3]);
+  assert.equal(inbox.signals[0].prevHash, "GENESIS");
+  assert.equal(inbox.signals[1].prevHash, inbox.signals[0].hash);
+  assert.match(inbox.signals[2].hash, /^[0-9a-f]{64}$/);
+  assert.deepEqual(verifyInbox(inbox), { ok: true, entries: 3, brokenAt: null });
+
+  const tampered = structuredClone(inbox);
+  tampered.signals[1].price = 1;
+  assert.deepEqual(verifyInbox(tampered), { ok: false, entries: 3, brokenAt: 2 });
+  const swapped = structuredClone(inbox);
+  [swapped.signals[0], swapped.signals[2]] = [swapped.signals[2], swapped.signals[0]];
+  assert.equal(verifyInbox(swapped).ok, false);
+  const removed = structuredClone(inbox);
+  removed.signals.splice(1, 1);
+  assert.equal(verifyInbox(removed).ok, false);
+  // An earlier inbox without hashes is upgraded, not rejected.
+  const legacy = { version: 1, updatedAt: null, seen: [], signals: [{ event_id: "old_one", status: "ACCEPTED" }] };
+  const upgraded = nextInbox(legacy, assessSignal(payload({ event_id: "tv_20261221_legacy" }), { now: NOW }), NOW).inbox;
+  assert.deepEqual(verifyInbox(upgraded), { ok: true, entries: 2, brokenAt: null });
+  assert.equal(upgraded.signals.length, 2);
+});
+
 test("the signal route leaves an existing paper ledger byte-for-byte unchanged", async () => {
   const original = { fetch: globalThis.fetch, env: { ...process.env } };
   const key = "crypto-kansen-ai:paper-state:v2";

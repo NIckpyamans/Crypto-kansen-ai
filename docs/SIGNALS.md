@@ -37,7 +37,7 @@ De body is maximaal 4096 bytes en moet deze velden hebben:
 }
 ```
 
-`strategy` moet een versienummer hebben (`_v1`, `_v2`). `symbol` moet in de toegestane muntenlijst staan; XRP en ONDO worden altijd geweigerd. `timestamp` mag hooguit 120 seconden oud zijn en niet in de toekomst liggen. `event_id` is de idempotentiesleutel: een herhaalde levering krijgt een `duplicate_event`-record terug en wordt niet nog eens opgeslagen.
+Onbekende velden worden geweigerd met reden `unknown_field` (regel uit het JARVIS-boek: een meegesmokkeld `override_risk` moet falen, niet stil worden genegeerd). `strategy` moet een versienummer hebben (`_v1`, `_v2`). `symbol` moet in de toegestane muntenlijst staan; XRP en ONDO worden altijd geweigerd. `timestamp` mag hooguit 120 seconden oud zijn en niet in de toekomst liggen. `event_id` is de idempotentiesleutel: een herhaalde levering krijgt een `duplicate_event`-record terug en wordt niet nog eens opgeslagen.
 
 Elke oproep krijgt een **gestructureerd besluit** terug, ook bij weigering:
 
@@ -46,6 +46,8 @@ Elke oproep krijgt een **gestructureerd besluit** terug, ook bij weigering:
 ```
 
 De actie is **altijd** `WATCH` of `NO_ACTION`. Er bestaat geen actie die een order plaatst. De webhook schrijft alleen naar de eigen inbox (`crypto-kansen-ai:sources:v1:signals-inbox`, maximaal 30 signalen en 200 geziene id's) en raakt het paperregister niet aan.
+
+De inbox is een **hash-keten** (audit trail uit het JARVIS-boek). Elk opgeslagen record heeft `seq`, `prevHash` en `hash` = sha256(prevHash + canonieke JSON van `{seq, record}`). `verifyInbox(inbox)` herberekent de keten en geeft `{ ok, entries, brokenAt }`; `GET /api/signal` toont die uitkomst als `audit`. Zo valt een gewijzigd, verwijderd of verwisseld record op. De keten dekt het bewaarde venster van 30 signalen; wie de hele opslag kan herschrijven, kan de keten ook opnieuw opbouwen, dus het is een tamper-signaal en geen bewijs tegen iemand met volledige schrijftoegang.
 
 ## De risicogrens
 

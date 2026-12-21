@@ -40,6 +40,20 @@ De OpenTerminalUI-, OpenBB- en NautilusTrader-gidsen draaien op een Python/React
 
 100.000 kandidaten op BTC, ETH en SOL: 1.177 haalden de filters in de steekproef, 30 finalisten bleven over na ontdubbeling, en **geen enkele kreeg KEEP**. Alle finalisten hadden een negatief resultaat buiten de steekproef. Dat is de les van het boek: de meeste historische winnaars zijn ruis. het rapport staat in `research/strategy-report.json`.
 
+## Tweede ronde: vijf boeken (21 december 2026)
+
+Uit *The Hidden Math Behind Algo Trading*, *Gold Algo Trading: Two Case Studies*, *Build J.A.R.V.I.S. for Algo Trading*, *Find New Trading Strategies for Free (ML)* en *GitHub Quant Trading Starter Guide* is overgenomen wat meetbaar helpt:
+
+- **R-meetkunde** (`lib/hidden-math.js`): elke trade krijgt zijn risico in euro (omvang × stopafstand) en zijn resultaat in R. `rAudit` geeft verwachting in R, gemiddelde winst en verlies in R, kosten in R, break-even winstkans (met kosten), t-statistiek, benodigde trades voor deze edge, langste verliesreeks, instortingscoëfficiënt θ, het kussen voor 1% instortingskans (in R) en de Kelly-fractie. De Wilson- en bootstrap-methoden staan ernaast.
+- **Geluksgrens en zekerheid**: per finalist staan de jaarlijkse Sharpe, de PSR (kans dat de echte Sharpe boven nul ligt) en de DSR (Sharpe gecorrigeerd voor het aantal pogingen). Het experimentjournaal (`lib/experiments.js`, `research/experiments.json`) telt alle tests over runs heen op; de geluksgrens √(2 ln N) stijgt daarmee. Een finalist onder de grens krijgt `REVIEW` met reden `BELOW_LUCK_BAR`.
+- **Buy-and-hold-vergelijking**: elke finalist toont het resultaat buiten de steekproef naast kopen-en-vasthouden over hetzelfde venster (`benchmark`).
+- **Gaps**: een stop of koersdoel dat door de opening van een kaars heen schiet, vult op de open, niet op het betere stopprijs (Gold case studies). Dit is conservatiever dan voorheen.
+- **Verwachting in mensentaal**: het rapport noemt per reeks gemiddelde winst, gemiddeld verlies, opbrengstverhouding en break-even winstkans naast de winstkans. Winstkans alleen is decoratie.
+- **Webhook**: onbekende velden worden geweigerd (`unknown_field`), en de inbox is een hash-keten met `verifyInbox` (zie `docs/SIGNALS.md`).
+
+Niet overgenomen: de Python/ML-stack (Qlib, FinRL, TensorTrade, scikit-learn), Colab, de aandelen- en goudmarkten en de VectorBT/Backtrader/LEAN/Nautilus-code. De lessen daarvan zitten wel in de engine: varianten tellen, uitkomst buiten de steekproef, kosten Stress, buy-and-hold als lat en een experimentlog. De AI-planner uit het JARVIS-boek is niet gebouwd: het boek zelf zet geen model aan en de deterministische gate doet het sorteerwerk. De volledige risicochecklijst per order (twaalf checks in vaste volgorde met fuzz-test) is nog niet gebouwd; de bestaande live-gates en `lib/risk-rules.js` blijven de grens.
+
 ## Tests
 
+`test/hidden-math.test.js` controleert de formules (break-even, benodigde trades, θ en kussen, PSR/DSR, geluksgrens), gap-vulling, R-registratie per trade, de buy-and-hold-vergelijking en het experimentjournaal.
 `test/strategy-engine.test.js` controleert de zoekruimte (100.000 deterministisch, geen ongeldige combinaties), blik-vooruit-bias (een latere kaars verandert geen eerdere trade), kosten en slippage, de metrics, filters, score, walk-forward, parametergevoeligheid, Monte Carlo en de gate.

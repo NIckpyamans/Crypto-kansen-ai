@@ -408,7 +408,7 @@ document.querySelectorAll('[data-view]').forEach(button => {
   });
 });
 
-const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage, latere instap of zonder beste 5% trades', NEGATIVE_BOOTSTRAP_P05: 'bootstrap: 5e percentiel onder startkapitaal', HIGH_BOOTSTRAP_DRAWDOWN: 'bootstrap: hoge drawdown in de slechtste 5%' };
+const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage, latere instap of zonder beste 5% trades', NEGATIVE_BOOTSTRAP_P05: 'bootstrap: 5e percentiel onder startkapitaal', HIGH_BOOTSTRAP_DRAWDOWN: 'bootstrap: hoge drawdown in de slechtste 5%', BELOW_LUCK_BAR: 'onder de geluksgrens bij zoveel pogingen' };
 const strategyLine = row => {
   const config = row.config || {};
   const metrics = row.inSample || {};
@@ -420,6 +420,9 @@ const strategyLine = row => {
     (oos ? ' · buiten steekproef ' + returnText(oos.netReturn) + ' (' + (oos.tradeCount || 0) + ' trades, PF ' + (oos.profitFactor ?? '—') + ')' : '') +
     (Array.isArray(row.robustness) ? ' · robuust ' + row.robustness.filter(test => test.positive).length + '/' + row.robustness.length : '') +
     (row.bootstrap ? ' · bootstrap p05 ' + Math.round(row.bootstrap.p05) + ', p95 ' + Math.round(row.bootstrap.p95) : '') +
+    (row.rAudit?.tradeCount ? ' · verwachting ' + row.rAudit.meanR + 'R, kosten ' + row.rAudit.costR + 'R, break-even winstkans ' + returnText(row.rAudit.breakEvenWinRate) + ', t ' + row.rAudit.tStat + ', kussen 1% ' + row.rAudit.cushion1pctR + 'R' : '') +
+    (row.certainty ? ' · Sharpe/jaar ' + row.certainty.sharpeAnnual + ' vs geluksgrens ' + row.certainty.luckBar + ', zekerheid PSR ' + returnText(row.certainty.psr) + ', DSR ' + returnText(row.certainty.dsr) : '') +
+    (row.benchmark ? ' · buy-and-hold ' + returnText(row.benchmark.buyHoldReturn) + (row.benchmark.beatsBuyHold ? ' (verslagen)' : ' (niet verslagen)') : '') +
     (row.reasons?.length ? ' · ' + row.reasons.map(reason => strategyReasons[reason] || reason).join(', ') : '') + '</p>';
 };
 function renderStrategy(report) {
@@ -427,7 +430,8 @@ function renderStrategy(report) {
   const status = document.querySelector('#strategy-status');
   if (!report || !report.series) { status.textContent = report?.status || 'Nog geen strategie-run beschikbaar.'; target.innerHTML = ''; return; }
   const funnel = report.funnel || {};
-  status.textContent = 'Laatste run ' + dateTime(report.generatedAt) + ' · ' + (funnel.candidates || 0) + ' kandidaten uit ' + (report.settings?.validSpace || 0) + ' geldige configuraties · ' + (funnel.passedInSampleFilters || 0) + ' door de filters · ' + (funnel.kept || 0) + ' KEEP, ' + (funnel.review || 0) + ' REVIEW, ' + (funnel.rejected || 0) + ' REJECT.';
+  status.textContent = 'Laatste run ' + dateTime(report.generatedAt) + ' · ' + (funnel.candidates || 0) + ' kandidaten uit ' + (report.settings?.validSpace || 0) + ' geldige configuraties · ' + (funnel.passedInSampleFilters || 0) + ' door de filters · ' + (funnel.kept || 0) + ' KEEP, ' + (funnel.review || 0) + ' REVIEW, ' + (funnel.rejected || 0) + ' REJECT.' +
+    (report.experiment ? ' · proefteller ' + report.experiment.trialsTotal + ' · geluksgrens Sharpe ' + report.experiment.luckBar + ' per jaar.' : '');
   const rows = Object.entries(report.series || {}).map(([key, result]) => {
     if (result.skipped) return '<p><strong>' + escapeHtml(key) + '</strong> · overgeslagen: ' + escapeHtml(String(result.reason || 'onbekend')) + '</p>';
     const finalists = result.finalists || [];

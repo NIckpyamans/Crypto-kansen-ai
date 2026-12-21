@@ -1,0 +1,1 @@
+{"version":1,"updatedAt":"2026-12-21T16:02:51.846Z","trialsTotal":177468,"experiments":[{"id":"2026-12-21T16:02:51Z","generatedAt":"2026-12-21T16:00:56.877Z","strategySpace":"strategy_space_v1","candidates":100000,"evaluated":177468,"passedInSampleFilters":859,"finalists":22,"kept":0,"review":0,"rejected":22,"trialsTotal":177468,"luckBar":4.9166}]}

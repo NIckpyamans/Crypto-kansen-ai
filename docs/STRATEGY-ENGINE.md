@@ -1,6 +1,6 @@
 # Strategie-onderzoek (100.000 configuraties)
 
-De engine in `lib/strategy-engine.js` volgt het boek *100,000 Trading Strategies with Jev* (Arwaz Az, september 2026). Het is een **onderzoeksengine**, geen nieuwe handelsregel: hij backtest duizenden configuraties op openbare kaarsen, filtert ze met harde wiskunde en toont welke kandidaten de validatie overleven. De engine plaatst nooit orders en wijzigt het fictieve €5-register niet.
+De engine in `lib/strategy-engine.js` volgt het boek *100,000 Trading Strategies with Jev* (Arwaz Az, september 2026). Het is een **onderzoeksengine**, geen nieuwe handelsregel: hij backtest duizenden configuraties op openbare kaarsen, filtert ze met harde wiskunde en toont welke kandidaten de validatie overleven. De engine plaatst nooit orders en wijzigt het fictieve €50-register niet.
 
 ## Wat is overgenomen uit het boek
 

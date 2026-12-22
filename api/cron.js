@@ -1,6 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
-import { continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
+import { adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { syncLive } from "../lib/live.js";
 import { collectMarket } from "../lib/market.js";
@@ -33,7 +33,7 @@ export default async function handler(request, response) {
     const cycle = await beginPaperCycle(now);
     if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
     lock = cycle.token;
-    const state = heartbeat(extendCurrentTrial(continuePaper(cycle.state, now), now), now, trustedScheduler);
+    const state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
     if (!scanDue(state, now)) {
       state.storageBudget = cycle.budget;

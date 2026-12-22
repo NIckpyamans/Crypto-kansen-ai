@@ -32,7 +32,7 @@ function limitsText(item) {
   return `risico ${numFmt(item.riskPct, 1)}% · dagstop ${numFmt(item.maxDailyLoss, 1)}% · totaalstop ${numFmt(item.maxTotalLoss, 1)}%`;
 }
 function stateText(item) {
-  if (item.id === "cash") return "€5 blijft contant";
+  if (item.id === "cash") return `${fmtEur(item.initialCash)} blijft contant`;
   if (item.position) return `Open: ${item.position.symbol}/EUR · ${pct(item.position.openPnlPct, true)}`;
   if (item.pending) return `Koopzone: ${item.pending.symbol}/EUR · wacht op fill`;
   if (item.blocked) return `Geblokkeerd: ${item.blockedLabel || item.blocked}`;
@@ -72,12 +72,13 @@ function curveSvg(summary) {
   if (!all.length) return "";
   const minAt = Math.min(...all.map((point) => point.at)), maxAt = Math.max(...all.map((point) => point.at));
   const values = all.map((point) => point.value);
-  const minV = Math.min(5, ...values), maxV = Math.max(5, ...values);
+  const baseline = summary.benchmark?.initialCash ?? summary.items?.[0]?.initialCash ?? 50;
+  const minV = Math.min(baseline, ...values), maxV = Math.max(baseline, ...values);
   const pad = Math.max(0.02, (maxV - minV) * 0.15), lo = minV - pad, hi = maxV + pad;
   const W = 560, H = 160, L = 46, R = 10, T = 10, B = 24;
   const x = (at) => L + (maxAt === minAt ? (W - L - R) / 2 : ((at - minAt) / (maxAt - minAt)) * (W - L - R));
   const y = (value) => T + ((hi - value) / (hi - lo)) * (H - T - B);
-  const grid = [5, (minV + maxV) / 2, maxV].map((value) => `<line x1="${L}" x2="${W - R}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}" stroke="rgba(255,255,255,.08)" /><text x="${L - 5}" y="${(y(value) + 3).toFixed(1)}" text-anchor="end" class="shadow-axis">${fmtEur(value)}</text>`).join("");
+  const grid = [minV, (minV + maxV) / 2, maxV].map((value) => `<line x1="${L}" x2="${W - R}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}" stroke="rgba(255,255,255,.08)" /><text x="${L - 5}" y="${(y(value) + 3).toFixed(1)}" text-anchor="end" class="shadow-axis">${fmtEur(value)}</text>`).join("");
   const lines = series.map((item) => {
     const points = (item.curve || []).filter((point) => n(point.at) && n(point.value)).map((point) => `${x(point.at).toFixed(1)},${y(point.value).toFixed(1)}`).join(" ");
     return points ? `<polyline fill="none" stroke="${COLORS[item.id] || "#fff"}" stroke-width="2" points="${points}" />` : "";

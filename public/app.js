@@ -241,7 +241,7 @@ async function loadStatus() {
     : "Nog niet actief: " + data.blocker;
   document.querySelector("#trial-period").textContent = ledger.startedAt
     ? `Proef: ${dateTime(ledger.startedAt)} t/m ${dateTime(ledger.endsAt)} · resultaat ${euro.format(ledger.realized)} · ${ledger.wins} winst / ${ledger.losses} verlies.`
-    : "Beginsaldo €5,00 · proefduur zeven dagen.";
+    : "Beginsaldo €50,00 · proefduur zeven dagen.";
   const tracked = ledger.position || ledger.pending;
   document.querySelector("#position").innerHTML = tracked
     ? `<p class="notice"><strong>${escapeHtml(tracked.symbol)}</strong> · ${ledger.position ? "fictief geopend" : "vooraf gepubliceerde koopzone"} · stop ${euro.format(tracked.stop)} · doel ${euro.format(tracked.target)}</p>`

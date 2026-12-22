@@ -16,7 +16,7 @@ test('a pending paper buy cannot fill when either market data or trusted cadence
     const next=advancePaperTrial(s,m,at);
     assert.equal(next.position,null);
     assert.ok(next.pending);
-    assert.equal(next.cash,5);
+    assert.equal(next.cash,50);
   }
   assert.ok(advancePaperTrial(state(),market(at),at).position);
 });

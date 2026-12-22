@@ -61,7 +61,7 @@ test("the risk governor blocks an alert when the paper register is at a limit", 
   assert.equal(blocked.status, "REJECTED");
   assert.equal(blocked.reason, "max_positions");
   assert.equal(blocked.action, "NO_ACTION");
-  const losing = { ...initialLedger(), realized: -0.4, events: [{ type: "closed", at: NOW - 1000, net: -0.4 }] };
+  const losing = { ...initialLedger(), realized: -1.5, events: [{ type: "closed", at: NOW - 1000, net: -1.5 }] };
   assert.equal(assessSignal(payload(), { now: NOW, ledger: losing, governor: DEFAULT_GOVERNOR }).reason, "daily_loss_limit");
 });
 

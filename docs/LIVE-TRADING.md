@@ -94,7 +94,7 @@ ongeldig bedrag, `310`/`311`/`312` ontbrekende rechten.
 De orderlaag is offline getest tegen een nagebootste Bitvavo, nooit tegen de
 echte API. Doe de eerste keer dit:
 
-1. Zet een klein bedrag in EUR op Bitvavo (bijvoorbeeld €5) en ruim open orders op.
+1. Zet een klein bedrag in EUR op Bitvavo (bijvoorbeeld €50) en ruim open orders op.
 2. Zet Actief aan en wacht op de eerste `live-buy` in het live-log. Controleer in
    Bitvavo of de order bestaat en of het bedrag klopt.
 3. Controleer bij het sluiten de `live-sell` en het werkelijke resultaat.

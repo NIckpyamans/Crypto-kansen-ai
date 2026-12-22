@@ -64,7 +64,7 @@ test('research observations survive a later trial reset without mixing paper bal
   const previous={events:[],reviewedAt:t0,mode:'paper',cash:4.2,realized:-0.8,
     research:{version:1,since:t0,episodes:[{symbol:'SOL'}],watches:[]}};
   const next=prepareWeek(previous);
-  assert.equal(next.cash,5);
+  assert.equal(next.cash,50);
   assert.deepEqual(next.research,previous.research);
   assert.equal(next.previousTrials.length,1);
 });

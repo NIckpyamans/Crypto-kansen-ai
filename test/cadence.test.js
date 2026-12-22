@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareWeek, continuePaper, extendCurrentTrial, heartbeat, scanDue, plannerSummary, schedulerDay } from '../lib/cadence.js';
+import { prepareWeek, continuePaper, adoptBudget, extendCurrentTrial, heartbeat, scanDue, plannerSummary, schedulerDay } from '../lib/cadence.js';
 import { initialLedger } from '../lib/paper.js';
+import { PAPER_BUDGET_EUR } from '../lib/config.js';
 import { advancePaperTrial } from '../lib/engine.js';
 
 test('archive old trial once, preserve history and wait for scheduler', () => {
   const old={...initialLedger(),reviewedAt:100,paused:true,events:[{type:'trial-finished'}]};
   const next=prepareWeek(old);
-  assert.equal(next.cash,5);assert.equal(next.startedAt,null);assert.equal(next.awaitingScheduler,true);
+  assert.equal(next.cash,PAPER_BUDGET_EUR);assert.equal(next.startedAt,null);assert.equal(next.awaitingScheduler,true);
   assert.deepEqual(next.previousTrials[0].events,old.events);
   assert.deepEqual(prepareWeek(next),next);
   const blocked=advancePaperTrial(next,{regime:'neutral',candidates:[],quotes:{}},1000);
@@ -69,7 +70,7 @@ test('approved extra week is idempotent and preserves the live €5 ledger', () 
 test('continuous paper resumes only the known €5 ledger without reset or retroactive trades', () => {
   const end=Date.parse('2026-10-06T12:11:07.512Z');
   const now=end+3*86400000;
-  const prior={...initialLedger(),startedAt:end-14*86400000,endsAt:end,reviewedAt:end,
+  const prior={...initialLedger(),initialCash:5,startedAt:end-14*86400000,endsAt:end,reviewedAt:end,
     paused:true,cash:3.58,realized:-1.42,wins:0,losses:29,strategyVersion:'fast-paper-1',
     events:[{type:'published',at:end-1000,signal:{symbol:'SUI'}}]};
   const continued=continuePaper(prior,now);
@@ -80,6 +81,31 @@ test('continuous paper resumes only the known €5 ledger without reset or retro
   assert.equal(continued.events[1].at,now);
   assert.deepEqual(continuePaper(continued,now+60000),continued);
   assert.deepEqual(prior.events,[{type:'published',at:end-1000,signal:{symbol:'SUI'}}]);
+  const current={...initialLedger(),startedAt:end,endsAt:null,events:[]};
+  assert.deepEqual(continuePaper(current,now),current,'the current budget ledger is already continuous');
+});
+test('old €5 register moves once to the €50 budget and keeps the old trial in history', () => {
+  const old = { ...initialLedger(), initialCash: 5, cash: 4.49, realized: -0.51, wins: 0, losses: 8,
+    startedAt: 1000, endsAt: null, events: [{ type: 'closed', at: 2000, net: -0.5 }],
+    cadence: { ready: true }, research: { episodes: [{ symbol: 'BTC' }] } };
+  const next = adoptBudget(old, 9000);
+  assert.equal(next.initialCash, PAPER_BUDGET_EUR);
+  assert.equal(next.cash, PAPER_BUDGET_EUR);
+  assert.equal(next.realized, 0);
+  assert.equal(next.losses, 0);
+  assert.equal(next.position, null);
+  assert.equal(next.pending, null);
+  assert.equal(next.startedAt, 9000);
+  assert.equal(next.endsAt, null);
+  assert.equal(next.cadence.ready, true);
+  assert.deepEqual(next.research, old.research);
+  assert.equal(next.events[0].type, 'budget-changed');
+  assert.equal(next.previousTrials.length, 1);
+  assert.equal(next.previousTrials[0].initialCash, 5);
+  assert.equal(old.cash, 4.49, 'the old state is not changed');
+  assert.equal(adoptBudget(next, 9001), next, 'the migration runs only once');
+  const busy = { ...old, position: { symbol: 'BTC' } };
+  assert.equal(adoptBudget(busy, 9000), busy, 'an open position is not cut off');
 });
 test('normal one-minute scheduler jitter never invents missing minutes', () => {
   let state = initialLedger();
@@ -121,5 +147,5 @@ test('missing minute deliveries are counted once and the planner summary stays h
 test('wrong or absent paper register fails closed', () => {
   assert.throws(() => continuePaper(initialLedger(),Date.now()), /paper_state_unrecognized/);
   assert.throws(() => continuePaper({...initialLedger(),initialCash:20,startedAt:1,endsAt:Date.parse('2026-10-06T12:11:07.512Z')},Date.now()), /paper_state_unrecognized/);
-  assert.throws(() => continuePaper({...initialLedger(),startedAt:1,endsAt:2},Date.now()), /paper_continuation_unrecognized/);
+  assert.throws(() => continuePaper({...initialLedger(),initialCash:5,startedAt:1,endsAt:2},Date.now()), /paper_continuation_unrecognized/);
 });

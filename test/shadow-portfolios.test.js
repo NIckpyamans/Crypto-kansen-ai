@@ -32,12 +32,12 @@ function stateWith(id, trades, extra = {}) {
   const base = normalizeShadowPortfolios();
   base.since = NOW - HOUR;
   base.items[id] = { ...base.items[id], trades, tradesCount: trades.length, realized: trades.reduce((sum, row) => sum + row.net, 0),
-    cash: 5 + trades.reduce((sum, row) => sum + row.net, 0), wins: trades.filter((row) => row.net > 0).length,
+    cash: 50 + trades.reduce((sum, row) => sum + row.net, 0), wins: trades.filter((row) => row.net > 0).length,
     losses: trades.filter((row) => row.net < 0).length, ...extra };
   return base;
 }
 
-test("four proefportfolios start at €5, add a cash benchmark and reset old v1 measurements", () => {
+test("four proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
   assert.equal(SHADOW_PORTFOLIOS.length, 4);
   assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious"]);
   const old = { version: 1, since: 111, items: { early: { trades: [trade(0.2, 0)] } } };
@@ -45,12 +45,18 @@ test("four proefportfolios start at €5, add a cash benchmark and reset old v1 
   assert.equal(migrated.version, SHADOW_STATE_VERSION);
   assert.equal(migrated.since, null);
   assert.equal(migrated.items.early.trades.length, 0);
+  const legacy = { version: 2, since: 111, items: { early: { initialCash: 5, cash: 4.4, trades: [trade(0.2, 0)] } } };
+  const migratedLegacy = normalizeShadowPortfolios(legacy);
+  assert.equal(migratedLegacy.since, null);
+  assert.equal(migratedLegacy.items.early.initialCash, 50);
+  assert.equal(migratedLegacy.items.early.cash, 50);
+  assert.equal(migratedLegacy.items.early.trades.length, 0);
   const source = { version: 2, since: null, items: {} };
   const snapshot = structuredClone(source);
   const state = scan(source, mkMarket({ regime: "risk-off", candidates: [] }), NOW);
   assert.deepEqual(source, snapshot, "input is not mutated");
   assert.equal(state.since, NOW);
-  for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 5);
+  for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 50);
   const summary = summarizeShadowPortfolios(state, new Map(), NOW + MIN);
   assert.equal(summary.version, 2);
   assert.equal(summary.items.length, 4);
@@ -115,8 +121,8 @@ test("early skips the entry-timing rule, risk-on needs risk-on and cautious halv
   const filled = scan(neutral, mkMarket({ q: fillQuote, cand: candidate({ quote: fillQuote }) }), NOW + MIN);
   const controlPos = item(filled, "control").position, cautiousPos = item(filled, "cautious").position;
   assert.ok(controlPos && cautiousPos);
-  assert.ok(Math.abs(controlPos.allocation - 5) < 1e-9);
-  assert.ok(cautiousPos.allocation > 2.6 && cautiousPos.allocation < 2.7, "1% risk gives about half the allocation");
+  assert.ok(Math.abs(controlPos.allocation - 50) < 1e-9);
+  assert.ok(cautiousPos.allocation > 26.5 && cautiousPos.allocation < 26.6, "1% risk gives about half the allocation");
   assert.equal(shadowTrackedSymbols(filled).includes("SOL"), true);
   const openSummary = summarizeShadowPortfolios(filled, new Map([["SOL", quote(100.1, 100.2, NOW + MIN)]]), NOW + MIN);
   const cautiousOpen = openSummary.items.find((row) => row.id === "cautious");
@@ -180,7 +186,7 @@ test("risk limits block new entries, stop a variant at total loss and clear a da
   const q = quote(99.9, 100, NOW);
   const daily = normalizeShadowPortfolios();
   daily.since = NOW - HOUR;
-  daily.items.cautious.day = { day: "2026-12-21", net: -0.06 };
+  daily.items.cautious.day = { day: "2026-12-21", net: -0.6 };
   const blocked = scan(daily, mkMarket({ q }), NOW);
   assert.equal(item(blocked, "cautious").blocked, "daily-loss");
   assert.equal(item(blocked, "cautious").pending, null);
@@ -193,7 +199,7 @@ test("risk limits block new entries, stop a variant at total loss and clear a da
 
   const total = normalizeShadowPortfolios();
   total.since = NOW - HOUR;
-  total.items.cautious.realized = -0.18;
+  total.items.cautious.realized = -1.8;
   const stopped = scan(total, mkMarket({ q }), NOW);
   assert.equal(item(stopped, "cautious").blocked, "total-loss");
   assert.equal(item(stopped, "cautious").finishReason, "total-loss");
@@ -236,7 +242,7 @@ test("fixed evaluation rules decide better, worse, unclear and automatic stop", 
 });
 
 test("the paperbot makes the same decision with or without the shadow portfolios field", () => {
-  const base = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + DAY, cash: 5,
+  const base = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + DAY,
     cadence: { ready: true, lastAt: NOW, streak: 12, checks: 12, daily: {} } };
   const marketData = mkMarket({ q: quote(99.9, 100, NOW) });
   const without = advancePaperTrial(base, marketData, NOW);

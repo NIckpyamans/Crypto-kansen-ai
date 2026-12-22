@@ -1,6 +1,6 @@
 # Crypto Kansen AI
 
-Privédashboard en autonome paperbot voor Nicks proefweek met €5 fictief saldo. Dit project staat volledig los van andere projecten.
+Privédashboard en autonome paperbot voor Nicks proefweek met €50 fictief saldo. Dit project staat volledig los van andere projecten.
 
 ## Live AI-desk
 
@@ -54,5 +54,5 @@ Het tabblad **Schaduwanalyse** vergelijkt uitsluitend nieuw gepubliceerde fictie
 
 Bij de top drie van de bestaande liquide voorselectie worden 24-uursbewegingen van 2–5% en 5–8% prospectief als *observatie* vastgelegd. De latere 1/4/24-uurswaarden zijn geen fictieve trades en impliceren geen voorspelling van een piek. Nieuwe noteringen krijgen dezelfde identiteit-, liquiditeit-, spread- en koershistoriecontroles. Er worden geen nieuwe marktabonnementen of model-API-aanroepen toegevoegd.
 
-Alle metingen zijn gescheiden van het officiële €5-paperregister opgeslagen in `state.research`; de auteur kan ruwe observaties downloaden via het afgeschermde `GET /api/research`. Per scan worden hooguit drie actuele candidates voor watchobservaties opgenomen; maximaal 80 recente signaalevaluaties en 90 watches blijven in het register om de gratis opslag en reactietijd te begrenzen. Download ruwe meetgegevens geregeld voor een langere onderzoeksperiode. Een onvolledige reeks of verouderde biedprijs telt niet mee als een complete vergelijkbare trade. De geautomatiseerde analyses wijzigen nooit zelf instap-, uitstap- of risicoregels en kunnen geen echte Bitvavo-order plaatsen.
+Alle metingen zijn gescheiden van het officiële €50-paperregister opgeslagen in `state.research`; de auteur kan ruwe observaties downloaden via het afgeschermde `GET /api/research`. Per scan worden hooguit drie actuele candidates voor watchobservaties opgenomen; maximaal 80 recente signaalevaluaties en 90 watches blijven in het register om de gratis opslag en reactietijd te begrenzen. Download ruwe meetgegevens geregeld voor een langere onderzoeksperiode. Een onvolledige reeks of verouderde biedprijs telt niet mee als een complete vergelijkbare trade. De geautomatiseerde analyses wijzigen nooit zelf instap-, uitstap- of risicoregels en kunnen geen echte Bitvavo-order plaatsen.
 

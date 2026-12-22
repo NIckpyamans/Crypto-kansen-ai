@@ -49,14 +49,14 @@ De desk koppelt elke review aan het latere resultaat. Bij een gesloten papertrad
 
 ## Proefportfolio's
 
-Naast de paperbot lopen vier denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,5% kosten per kant en bied-/laatprijzen. Elk begint fictief met €5 en houdt maximaal één positie aan. Per variant verandert maar één ding:
+Naast de paperbot lopen vier denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,5% kosten per kant en bied-/laatprijzen. Elk begint fictief met €50 en houdt maximaal één positie aan. Per variant verandert maar één ding:
 
 - **Zelfde als paperbot** is de controlegroep en gebruikt exact dezelfde instap, uitvoering en risicogrens als de paperbot.
 - **Vroeg instappen** koopt op dezelfde basissetup, maar wacht niet op de instapregel (uitbraak of terugtest dicht bij het niveau).
 - **Alleen risk-on** gebruikt dezelfde instap als de paperbot, maar handelt alleen als CHIEF `risk-on` ziet.
 - **Voorzichtig risico** gebruikt dezelfde instap, met 1% risico per trade, 1% dagstop en 3,5% totaalstop. De dagstop heft op de volgende dag op; de totaalstop stopt de variant.
 
-**Contant (nulmeting)** doet geen trades en blijft op €5. Zo zie je of een variant beter is dan niets doen.
+**Contant (nulmeting)** doet geen trades en blijft op €50. Zo zie je of een variant beter is dan niets doen.
 
 De proefportfolio's staan gescheiden in het papierregister onder `shadowPortfolios` (versie 2). Oude metingen van vóór deze motor (versie 1) worden gereset, omdat ze andere uitvoeringsregels gebruikten. Per proefportfolio blijven maximaal 20 afgesloten trades bewaard. Ze lezen of wijzigen de officiële paperbot niet en plaatsen geen order.
 

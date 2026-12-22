@@ -5,7 +5,10 @@ import { initialLedger } from "../lib/paper.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
 const response = (body) => ({ ok: true, status: 200, json: async () => body });
-const readyState = () => ({ ...initialLedger(), tradingMode: "paper", cadence: { ready: true, streak: 8, lastAt: NOW }, lastCheck: { ok: true, entryReady: true, checkedAt: NOW } });
+const readyState = () => ({ ...initialLedger(), tradingMode: "paper",
+  events: Array.from({ length: 10 }, (_, i) => ({ type: "closed", at: NOW - 10000 + i, symbol: "SOL", net: 0.1 + i * 0.01 })),
+  realized: 1.45, wins: 10, losses: 0,
+  cadence: { ready: true, streak: 8, lastAt: NOW }, lastCheck: { ok: true, entryReady: true, checkedAt: NOW } });
 
 function fakeBitvavo(url, options = {}) {
   assert.equal(options.method, "GET", "preflight must never send a non-GET request");
@@ -58,6 +61,11 @@ test("preflight reports a ready account and blocks too-small live orders or a sk
   assert.ok(ready.realExecution.checks.every((check) => check.ok));
   assert.equal(ready.realExecution.preflight.eurAvailable, 5);
   assert.equal(ready.realExecution.preflight.openOrders, 0);
+  assert.equal(ready.realExecution.fees.takerRate, 0.0025);
+  assert.equal(ready.realExecution.fees.makerRate, 0.0015);
+  assert.ok(ready.realExecution.checks.some((check) => check.code === "profitEvidence" && check.ok));
+  assert.ok(ready.realExecution.checks.some((check) => check.code === "fees" && check.ok));
+  assert.ok(ready.realExecution.checks.some((check) => check.code === "spread" && check.ok));
 
   const smallCap = await runExecutionPreflight({ state: readyState(), symbol: "SOL", env: { ...env, LIVE_MAX_ORDER_EUR: "0.5" },
     now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
@@ -74,4 +82,14 @@ test("preflight reports a ready account and blocks too-small live orders or a sk
     fetcher: async (url, options) => url.endsWith("/balance") ? response([{ symbol: "EUR", available: "5", inOrder: "0" }, { symbol: "SOL", available: "0.1", inOrder: "0" }]) : fakeBitvavo(url, options) });
   assert.equal(holding.realExecution.ready, false);
   assert.ok(holding.realExecution.blockers.some((blocker) => blocker.code === "existing_balance"));
+
+  const noEvidence = await runExecutionPreflight({ state: { ...readyState(), events: [] }, symbol: "SOL", env, now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
+  assert.equal(noEvidence.realExecution.ready, false);
+  assert.ok(noEvidence.realExecution.blockers.some((blocker) => blocker.code === "profit_evidence_missing"));
+
+  const wide = await runExecutionPreflight({ state: readyState(), symbol: "SOL", env, now: NOW, storageConfigured: true,
+    fetcher: async (url, options) => url.includes("/ticker/book?market=SOL-EUR") ? response({ bid: "100", ask: "101" }) : fakeBitvavo(url, options) });
+  assert.equal(wide.realExecution.ready, false);
+  assert.ok(wide.realExecution.blockers.some((blocker) => blocker.code === "spread_too_wide"));
+  assert.ok(wide.realExecution.checks.some((check) => check.code === "spread" && !check.ok));
 });

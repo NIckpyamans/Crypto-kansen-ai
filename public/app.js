@@ -2,7 +2,7 @@ import "/desk.js";
 
 const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 4 });
 const pct = new Intl.NumberFormat("nl-NL", { signDisplay: "always", maximumFractionDigits: 2 });
-const EXECUTION_COST_RATE = 0.005;
+const EXECUTION_COST_RATE = 0.0025;
 let latestLedger = null;
 let latestMarket = null;
 let coingeckoDemoConfigured = false;

@@ -55,12 +55,14 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.ok(Array.isArray(desk.portfolio.tradeReviews));
     assert.equal(desk.portfolio.reviewOutcomes.bots.length, 6);
     assert.equal(desk.portfolio.reviewOutcomes.counts.closed, 0);
-    assert.equal(desk.shadowPortfolios.items.length, 4);
-    assert.deepEqual(desk.shadowPortfolios.items.map((item) => item.id), ["control", "early", "risk-on", "cautious"]);
+    assert.equal(desk.shadowPortfolios.items.length, 7);
+    assert.deepEqual(desk.shadowPortfolios.items.map((item) => item.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop"]);
     assert.ok(desk.shadowPortfolios.items.every((item) => item.initialCash === 50 && item.tradesCount === 0 && item.evaluation.verdict === "onbeslist"));
     assert.equal(desk.shadowPortfolios.benchmark.id, "cash");
     assert.equal(desk.shadowPortfolios.benchmark.netPnl, 0);
     assert.match(desk.shadowPortfolios.evaluationRule, /95%-band/);
+    assert.equal(desk.entryBlockers.scans, 0);
+    assert.deepEqual(desk.entryBlockers.items, []);
     assert.equal(desk.health.trackRecord.writeOk, false);
     assert.equal(desk.health.trackRecord.changedCount, 0);
     assert.equal(desk.health.storage.configured, false);

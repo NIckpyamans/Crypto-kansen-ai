@@ -1,7 +1,7 @@
 // Proefportfolio comparison, execution quality, per-variant bot review and the
 // read-only execution preflight. This module only builds DOM from read-only API
 // data and fetches GET /api/preflight on request; it never changes a position.
-const COLORS = { control: "#7dd3fc", early: "#f5c451", "risk-on": "#86efac", cautious: "#c4b5fd", cash: "#94a3b8" };
+const COLORS = { control: "#7dd3fc", early: "#f5c451", "risk-on": "#86efac", cautious: "#c4b5fd", "half-size": "#f472b6", "atr-stop": "#fb923c", "trailing-stop": "#2dd4bf", cash: "#94a3b8" };
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const numFmt = (value, digits = 2) => Number.isFinite(value) ? new Intl.NumberFormat("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value) : "—";
@@ -28,8 +28,13 @@ function verdictClass(item) {
 }
 function limitsText(item) {
   if (item.id === "cash") return "geen trades";
-  if (!n(item.maxDailyLoss) && !n(item.maxTotalLoss)) return `risico ${numFmt(item.riskPct, 1)}% · geen dag-/totaalstop (zoals paperbot)`;
-  return `risico ${numFmt(item.riskPct, 1)}% · dagstop ${numFmt(item.maxDailyLoss, 1)}% · totaalstop ${numFmt(item.maxTotalLoss, 1)}%`;
+  const parts = [`risico ${numFmt(item.riskPct, 1)}%`];
+  if (n(item.maxAllocationPct)) parts.push(`max ${numFmt(item.maxAllocationPct, 0)}% inleg`);
+  if (item.stopMode === "atr") parts.push("stop 2× ATR(14)");
+  if (n(item.trailPct)) parts.push(`meelopende stop ${numFmt(item.trailPct, 2)}%`);
+  if (!n(item.maxDailyLoss) && !n(item.maxTotalLoss)) parts.push("geen dag-/totaalstop (zoals paperbot)");
+  else parts.push(`dagstop ${numFmt(item.maxDailyLoss, 1)}%`, `totaalstop ${numFmt(item.maxTotalLoss, 1)}%`);
+  return parts.join(" · ");
 }
 function stateText(item) {
   if (item.id === "cash") return `${fmtEur(item.initialCash)} blijft contant`;
@@ -95,29 +100,39 @@ function comparisonHtml(summary) {
     <td>${pct(item.roiPct, true)}</td>
     <td>${pct(item.drawdownPct)}</td>
     <td>${item.tradesCount || 0}</td>
-    <td>${item.execution && item.execution.trades ? fmtSigned(item.execution.netLowFee) : "—"}</td>
+    <td>${item.execution && item.execution.trades ? fmtSigned(item.execution.netStressFee) : "—"}</td>
     <td><span class="shadow-verdict ${verdictClass(item)}">${esc(verdictText(item))}</span></td>
     <td class="shadow-regimes">${esc(regimeText(item.regimes))}</td>
   </tr>`).join("");
   return `<div class="shadow-panel">
     <div class="shadow-panel-head"><strong>Vergelijking</strong><small>contant is de nulmeting</small></div>
     ${curveSvg(summary)}
-    <div class="table-scroll"><table class="shadow-table"><thead><tr><th>Portefeuille</th><th>Waarde</th><th>Netto</th><th>Rendement</th><th>Grootste daling</th><th>Trades</th><th>Bij 0,25% kosten</th><th>Oordeel</th><th>Marktregime</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-scroll"><table class="shadow-table"><thead><tr><th>Portefeuille</th><th>Waarde</th><th>Netto</th><th>Rendement</th><th>Grootste daling</th><th>Trades</th><th>Bij 0,5% kosten</th><th>Oordeel</th><th>Marktregime</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="shadow-note">${esc(summary.evaluationRule || "")}</p>
   </div>`;
 }
 
 function executionHtml(summary) {
   const traded = summary.items.filter((item) => item.execution && item.execution.trades > 0);
-  if (!traded.length) return `<div class="shadow-panel"><div class="shadow-panel-head"><strong>Uitvoeringskwaliteit</strong><small>nog geen afgesloten trades</small></div><p class="shadow-note">Zodra een proefportfolio sluit, staan hier de tijd tot fill, koersdrift, spread en het effect van lagere kosten (0,25% in plaats van 0,5% per kant).</p></div>`;
+  if (!traded.length) return `<div class="shadow-panel"><div class="shadow-panel-head"><strong>Uitvoeringskwaliteit</strong><small>nog geen afgesloten trades</small></div><p class="shadow-note">Zodra een proefportfolio sluit, staan hier de tijd tot fill, koersdrift, spread en het effect van kosten (0,25% marktorder, 0,15% limietorder en 0,5% stress per kant).</p></div>`;
   const sum = (key) => traded.reduce((total, item) => total + (item.execution[key] || 0), 0);
   const trades = sum("trades");
   const weighted = (key) => traded.reduce((total, item) => total + (item.execution[key] || 0) * item.execution.trades, 0) / trades;
-  const perVariant = traded.map((item) => `<span><b>${esc(item.name)}</b>: ${item.execution.trades}× · gem. ${item.execution.avgLatencyMs === null ? "—" : `${Math.round(item.execution.avgLatencyMs / 1000)} s`} tot fill · drift ${pct(item.execution.avgDriftPct, true)} · spread ${pct(item.execution.avgSpreadPct)} · 0,5%: ${fmtSigned(item.execution.netBaseFee)} · 0,25%: ${fmtSigned(item.execution.netLowFee)}</span>`).join("");
+  const perVariant = traded.map((item) => `<span><b>${esc(item.name)}</b>: ${item.execution.trades}× · gem. ${item.execution.avgLatencyMs === null ? "—" : `${Math.round(item.execution.avgLatencyMs / 1000)} s`} tot fill · drift ${pct(item.execution.avgDriftPct, true)} · spread ${pct(item.execution.avgSpreadPct)} · 0,25%: ${fmtSigned(item.execution.netBaseFee)} · 0,15%: ${fmtSigned(item.execution.netLowFee)} · 0,5%: ${fmtSigned(item.execution.netStressFee)}</span>`).join("");
   return `<div class="shadow-panel">
     <div class="shadow-panel-head"><strong>Uitvoeringskwaliteit</strong><small>${trades} afgesloten ${trades === 1 ? "trade" : "trades"}</small></div>
-    <p class="shadow-exec-line">Gemiddeld ${Math.round(weighted("avgLatencyMs") / 1000)} s tot fill · koersdrift ${pct(weighted("avgDriftPct"), true)} · spread ${pct(weighted("avgSpreadPct"))} · kosten 0,5%: ${fmtSigned(sum("netBaseFee"))} · bij 0,25%: ${fmtSigned(sum("netLowFee"))} (verschil ${fmtSigned(sum("lowFeeDelta"))}).</p>
+    <p class="shadow-exec-line">Gemiddeld ${Math.round(weighted("avgLatencyMs") / 1000)} s tot fill · koersdrift ${pct(weighted("avgDriftPct"), true)} · spread ${pct(weighted("avgSpreadPct"))} · kosten 0,25%: ${fmtSigned(sum("netBaseFee"))} · bij 0,15%: ${fmtSigned(sum("netLowFee"))} (verschil ${fmtSigned(sum("lowFeeDelta"))}) · bij 0,5%: ${fmtSigned(sum("netStressFee"))} (verschil ${fmtSigned(sum("stressFeeDelta"))}).</p>
     <div class="shadow-exec-grid">${perVariant}</div>
+  </div>`;
+}
+
+function missedHtml(summary) {
+  if (!summary || !summary.scans) return `<div class="shadow-panel"><div class="shadow-panel-head"><strong>Gemiste kansen</strong><small>nog geen scans</small></div><p class="shadow-note">De teller start bij de volgende paperronde.</p></div>`;
+  const rows = (summary.items || []).slice(0, 8).map((item) => `<span><b>${esc(item.label)}</b>: ${item.count}× (${pct(item.sharePct)} van alle blokkades)</span>`).join("");
+  return `<div class="shadow-panel">
+    <div class="shadow-panel-head"><strong>Gemiste kansen</strong><small>${summary.scans} scans · ${summary.published} koopzones · ${summary.total || 0} blokkades</small></div>
+    <p class="shadow-note">Per scan geteld welke controle een fictieve instap tegenhield. Een koopzone-publicatie telt als succes. Pas na deze meting één regel per keer aan in een aparte proefportfolio.</p>
+    ${rows ? `<div class="shadow-exec-grid">${rows}</div>` : '<p class="shadow-note">Nog geen blokkade geteld.</p>'}
   </div>`;
 }
 
@@ -158,7 +173,7 @@ export function renderShadowPortfolios(data) {
   const summary = data?.shadowPortfolios;
   if (!summary) { target.innerHTML = '<p class="desk-empty">Proefportfolio\'s laden bij de volgende paperronde.</p>'; return; }
   target.innerHTML = `<div class="shadow-cards">${cardsHtml(summary)}</div>
-    ${comparisonHtml(summary)}${executionHtml(summary)}${reviewsHtml(summary)}${preflightSection()}`;
+    ${comparisonHtml(summary)}${executionHtml(summary)}${missedHtml(data?.entryBlockers)}${reviewsHtml(summary)}${preflightSection()}`;
 }
 
 async function runPreflight(button) {

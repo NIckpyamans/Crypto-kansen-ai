@@ -134,7 +134,7 @@ test("RISK vetoes blocked entries and RUG and SHILL warn about weak or hot marke
   assert.match(noStore.nextSteps[0], /Upstash Redis/);
   assert.match(byId(evaluateAgents(blockedPlanner)).risk.nextSteps[0], /6 vertrouwde minuutoproepen/);
   const wideSpread = baseMarkets().map((row) => row.symbol === "SOL" ? { ...row, spreadPct: 0.9 } : row);
-  assert.match(byId(evaluateAgents(makeContext({ markets: wideSpread }))).risk.nextSteps.join(" "), /spread onder 0,5%/);
+  assert.match(byId(evaluateAgents(makeContext({ markets: wideSpread }))).risk.nextSteps.join(" "), /spread onder 0,3%/);
 
   const dailyLoss = healthyLedger({ initialCash: 5, cash: 4.8, realized: -0.2, events: [{ type: "closed", at: NOW - 60000, net: -0.2 }] });
   const lossAgents = byId(evaluateAgents(makeContext({ ledger: dailyLoss })));
@@ -149,7 +149,7 @@ test("RISK vetoes blocked entries and RUG and SHILL warn about weak or hot marke
   assert.match(risky.rug.headline, /zeer wijde spread/);
   assert.equal(risky.shill.status, "HYPE_ALERT");
   assert.match(risky.shill.headline, /Niet najagen/);
-  assert.equal(risky.risk.status, "VETO", "a spread above 0.5% also blocks the selected market");
+  assert.equal(risky.risk.status, "VETO", "a spread above 0.3% also blocks the selected market");
 });
 
 test("EXIT, SIGNAL and JOURNAL follow the live paper, inbox and research state", () => {

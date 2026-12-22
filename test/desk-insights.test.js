@@ -151,7 +151,7 @@ test("the track record captures CHIEF and the other calls once and resolves 15m,
   assert.equal(summary.bots[0].agentId, "chief");
 });
 
-test("net results subtract 0.5% per side and the observed bid/ask spread", () => {
+test("net results subtract 0.25% per side and the observed bid/ask spread", () => {
   const agents = [bot("chief", "CHIEF", "NEUTRAAL"), bot("scout", "SCOUT", "KANS", "SCANNING", { symbol: "SOL" })];
   const first = updateTrackRecord(null, { agents, quotes: new Map([["SOL", { mid: 100, bid: 99.5, ask: 100.5 }]]), now: NOW });
   assert.equal(first.newCalls[0].bid, 99.5);
@@ -169,7 +169,7 @@ test("net results subtract 0.5% per side and the observed bid/ask spread", () =>
   assert.equal(cell.net.hits, 0);
   assert.ok(cell.net.avgReturnPct < 0);
   assert.equal(cell.net.calibration.label, "te-weinig");
-  assert.equal(summary.costs.feePerSidePct, 0.5);
+  assert.equal(summary.costs.feePerSidePct, 0.25);
   assert.equal(summary.costs.usesObservedSpread, true);
 });
 

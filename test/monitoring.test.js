@@ -20,7 +20,7 @@ test('unknown trend cannot fill; tracked coin outside ranking can fill and close
   market.regime='unknown';market.tracked={};market.quotes.BTC={symbol:'BTC',bid:105,ask:105.1,at:4000};
   state=advancePaperTrial(state,market,4000);
   assert.equal(state.position,null);
-  assert.ok(Math.abs(state.realized-(units*105*.995-5))<1e-9);
+  assert.ok(Math.abs(state.realized-(units*105*.9975-5))<1e-9);
   assert.equal(state.wins,1);
 });
 test('missing trends do not prevent price-stop execution', () => {

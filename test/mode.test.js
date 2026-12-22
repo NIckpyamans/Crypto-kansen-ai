@@ -11,7 +11,8 @@ const json = data => ({ ok: true, json: async () => data });
 
 test('the mode route needs the phrase, refuses while gates fail and stops with one click', async () => {
   const original = { fetch: globalThis.fetch, env: { ...process.env } };
-  const db = new Map([[key, encodeStoredJson({ ...initialLedger(), events: [], cadence: { ready: true }, lastCheck: { entryReady: true } })]]);
+  const evidence = Array.from({ length: 10 }, (_, i) => ({ type: 'closed', at: 1000 + i, symbol: 'BTC', net: 0.1 + i * 0.01 }));
+  const db = new Map([[key, encodeStoredJson({ ...initialLedger(), events: evidence, realized: 1.45, wins: 10, losses: 0, cadence: { ready: true }, lastCheck: { entryReady: true } })]]);
   const requests = [];
   Object.assign(process.env, {
     UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'test',

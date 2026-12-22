@@ -16,10 +16,11 @@ test("blocks a vertical move from becoming a setup", () => {
   assert.equal(result.candidates[0].status, "watchlist");
 });
 
-test("position plan respects two percent pot risk", () => {
+test("position plan respects two percent pot risk on the current budget", () => {
   const plan = calculatePlan({ price: 100 });
-  assert.ok(plan.maxLoss <= 0.405);
+  assert.ok(plan.maxLoss <= 1);
   assert.ok(plan.netRiskReward >= 2);
+  assert.ok(plan.allocation <= 50);
 });
 
 test("excludes XRP and ONDO from short-term candidates", () => {

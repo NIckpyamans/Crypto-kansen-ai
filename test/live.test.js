@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { decimal, normalizeOrder, orderBody, placeMarketBuy } from '../lib/bitvavo-order.js';
 import {
-  LIVE_CONFIRM_PHRASE, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, syncLive, tradingMode
+  LIVE_CONFIRM_PHRASE, liveEvidence, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, syncLive, tradingMode
 } from '../lib/live.js';
 import { initialLedger } from '../lib/paper.js';
 import { schedulerDay } from '../lib/cadence.js';
 
 const ENV = { LIVE_TRADING_ENABLED: '1', BITVAVO_API_KEY: 'key', BITVAVO_API_SECRET: 'secret' };
-const readyState = () => ({ ...initialLedger(), cadence: { ready: true }, lastCheck: { entryReady: true } });
+const winningEvents = () => Array.from({ length: 10 }, (_, i) => ({ type: 'closed', at: 1000 + i, symbol: 'BTC', net: 0.1 + i * 0.01 }));
+const readyState = () => ({ ...initialLedger(), events: winningEvents(), realized: 1.45, wins: 10, losses: 0,
+  cadence: { ready: true }, lastCheck: { entryReady: true } });
 const json = data => ({ ok: true, json: async () => data });
 
 test('order client signs timestamp + POST + path + exact body and only builds market buy/sell', async () => {
@@ -45,6 +47,12 @@ test('live stays blocked until master switch, credentials, planner, market and a
   assert.deepEqual(readinessBlockers({ state: { ...state, lastCheck: { entryReady: false } }, env: ENV }).map(b => b.code), ['market_data_incomplete']);
   assert.deepEqual(readinessBlockers({ state: { ...state, paused: true }, env: ENV }).map(b => b.code), ['paper_paused']);
   assert.deepEqual(readinessBlockers({ state: { ...state, live: { blocked: { reason: 'x' } } }, env: ENV }).map(b => b.code), ['manual_rearm_required']);
+  assert.ok(!liveEvidence(state).passed === false);
+  const fresh = { ...readyState(), events: [] };
+  assert.deepEqual(readinessBlockers({ state: fresh, env: ENV }).map(b => b.code), ['profit_evidence_missing']);
+  const losing = { ...readyState(), events: Array.from({ length: 10 }, (_, i) => ({ type: 'closed', net: -0.1 - i * 0.01 })) };
+  assert.deepEqual(readinessBlockers({ state: losing, env: ENV }).map(b => b.code), ['profit_evidence_missing']);
+  assert.equal(liveEvidence(fresh).closedTrades, 0);
   assert.equal(tradingMode({}), 'paper');
   assert.equal(tradingMode(startLive({ ...initialLedger(), events: [] })), 'live');
 });

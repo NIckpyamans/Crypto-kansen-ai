@@ -37,9 +37,9 @@ function stateWith(id, trades, extra = {}) {
   return base;
 }
 
-test("four proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
-  assert.equal(SHADOW_PORTFOLIOS.length, 4);
-  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious"]);
+test("seven proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
+  assert.equal(SHADOW_PORTFOLIOS.length, 7);
+  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop"]);
   const old = { version: 1, since: 111, items: { early: { trades: [trade(0.2, 0)] } } };
   const migrated = normalizeShadowPortfolios(old);
   assert.equal(migrated.version, SHADOW_STATE_VERSION);
@@ -58,8 +58,8 @@ test("four proefportfolios start at €50, add a cash benchmark and reset old v1
   assert.equal(state.since, NOW);
   for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 50);
   const summary = summarizeShadowPortfolios(state, new Map(), NOW + MIN);
-  assert.equal(summary.version, 2);
-  assert.equal(summary.items.length, 4);
+  assert.equal(summary.version, 3);
+  assert.equal(summary.items.length, 7);
   assert.equal(summary.benchmark.id, "cash");
   assert.equal(summary.benchmark.netPnl, 0);
   assert.equal(summary.benchmark.curve.length, 2);
@@ -122,7 +122,8 @@ test("early skips the entry-timing rule, risk-on needs risk-on and cautious halv
   const controlPos = item(filled, "control").position, cautiousPos = item(filled, "cautious").position;
   assert.ok(controlPos && cautiousPos);
   assert.ok(Math.abs(controlPos.allocation - 50) < 1e-9);
-  assert.ok(cautiousPos.allocation > 26.5 && cautiousPos.allocation < 26.6, "1% risk gives about half the allocation");
+  assert.ok(cautiousPos.allocation > 35.8 && cautiousPos.allocation < 35.95, "1% risk sizes the position below the full cash");
+  assert.ok(Math.abs(item(filled, "half-size").position.allocation - 25) < 1e-9, "the half-size variant caps the allocation at 50% of cash");
   assert.equal(shadowTrackedSymbols(filled).includes("SOL"), true);
   const openSummary = summarizeShadowPortfolios(filled, new Map([["SOL", quote(100.1, 100.2, NOW + MIN)]]), NOW + MIN);
   const cautiousOpen = openSummary.items.find((row) => row.id === "cautious");
@@ -146,7 +147,8 @@ test("exits, costs, execution metrics and per-variant bot review work through th
   assert.equal(targetItem.wins, 1);
   assert.equal(targetItem.trades[0].reason, "target");
   assert.ok(targetItem.trades[0].net > 0);
-  assert.ok(targetItem.trades[0].netLowFee > targetItem.trades[0].net, "0.25% costs leave more net result");
+  assert.ok(targetItem.trades[0].netLowFee > targetItem.trades[0].net, "0.15% maker costs leave more net result");
+  assert.ok(targetItem.trades[0].netStressFee < targetItem.trades[0].net, "0.5% stress costs leave less net result");
   assert.ok(targetItem.trades[0].review.supporters.some((bot) => bot.id === "exit"));
   assert.equal(targetItem.trades[0].regime, "neutral");
 
@@ -169,6 +171,8 @@ test("exits, costs, execution metrics and per-variant bot review work through th
   assert.ok(Math.abs(early.execution.avgSpreadPct - 0.10005) < 0.001);
   assert.ok(early.execution.netLowFee > early.execution.netBaseFee);
   assert.ok(early.execution.lowFeeDelta > 0);
+  assert.ok(early.execution.netStressFee < early.execution.netBaseFee);
+  assert.ok(early.execution.stressFeeDelta < 0);
   assert.equal(early.evaluation.n, 1);
   assert.equal(early.evaluation.verdict, "onbeslist");
   assert.equal(early.regimes.neutral.n, 1);
@@ -239,6 +243,35 @@ test("fixed evaluation rules decide better, worse, unclear and automatic stop", 
   const expired = scan(old, mkMarket({ regime: "risk-off", candidates: [] }), NOW);
   assert.equal(item(expired, "control").finishReason, "max-days");
   assert.ok(item(expired, "early").finishedAt);
+});
+
+test("volatility stop and trailing stop alter only their own exit rules", () => {
+  const q0 = quote(99.9, 100, NOW);
+  let open = scan(null, mkMarket({ regime: "neutral", q: q0, cand: candidate({ quote: q0 }) }), NOW);
+  const q1 = quote(100.1, 100.2, NOW + MIN);
+  open = scan(open, mkMarket({ regime: "neutral", q: q1, cand: candidate({ quote: q1 }) }), NOW + MIN);
+  const atr = item(open, "atr-stop").position, trailing = item(open, "trailing-stop").position, control = item(open, "control").position;
+  assert.ok(atr && trailing && control);
+  assert.ok(atr.stop < control.stop, "the volatility stop is wider than the fixed 0.9% stop");
+  assert.ok(Math.abs(trailing.stop - control.stop) < 1e-9, "the trailing variant starts with the same stop");
+
+  const upQuote = quote(102, 102.1, NOW + 2 * MIN);
+  const raised = scan(structuredClone(open), mkMarket({ regime: "neutral", q: upQuote, cand: candidate({ quote: upQuote }) }), NOW + 2 * MIN);
+  const raisedTrailing = item(raised, "trailing-stop").position;
+  assert.ok(raisedTrailing.highWater >= 102);
+  assert.ok(raisedTrailing.stop > trailing.stop, "the trailing stop moves up under the highest bid");
+  assert.ok(Math.abs(raisedTrailing.stop - 102 * (1 - 0.008)) < 1e-9);
+  assert.ok(Math.abs(item(raised, "control").position.stop - control.stop) < 1e-9, "other variants keep their stop");
+
+  const drop = quote(100.5, 100.6, NOW + 3 * MIN);
+  const stopped = scan(raised, mkMarket({ regime: "neutral", q: drop, cand: candidate({ quote: drop }) }), NOW + 3 * MIN);
+  assert.equal(item(stopped, "trailing-stop").position, null, "the raised stop closes the trailing trade while it is still profitable");
+  assert.equal(item(stopped, "trailing-stop").trades[0].reason, "stop");
+  assert.ok(item(stopped, "control").position, "the control remains open above its lower stop");
+
+  const noAtr = scan(null, mkMarket({ regime: "neutral", q: q0, cand: candidate({ quote: q0 }), tracked: defaultTracked({ candles: [] }) }), NOW);
+  assert.equal(item(noAtr, "atr-stop").pending, null, "the ATR variant waits when ATR cannot be measured");
+  assert.ok(item(noAtr, "control").pending);
 });
 
 test("the paperbot makes the same decision with or without the shadow portfolios field", () => {

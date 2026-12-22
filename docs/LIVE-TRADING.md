@@ -46,6 +46,8 @@ je kunt missen.
 | Minuutplanner | `cadence.ready: true` (zes opeenvolgende vertrouwde oproepen) |
 | Marktdata | laatste controle `entryReady: true` |
 | Proef | niet gepauzeerd, paperregister herkend |
+| Bewijs van winst | minstens 10 afgesloten papertrades in het huidige register én de onderkant van de 95%-band van het gemiddelde netto resultaat per trade ligt boven €0 (`profit_evidence_missing`) |
+| Spread | hoogstens 0,3% op de gekozen markt |
 | Vorige stop | geen openstaande automatische stop (`manual_rearm_required`) |
 | Bitvavo-rekening | vrij EUR-saldo, geen open orders, en geen munten van dezelfde munt die de bot niet zelf kocht |
 | Bevestiging | de zin `ACTIEF HANDELEN` in het dashboard |
@@ -56,9 +58,15 @@ Limieten (optioneel te verlagen via omgevingsvariabelen):
 - `LIVE_DAILY_LOSS_EUR` — dagverliesplafond op afgeronde live-trades, standaard
   0,50, hard maximum 25. Bij overschrijding stopt de modus vóór de volgende order.
 
+Het standaardtarief voor EUR-markten is 0,25% taker (marktorder) en 0,15% maker
+(limietorder die in het orderboek blijft) per kant. De paperbot rekent met 0,25%
+per kant. De uitvoeringscontrole toont het tarief en de geschatte kosten bij het
+live maximum; controleer je eigen tarief in Bitvavo. De spreadgrens voor echte
+orders is 0,3%.
+
 ## Vooraf controleren zonder order
 
-Met de knop **Controleer nu** in de kaart **Proefportfolio's** of `GET /api/preflight?symbol=BTC` controleer je alleen-lezen of fictief traden klaar is en welke voorwaarden voor echte orders nog open staan. De route leest alleen het papierregister, de minuutplanner, het Bitvavo-saldo, open orders, marktgegevens, minimumorder, spread en klok. Er wordt geen order verstuurd en `ordersPlaced` blijft 0. Zonder Bitvavo-sleutel werken de fictieve controles wel en worden de echte controles overgeslagen. De uitvoeringscontrole is een momentopname en vervangt niet de controles bij iedere echte order.
+Met de knop **Controleer nu** in de kaart **Proefportfolio's** of `GET /api/preflight?symbol=BTC` controleer je alleen-lezen of fictief traden klaar is en welke voorwaarden voor echte orders nog open staan. De route leest alleen het papierregister, de minuutplanner, het Bitvavo-saldo, open orders, marktgegevens, minimumorder, spread, Bitvavo-tarief, het papierbewijs van winst en de klok. Er wordt geen order verstuurd en `ordersPlaced` blijft 0. Zonder Bitvavo-sleutel werken de fictieve controles wel en worden de echte controles overgeslagen. De uitvoeringscontrole is een momentopname en vervangt niet de controles bij iedere echte order.
 
 ## Automatische noodstop
 
@@ -104,7 +112,7 @@ echte API. Doe de eerste keer dit:
 
 - Geen opnames, geen overdrachten, geen opzeggen van jouw orders.
 - Geen hefboom, margin, short of opties.
-- Geen echte handel zonder `LIVE_TRADING_ENABLED=1` én de bevestigingszin.
+- Geen echte handel zonder `LIVE_TRADING_ENABLED=1`, bewezen paperwinst (minstens 10 trades en 95%-band boven €0), spread onder 0,3% én de bevestigingszin.
 - Geen inhaalslag: een gemiste order wordt niet later alsnog geplaatst.
 - Geen garantie op winst. Het paperregister in dit project laat tot nu toe
   verliezen zien; de app toont dat aantal bij de schakelaar zodat je het ziet

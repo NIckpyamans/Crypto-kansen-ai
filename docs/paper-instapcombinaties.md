@@ -11,9 +11,11 @@ werd afgewezen, wordt niet door het nieuwe filter toegelaten.
   sluit positief. Bied- en laatprijs houden dezelfde grenzen aan.
 - Wachten/overslaan bij onder meer valse uitbraken, mislukte retest, gaten in
   5m-data, verouderde quote, tegenstrijdige 1u-trend, verticale piek of brede
-  spread. De bestaande 4u/1d-steun, 5m/15m-eisen, cash-, kosten- en
-  risicocontroles blijven staan. Ook het indicatieve nettoresultaat bij het
-  huidige doel wordt op de werkelijke fictieve inzet na spread/kosten getoetst.
+  spread (maximaal 0,25% tussen bied en laat voor de instap). De bestaande
+  4u/1d-steun, 5m/15m-eisen, cash-, kosten- en risicocontroles blijven staan.
+  De paperbot rekent met 0,25% Bitvavo-kosten per kant (marktorder, instaptarief).
+  Ook het indicatieve nettoresultaat bij het huidige doel wordt op de werkelijke
+  fictieve inzet na spread/kosten getoetst.
 - Bij nieuwe openstaande fictieve koopsignalen moet het uitbraakniveau blijven
   houden. Ontbrekende data stelt een boeking uit. Een bestaand signaal van
   vóór de uitrol blijft onder de oorspronkelijke regels. Uitstappen, harde

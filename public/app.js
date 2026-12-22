@@ -158,8 +158,16 @@ function renderMode(trading) {
   badge.className = live ? 'danger' : '';
   document.querySelector('#mode-paper').disabled = !live;
   const record = trading.paperRecord || {};
+  const caps = trading.caps || {};
+  const capText = caps.maxOrderEur === null || caps.maxOrderEur === undefined
+    ? 'geen vast orderplafond: inzet volgt papierbot en vrij saldo'
+    : `max ${euro.format(Number(caps.maxOrderEur) || 0)} per order`;
+  const lossText = caps.dailyLossEur === null || caps.dailyLossEur === undefined
+    ? `dagverliesstop ${Math.round((Number(caps.dailyLossPct) || 0.1) * 100)}% van live saldo`
+    : `dagverliesstop ${euro.format(Number(caps.dailyLossEur) || 0)}`;
   status.textContent = [
     modeNames[trading.mode] || trading.mode,
+    capText, lossText,
     `paperrecord ${record.wins || 0} winst / ${record.losses || 0} verlies, resultaat ${euro.format(Number(record.realized) || 0)}`,
     trading.blocked ? `gestopt door ${trading.blocked.reason}; zet eerst fictief en daarna opnieuw actief` : null,
     trading.position ? `echte positie ${trading.position.symbol} · inleg ${euro.format(Number(trading.position.spentEur) || 0)}` : null,
@@ -403,10 +411,13 @@ function renderResearch(research) {
 
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => {
+    const view = button.dataset.view;
     document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
-    document.querySelector('#view-overview').hidden = button.dataset.view !== 'overview';
-    document.querySelector('#view-history').hidden = button.dataset.view !== 'history';
-    document.querySelector('#view-research').hidden = button.dataset.view !== 'research';
+    for (const name of ['overview', 'bots', 'teams', 'advice', 'history', 'research']) {
+      const section = document.querySelector('#view-' + name);
+      if (section) section.hidden = view !== name;
+    }
+    if (['bots', 'teams', 'advice'].includes(view)) window.dispatchEvent(new Event('desk:render'));
   });
 });
 

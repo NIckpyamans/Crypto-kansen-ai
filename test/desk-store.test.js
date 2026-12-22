@@ -11,6 +11,7 @@ const inbox = { version: 1, updatedAt: 1, signals: [{ symbol: "SOL" }], seen: []
 const journal = { version: 1, updatedAt: 2, entries: [{ agentId: "scout", text: "Kans gezien", evidence: "volume: €8,0 mln" }], last: {}, recent: {} };
 const track = { version: 1, updatedAt: 3, pending: [], stats: { scout: { "1h": { RISK_ON: { n: 1, hits: 1, sumReturnPct: 1 } } } }, last: {}, recent: {} };
 const notifications = { version: 1, updatedAt: 4, initialized: true, items: [{ id: "scout_chance|SOL|5", kind: "scout_chance", tone: "positive", title: "Nieuwe SCOUT-kans: SOL/EUR", text: "Kans gezien", symbol: "SOL", at: 5 }], last: {}, recent: {}, seenOpenedAt: null, seenClosedAt: null };
+const advice = { version: 1, updatedAt: 6, points: [{ at: 6, verdict: "WACHT", side: null, symbol: "SOL", score: 50, confidence: 10 }], last: { key: "WACHT||SOL", at: 6 } };
 
 async function withRedisEnv(fetchImpl) {
   const original = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
@@ -24,10 +25,10 @@ async function withRedisEnv(fetchImpl) {
   };
 }
 
-test("the combined desk read returns ledger, inbox, journal, track record, notifications and meter", async () => {
+test("the combined desk read returns ledger, inbox, journal, track record, notifications, advice and meter", async () => {
   const db = new Map([[STATE_KEY, JSON.stringify(state)], [`${SOURCE_PREFIX}signals-inbox`, JSON.stringify(inbox)],
     [`${SOURCE_PREFIX}agent-journal`, JSON.stringify(journal)], [`${SOURCE_PREFIX}agent-track-record`, JSON.stringify(track)],
-    [`${SOURCE_PREFIX}agent-notifications`, JSON.stringify(notifications)]]);
+    [`${SOURCE_PREFIX}agent-notifications`, JSON.stringify(notifications)], [`${SOURCE_PREFIX}agent-advice`, JSON.stringify(advice)]]);
   const restore = await withRedisEnv(async (url, options) => {
     const parts = JSON.parse(options.body);
     const budget = budgetMock(parts, db);
@@ -42,28 +43,33 @@ test("the combined desk read returns ledger, inbox, journal, track record, notif
     assert.deepEqual(context.journal, journal);
     assert.deepEqual(context.trackRecord, track);
     assert.deepEqual(context.notifications, notifications);
+    assert.deepEqual(context.advice, advice);
     assert.equal(context.budget.lane, "sources");
     assert.equal(context.budget.commands, 4);
     const updated = { ...journal, entries: [...journal.entries, { agentId: "sniper", text: "Setup klaar" }], updatedAt: 9 };
     await writeSource("agent-journal", updated);
     const updatedNotifications = { ...notifications, updatedAt: 10, items: [...notifications.items, { ...notifications.items[0], id: "risk_cleared|markt|10", kind: "risk_cleared", at: 10 }] };
     await writeSource("agent-notifications", updatedNotifications);
+    const updatedAdvice = { ...advice, updatedAt: 11, points: [...advice.points, { at: 11, verdict: "KOOP", side: "buy", symbol: "SOL", score: 72, confidence: 60 }] };
+    await writeSource("agent-advice", updatedAdvice);
     const next = await readDeskContext();
     assert.deepEqual(next.journal, updated);
     assert.deepEqual(next.trackRecord, track);
     assert.deepEqual(next.notifications, updatedNotifications);
+    assert.deepEqual(next.advice, updatedAdvice);
     db.clear();
     const missing = await readDeskContext();
     assert.equal(missing.state, null);
     assert.equal(missing.journal, null);
     assert.equal(missing.trackRecord, null);
     assert.equal(missing.notifications, null);
+    assert.equal(missing.advice, null);
   } finally {
     await restore();
   }
 });
 
-test("real Redis: the desk context round-trips five sources and its meter",
+test("real Redis: the desk context round-trips six sources and its meter",
   { skip: !process.env.REDIS_TEST_PORT }, async () => {
     const restore = await withRedisEnv(async (url, options) => {
       assert.equal(url, "https://redis.test");
@@ -77,12 +83,14 @@ test("real Redis: the desk context round-trips five sources and its meter",
       await writeSource("agent-journal", journal);
       await writeSource("agent-track-record", track);
       await writeSource("agent-notifications", notifications);
+      await writeSource("agent-advice", advice);
       const first = await readDeskContext();
       assert.deepEqual(first.state, state);
       assert.deepEqual(first.inbox, inbox);
       assert.deepEqual(first.journal, journal);
       assert.deepEqual(first.trackRecord, track);
       assert.deepEqual(first.notifications, notifications);
+      assert.deepEqual(first.advice, advice);
       assert.equal(first.budget.lane, "sources");
       assert.equal(first.budget.limitBytes, 40000000);
       assert.ok(first.budget.bytes > 0);
@@ -101,13 +109,14 @@ test("real Redis: the desk context round-trips five sources and its meter",
       assert.deepEqual(second.notifications, updatedNotifications);
       assert.ok(second.budget.bytes > first.budget.bytes, "the meter records the three new writes");
       assert.equal(second.budget.lane, "sources");
-      await redisTestCommand(["DEL", STATE_KEY, `${SOURCE_PREFIX}signals-inbox`, `${SOURCE_PREFIX}agent-journal`, `${SOURCE_PREFIX}agent-track-record`, `${SOURCE_PREFIX}agent-notifications`]);
+      await redisTestCommand(["DEL", STATE_KEY, `${SOURCE_PREFIX}signals-inbox`, `${SOURCE_PREFIX}agent-journal`, `${SOURCE_PREFIX}agent-track-record`, `${SOURCE_PREFIX}agent-notifications`, `${SOURCE_PREFIX}agent-advice`]);
       const cleared = await readDeskContext();
       assert.equal(cleared.state, null);
       assert.equal(cleared.inbox, null);
       assert.equal(cleared.journal, null);
       assert.equal(cleared.trackRecord, null);
       assert.equal(cleared.notifications, null);
+      assert.equal(cleared.advice, null);
     } finally {
       await restore();
     }

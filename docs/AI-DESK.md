@@ -21,7 +21,7 @@ Het eerste scherm van het dashboard is een live handelsdesk met openbare Bitvavo
 
 `GET /api/desk` is alleen voor de eigenaar en is alleen-lezen. De route haalt openbare Bitvavo-data op: alle EUR-tickers, 5m-kaarsen voor de marktstrook, 15m/1u/4u/1d-kaarsen voor de gekozen markt, het orderboek (25 niveaus), de laatste 30 trades en dagkaarsen van BTC voor de 7-daagse trend en volatiliteit. Voor de top 3 van SCOUT komen daar automatisch orderboek, recente trades en 5m/15m/1u/4u/1d-kaarsen bij; gedeelde aanvragen worden maar één keer gedaan. De pagina ververst elke 20 seconden zolang het tabblad open is. Een korte marktdata-cache van 10 seconden deelt een recente oproep tussen snel herladen, zelftest en parallelle tabbladen. De systeemstatus toont of de marktdata uit die cache komen.
 
-Het papierregister, de signaleninbox, het botjournaal, de staat van dienst en het meldingsarchief komen uit Redis. De desk leest die vijf in één gecombineerde, budgetbewuste bronaanvraag en houdt de uitkomst tien minuten warm. Zonder Redis blijft de marktdata en de botlogica werken; RISK blokkeert dan omdat het papierregister niet leesbaar is. De systeemstatus toont het verbruik van het bronbudget in bytes en opdrachten.
+Het papierregister, de signaleninbox, het botjournaal, de staat van dienst, het meldingsarchief en de adviesgeschiedenis van REGIE komen uit Redis. De desk leest die zes in één gecombineerde, budgetbewuste bronaanvraag en houdt de uitkomst tien minuten warm. Zonder Redis blijft de marktdata en de botlogica werken; RISK blokkeert dan omdat het papierregister niet leesbaar is. De systeemstatus toont het verbruik van het bronbudget in bytes en opdrachten.
 
 ## SCOUT-onderzoek en klikbare munten
 
@@ -34,6 +34,14 @@ Het journaal (`crypto-kansen-ai:sources:v1:agent-journal`) bewaart maximaal 60 r
 ## Gezamenlijk deskadvies
 
 Boven de bots staat één conclusie voor de gekozen markt: `GEBLOKKEERD`, `SETUP BEVESTIGD`, `KANS IN ONDERZOEK`, `LET OP`, `ALARM` of `WACHTEN`. De conclusie noemt de steun, de bezwaren, de wachtende bots, de tegenstellingen en de eerste voorwaarde die moet veranderen. Klik op een botnaam om zijn uitleg te openen. Een bevestigde setup vereist een technische bevestiging van SNIPER, ruimte van RISK en geen bezwaar van RUG of SHILL op de gekozen markt. De conclusie blijft observatie en bevat geen order.
+
+## Nieuwe tabbladen: AI-bots, Samenwerking en Handelsadvies
+
+Het dashboard heeft drie extra tabbladen. Ze gebruiken dezelfde alleen-lezen data uit `GET /api/desk` en plaatsen geen order.
+
+- **AI-bots** toont alle tien bots als kaarten met rol, karakter, status, oordeel, alle bevindingen, concrete vervolgstappen, teamindeling, munt en activiteit uit het journaal. Daarnaast staan twee grafieken: de verdeling van de huidige stempels (steun, bezwaar, let op, wacht) en de activiteit per bot uit het journaal.
+- **Samenwerking** toont het onderzoek welke bots samenwerken en welke los blijven, de coördinerende bot **ORKEST** en de grafieken die ORKEST maakt: kracht per groep, stemming per groep, activiteit per bot en de overeenstemmingsmatrix van de huidige stempels. Klik hier voor de volledige uitkomst en uitleg: [AI-BOTS.md](AI-BOTS.md).
+- **Handelsadvies** toont de alleen-lezen adviseur **REGIE**. REGIE trekt alle informatie van de tien bots, het orderboek, de marktdata en het papierregister samen in aparte koop- en verkoopadviezen, met advieskracht (0–100), overeenstemming, instap, stop, doel, reden en de bijdrage van elke bot. Een koopadvies heet pas `KOOP` bij een bevestigde setup zonder blokkade; anders `KOOPKANDIDAAT`, `WACHT` of `GEBLOKKEERD`. Een open positie krijgt `AANHOUDEN` of `VERKOOP` als de stop of het doel geraakt is. De adviezen staan ook in een grafiek in de tijd; nieuwe punten komen alleen bij een andere uitkomst of een duidelijk andere score. De geschiedenis staat in `crypto-kansen-ai:sources:v1:agent-advice` (maximaal 60 punten, 7 dagen).
 
 ## Staat van dienst
 
@@ -93,7 +101,7 @@ De desk toont de leeftijd van de koers, het aantal gelezen kaarsen, de orderboek
 
 ## Veiligheid
 
-- Geen enkele bot plaatst een order of wijzigt het papierregister. De paperbot blijft de enige beslisser.
+- Geen enkele bot plaatst een order of wijzigt het papierregister. ORKEST en REGIE zijn alleen-lezen; de paperbot blijft de enige beslisser.
 - XRP en ONDO staan niet in de marktstrook en worden niet door SCOUT, RUG of SHILL als kans behandeld.
 - Alle getallen zijn observaties op één moment. Een groene boodschap is geen voorspelling en geen garantie.
 - De bots zijn deterministisch: dezelfde invoer geeft dezelfde uitkomst. Daardoor zijn ze testbaar en kosten ze geen AI-aanroepen.

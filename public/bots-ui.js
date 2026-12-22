@@ -1,0 +1,236 @@
+// Nieuwe alleen-lezen tabbladen voor de live AI-desk: AI-bots, Samenwerking en
+// Handelsadvies. De data komt uit /api/desk; deze module plaatst nooit een order
+// en wijzigt het papierregister niet.
+
+const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct2 = new Intl.NumberFormat("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+const clockFmt = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const shortDateFmt = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const $ = (selector) => document.querySelector(selector);
+const isNum = (value) => typeof value === "number" && Number.isFinite(value);
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const toneClass = (tone) => tone === "positive" || tone === "negative" || tone === "warning" ? tone : "";
+const clamp = (value, min = 0, max = 100) => Math.min(max, Math.max(min, value));
+const fmtEur = (value) => isNum(value) ? eur2.format(value) : "—";
+const fmtPct = (value, sign = false) => isNum(value) ? `${sign && value > 0 ? "+" : ""}${pct2.format(value)}%` : "—";
+const fmtClock = (value) => { const ms = typeof value === "number" ? value : Date.parse(value); return isNum(ms) ? clockFmt.format(new Date(ms)) : "—"; };
+const fmtShort = (value) => { const ms = typeof value === "number" ? value : Date.parse(value); return isNum(ms) ? shortDateFmt.format(new Date(ms)) : "—"; };
+function fmtPrice(value) {
+  if (!isNum(value)) return "—";
+  const abs = Math.abs(value);
+  const digits = abs >= 1000 ? 2 : abs >= 1 ? 4 : abs >= 0.01 ? 6 : 8;
+  return new Intl.NumberFormat("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value);
+}
+function orb(color) {
+  return `<span class="agent-orb" style="--bot:${esc(color)}"><span class="agent-eyes"></span></span>`;
+}
+const STANCE_TEXT = { support: "steunt", block: "bezwaar", caution: "let op", wait: "wacht" };
+const STANCE_COLOR = { support: "#4ade80", block: "#fb7185", caution: "#fbbf24", wait: "#64748b" };
+
+function stanceBar(counts, total) {
+  const order = ["support", "block", "caution", "wait"];
+  const safeTotal = Math.max(1, total || order.reduce((sum, key) => sum + (counts?.[key] || 0), 0));
+  let x = 0;
+  const rects = order.map((key) => {
+    const value = counts?.[key] || 0;
+    const width = (value / safeTotal) * 600;
+    const rect = value > 0 ? `<rect x="${x.toFixed(1)}" y="4" width="${Math.max(1, width).toFixed(1)}" height="20" rx="3" fill="${STANCE_COLOR[key]}"><title>${STANCE_TEXT[key]}: ${value}</title></rect>` : "";
+    x += width;
+    return rect;
+  }).join("");
+  const legend = order.map((key) => `<span><i style="background:${STANCE_COLOR[key]}"></i>${STANCE_TEXT[key]} ${counts?.[key] || 0}</span>`).join("");
+  return `<div class="bv-stance-chart"><svg viewBox="0 0 600 28" role="img" aria-label="Verdeling van de stempels van de bots">${rects}</svg><div class="bv-legend">${legend}</div></div>`;
+}
+
+function horizontalBars(rows, { valueKey = "total", max, unit = "", sub = null } = {}) {
+  const top = Math.max(1, max || 0, ...rows.map((row) => row[valueKey] || 0));
+  return rows.map((row) => {
+    const value = row[valueKey] || 0;
+    const width = clamp((value / top) * 100, 0, 100);
+    return `<div class="bv-bar-row"><span class="bv-bar-name"><i style="background:${esc(row.color || "#64748b")}"></i>${esc(row.name)}</span>
+      <span class="bv-bar-track"><i class="bv-bar-fill" style="width:${width.toFixed(1)}%;background:${esc(row.color || "#64748b")}"></i></span>
+      <strong class="bv-bar-value">${esc(String(value))}${esc(unit)}${sub ? `<small>${esc(sub(row) || "")}</small>` : ""}</strong></div>`;
+  }).join("");
+}
+
+function historyChart(points) {
+  const list = (Array.isArray(points) ? points : []).filter((point) => isNum(point.at) && isNum(point.score));
+  if (!list.length) return '<p class="bv-empty">Nog geen adviesgeschiedenis. De eerste punten verschijnen zodra REGIE een advies geeft.</p>';
+  const width = 760, height = 190, left = 38, right = 14, top = 16, bottom = 30;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const xAt = (index) => list.length === 1 ? left + plotW / 2 : left + (index / (list.length - 1)) * plotW;
+  const yAt = (score) => top + plotH * (1 - clamp(score, 0, 100) / 100);
+  const grid = [0, 25, 50, 75, 100].map((score) => `<line class="chart-grid" x1="${left}" x2="${width - right}" y1="${yAt(score).toFixed(1)}" y2="${yAt(score).toFixed(1)}"/><text class="chart-axis" x="4" y="${(yAt(score) + 3).toFixed(1)}">${score}</text>`).join("");
+  const path = list.map((point, index) => `${index ? "L" : "M"}${xAt(index).toFixed(1)} ${yAt(point.score).toFixed(1)}`).join(" ");
+  const dots = list.map((point, index) => {
+    const color = point.verdict === "KOOP" ? "#4ade80" : point.verdict === "VERKOOP" ? "#fb7185" : point.verdict === "GEBLOKKEERD" ? "#fbbf24" : "#38bdf8";
+    return `<circle cx="${xAt(index).toFixed(1)}" cy="${yAt(point.score).toFixed(1)}" r="4" fill="${color}" stroke="#08101c" stroke-width="1.5"><title>${esc(fmtShort(point.at))} · ${esc(point.verdict)}${point.symbol ? ` ${esc(point.symbol)}/EUR` : ""} · score ${point.score} · ${point.confidence ?? "—"}% overeenstemming</title></circle>`;
+  }).join("");
+  const first = list[0], last = list[list.length - 1];
+  return `<div class="bv-chart-wrap"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Advieskracht van REGIE in de tijd">${grid}${list.length > 1 ? `<path d="${path}" fill="none" stroke="#f472b6" stroke-width="2" stroke-linejoin="round"/>` : ""}${dots}
+    <text class="chart-axis" x="${left}" y="${height - 8}">${esc(fmtShort(first.at))}</text>
+    <text class="chart-axis" x="${width - right}" y="${height - 8}" text-anchor="end">${esc(fmtShort(last.at))}</text></svg></div>`;
+}
+
+function renderBots(data) {
+  const target = $("#bots-overview");
+  if (!target) return;
+  const agents = data.agents || [];
+  const totals = data.collaboration?.totals || data.collaboration?.charts?.stance || { support: 0, block: 0, caution: 0, wait: 0 };
+  const activity = data.collaboration?.charts?.activity || [];
+  const assignments = data.collaboration?.assignments || [];
+  const activityByBot = new Map(activity.map((row) => [row.id, row]));
+  const assignmentByBot = new Map(assignments.map((row) => [row.id, row]));
+  const totalEntries = activity.reduce((sum, row) => sum + (row.total || 0), 0);
+  const recentEntries = activity.reduce((sum, row) => sum + (row.recent24h || 0), 0);
+  const consensus = data.consensus || {};
+  const tiles = [
+    ["Actieve bots", `${agents.length}`, "alleen-lezen"],
+    ["Steun", `${totals.support || 0}`, "stempels nu"],
+    ["Bezwaar / aandacht", `${(totals.block || 0) + (totals.caution || 0)}`, `${totals.block || 0} bezwaar · ${totals.caution || 0} let op`],
+    ["Wachten", `${totals.wait || 0}`, "geen actief oordeel"],
+    ["Journaalregels", `${totalEntries}`, `${recentEntries} in 24 uur`]
+  ];
+  const cards = agents.map((agent) => {
+    const assignment = assignmentByBot.get(agent.id);
+    const act = activityByBot.get(agent.id) || {};
+    const group = assignment?.mode === "team" && assignment.groupId ? data.collaboration?.teams?.find((team) => team.id === assignment.groupId)?.name : "Los";
+    const findings = (agent.findings || []).map((finding) =>
+      `<li><span>${esc(finding.label)}</span><strong class="${toneClass(finding.tone)}">${esc(finding.value)}</strong></li>`).join("");
+    const nextSteps = (agent.nextSteps || []).length
+      ? `<div class="bv-next"><b>Wat moet er gebeuren</b><ul>${agent.nextSteps.map((step) => `<li>${esc(step)}</li>`).join("")}</ul></div>` : "";
+    const stance = assignment?.stance || "wait";
+    return `<article class="bv-bot-card" style="--bot:${esc(agent.color)}">
+      <header class="bv-bot-head">${orb(agent.color)}<div><h3>${esc(agent.name)} <span class="chip">${esc(agent.role)}</span></h3>
+        <p class="bv-bot-character">${esc(agent.character)}</p></div>
+        <span class="bv-status ${toneClass(agent.tone)}">${esc(agent.status)} · ${esc(agent.verdict)}</span></header>
+      <p class="bv-bot-headline">${esc(agent.headline)}</p><p class="bv-bot-summary">${esc(agent.summary)}</p>
+      <ul class="bv-findings">${findings}</ul>${nextSteps}
+      <footer class="bv-bot-meta"><span>Team: <b>${esc(group || "Los")}</b></span><span>Stem: <b>${esc(STANCE_TEXT[stance] || "wacht")}</b></span>
+        <span>Munt: <b>${agent.symbol ? `${esc(agent.symbol)}/EUR` : "—"}</b></span>
+        <span>Journaal: <b>${act.total || 0}</b> (${act.recent24h || 0} in 24u)</span><span>Laatst: <b>${esc(fmtClock(agent.at))}</b></span></footer>
+    </article>`;
+  }).join("");
+  target.innerHTML = `<section class="bv-hero"><p class="eyebrow">AI-BOTS · LIVE</p><h2>Wat de tien bots nu doen</h2>
+    <p class="bv-note">Alle tien bots werken met vaste regels op openbare Bitvavo-data. Elke kaart toont rol, karakter, oordeel, alle bevindingen en de activiteit uit het journaal. Alleen observatie: geen order en geen wijziging aan het papierregister.</p>
+    <div class="bv-tiles">${tiles.map(([label, value, note]) => `<div class="bv-tile"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></div>`).join("")}</div></section>
+    <section class="bv-grid-two">
+      <article class="bv-card"><h3>Stemming van de tien bots</h3>${stanceBar(totals, agents.length)}
+        <p class="bv-note">${esc(consensus.title || "Geen gezamenlijke conclusie.")}${consensus.counts ? ` · ${consensus.counts.support || 0} steunen, ${(consensus.counts.block || 0) + (consensus.counts.caution || 0)} bezwaar of aandacht, ${consensus.counts.wait || 0} wachten.` : ""}</p></article>
+      <article class="bv-card"><h3>Activiteit per bot · journaalregels</h3>${horizontalBars(activity, { valueKey: "total", sub: (row) => `${row.recent24h || 0} in 24u` })}
+        <p class="bv-note">Het journaal legt alleen echte beslissingswijzigingen vast, niet elke prijstik.</p></article>
+    </section>
+    <section class="bv-bots-grid">${cards}</section>`;
+}
+
+function matrixHtml(matrix) {
+  const bots = matrix?.bots || [], cells = matrix?.cells || [];
+  if (!bots.length) return "";
+  const lookup = new Map(cells.map((cell) => [`${cell.a}|${cell.b}`, cell.agreement]));
+  const valueFor = (a, b) => a === b ? "self" : lookup.has(`${a}|${b}`) ? lookup.get(`${a}|${b}`) : lookup.get(`${b}|${a}`);
+  const head = bots.map((bot) => `<span class="bv-mx-head" style="color:${esc(bot.color)}" title="${esc(bot.name)}">${esc(bot.name.slice(0, 3))}</span>`).join("");
+  const rows = bots.map((a) => `<span class="bv-mx-name" style="color:${esc(a.color)}">${esc(a.name)}</span>` + bots.map((b) => {
+    const value = valueFor(a.id, b.id);
+    const cls = value === "self" ? "self" : value === 1 ? "agree" : value === 0 ? "oppose" : "none";
+    const text = value === "self" ? "•" : value === 1 ? "+" : value === 0 ? "−" : "·";
+    const title = value === "self" ? a.name : `${a.name} vs ${b.name}: ${value === 1 ? "eens" : value === 0 ? "tegen" : "geen actieve stem"}`;
+    return `<span class="bv-mx-cell ${cls}" title="${esc(title)}">${text}</span>`;
+  }).join("")).join("");
+  return `<div class="bv-matrix" style="grid-template-columns:64px repeat(${bots.length}, 20px)"><span></span>${head}${rows}</div>
+    <div class="bv-legend"><span><i style="background:#4ade80"></i>eens</span><span><i style="background:#fb7185"></i>tegen</span><span><i style="background:#475569"></i>geen actieve stem</span></div>`;
+}
+
+function renderTeams(data) {
+  const target = $("#teams-overview");
+  if (!target) return;
+  const collaboration = data.collaboration;
+  if (!collaboration) { target.innerHTML = '<p class="bv-empty">Samenwerkingsonderzoek is niet beschikbaar.</p>'; return; }
+  const { research, coordinator, teams, solo, charts, totals } = collaboration;
+  const coordinatorCard = `<section class="bv-hero"><p class="eyebrow">SAMENWERKING · ORKEST</p><h2>Welke bots werken samen en welke blijven los?</h2>
+    <p class="bv-note">${esc(research.method)}</p>
+    <div class="bv-coordinator"><div class="bv-bot-head">${orb(coordinator.color)}<div><h3>${esc(coordinator.name)} <span class="chip">${esc(coordinator.role)}</span></h3>
+      <p class="bv-bot-character">${esc(coordinator.character)}</p></div><span class="bv-status ${toneClass(coordinator.tone)}">${esc(coordinator.status)} · ${esc(coordinator.verdict)}</span></div>
+      <p class="bv-bot-headline">${esc(coordinator.headline)}</p><p class="bv-bot-summary">${esc(coordinator.summary)}</p>
+      <ul class="bv-findings">${(coordinator.findings || []).map((finding) => `<li><span>${esc(finding.label)}</span><strong class="${toneClass(finding.tone)}">${esc(finding.value)}</strong></li>`).join("")}</ul></div>
+    <div class="bv-tiles"><div class="bv-tile"><span>Samenwerkingsgroepen</span><strong>${research.counts.teams}</strong><small>${research.counts.botsInTeams} bots</small></div>
+      <div class="bv-tile"><span>Losse bots</span><strong>${research.counts.solo}</strong><small>${esc(research.solo.map((bot) => bot.id.toUpperCase()).join(", "))}</small></div>
+      <div class="bv-tile"><span>Steun</span><strong>${totals.support}</strong><small>bezwaar ${totals.block} · let op ${totals.caution}</small></div>
+      <div class="bv-tile"><span>Wachten</span><strong>${totals.wait}</strong><small>geen actief oordeel</small></div></div></section>
+    <section class="bv-grid-two"><article class="bv-card"><h3>ORKEST · kracht per groep</h3>${horizontalBars(charts.groups, { valueKey: "score", unit: "/100", sub: (row) => row.kind === "team" ? "team" : "los" })}
+      <p class="bv-note">De balk toont de balans van steun, bezwaar en aandacht binnen de groep. 50 betekent neutraal of nog geen actieve stem.</p></article>
+      <article class="bv-card"><h3>ORKEST · stemming per groep</h3>${teams.map((team) => `<div class="bv-group-bar"><span>${esc(team.name)}</span>${stanceBar(team.counts, team.botIds.length)}</div>`).join("")}
+      ${solo.map((bot) => `<div class="bv-group-bar"><span>${esc(bot.name)} <small>los</small></span>${stanceBar(bot.counts, 1)}</div>`).join("")}</article></section>
+    <section class="bv-grid-two"><article class="bv-card"><h3>ORKEST · activiteit uit het journaal</h3>${horizontalBars(charts.activity, { valueKey: "total", sub: (row) => `${row.recent24h || 0} in 24u` })}</article>
+      <article class="bv-card"><h3>Overeenstemming nu</h3>${matrixHtml(charts.matrix)}<p class="bv-note">Vergelijkt de huidige stempels van de tien bots. Alleen paren met een actief oordeel tellen mee; lege stippen betekenen dat minstens één bot wacht.</p></article></section>
+    <section class="bv-teams-grid">${teams.map((team) => `<article class="bv-card bv-team-card"><header><h3>${esc(team.name)} <span class="bv-score ${toneClass(team.tone)}">${team.score}/100</span></h3><small>${team.cohesion === null ? "geen actieve stemmen" : `${team.cohesion}% eens binnen het team`}</small></header>
+      <p class="bv-note">${esc(team.why)}</p><ul class="bv-member-list">${team.members.map((member) => `<li><i style="background:${esc(member.color)}"></i><b>${esc(member.name)}</b> <span class="chip">${esc(STANCE_TEXT[member.stance] || "wacht")}</span><small>${esc(member.status || "—")} · ${esc(member.headline || "")}</small></li>`).join("")}</ul>
+      <p class="bv-note">${esc(team.summary)}</p></article>`).join("")}
+      ${solo.map((bot) => `<article class="bv-card bv-team-card"><header><h3>${esc(bot.name)} <span class="chip">LOS</span> <span class="bv-score ${toneClass(bot.tone)}">${bot.score}/100</span></h3></header>
+        <p class="bv-note">${esc(bot.why)}</p><ul class="bv-member-list"><li><i style="background:${esc(bot.color)}"></i><b>${esc(bot.name)}</b> <span class="chip">${esc(STANCE_TEXT[bot.member.stance] || "wacht")}</span><small>${esc(bot.member.status || "—")} · ${esc(bot.member.headline || "")}</small></li></ul></article>`).join("")}</section>
+    <section class="bv-card"><h3>Onderzoeksuitkomst per bot</h3><div class="bv-table-scroll"><table class="bv-table"><thead><tr><th>Bot</th><th>Besluit</th><th>Rol</th><th>Reden</th><th>Stem</th><th>Journaal</th><th>Staat van dienst 1u</th><th>Paperreview</th></tr></thead><tbody>
+      ${research.assignments.map((row) => {
+        const track = row.track ? `${row.track.n}× · ${fmtPct(row.track.hitRate)}${row.track.calibration ? ` · ${esc(row.track.calibration.replace("-", " "))}` : ""}` : "—";
+        const review = row.review ? `steunde ${row.review.supported.right}/${row.review.supported.n} goed · blokkeerde ${row.review.blocked.right}/${row.review.blocked.n} goed` : "—";
+        return `<tr><td><b style="color:${esc(row.color)}">${esc(row.name)}</b></td><td>${esc(row.decision)}</td><td>${esc(row.role)}</td><td class="bv-wrap">${esc(row.reason)}</td><td>${esc(STANCE_TEXT[row.stance] || "wacht")}</td><td>${row.activity.total} (${row.activity.recent24h} in 24u)</td><td>${esc(track)}</td><td class="bv-wrap">${esc(review)}</td></tr>`;
+      }).join("")}</tbody></table></div></section>`;
+  target.innerHTML = coordinatorCard;
+}
+
+function levelList(levels) {
+  if (!levels) return "";
+  const items = [];
+  if (isNum(levels.entryLow)) items.push(`<span>Koopzone <b>${fmtEur(levels.entryLow)} – ${fmtEur(levels.entry)}</b></span>`);
+  else if (isNum(levels.entry)) items.push(`<span>Instap <b>${fmtEur(levels.entry)}</b></span>`);
+  if (isNum(levels.stop)) items.push(`<span>Stop <b class="warning">${fmtEur(levels.stop)}</b></span>`);
+  if (isNum(levels.target)) items.push(`<span>Doel <b class="positive">${fmtEur(levels.target)}</b></span>`);
+  if (levels.source) items.push(`<span class="bv-level-src">${esc(levels.source)}</span>`);
+  return `<div class="bv-levels">${items.join("")}</div>`;
+}
+
+function adviceCard(row) {
+  const tone = row.advice === "KOOP" ? "positive" : row.advice === "VERKOOP" ? "negative" : row.advice === "GEBLOKKEERD" || row.advice === "AANHOUDEN" ? "warning" : "neutral";
+  const people = (list, prefix = "") => (list || []).length ? `<div class="bv-people">${list.map((bot) => `<span class="cons-chip ${esc(bot.stance || "support")}" style="--bot:${esc(bot.color)}"><strong>${prefix}${esc(bot.name)}</strong></span>`).join("")}</div>` : "";
+  return `<article class="bv-advice-card ${tone}">
+    <header><span class="bv-advice-badge ${tone}">${esc(row.advice)}</span><button type="button" class="bv-symbol sym-link" data-symbol="${esc(row.symbol)}">${esc(row.symbol)}/EUR</button><span class="bv-advice-price">${fmtPrice(row.price)}</span></header>
+    <div class="bv-advice-meta"><span>Advieskracht <b>${row.score}/100</b></span><span>Overeenstemming <b>${row.confidence}%</b></span><span>${esc(row.evidence || "")}</span></div>
+    <p class="bv-bot-headline">${esc(row.reason)}</p><p class="bv-bot-summary">${esc(row.summary || "")}</p>
+    ${levelList(row.levels)}
+    ${row.pnl !== null && row.pnl !== undefined ? `<p class="bv-note">Open resultaat: <b class="${row.pnl >= 0 ? "positive" : "negative"}">${fmtEur(row.pnl)} (${fmtPct(row.pnlPct, true)})</b></p>` : ""}
+    ${people(row.contributors)}${people(row.blockers, "Let op: ")}
+    <p class="bv-advice-note">${esc(row.note || "")}</p></article>`;
+}
+
+function renderAdvice(data) {
+  const target = $("#advice-overview");
+  if (!target) return;
+  const advice = data.advice;
+  if (!advice) { target.innerHTML = '<p class="bv-empty">Handelsadvies is niet beschikbaar.</p>'; return; }
+  const advisor = advice.advisor || {};
+  const buys = advice.buyAdvices || [], sells = advice.sellAdvices || [];
+  const history = advice.history || [];
+  target.innerHTML = `<section class="bv-hero"><p class="eyebrow">HANDELSADVIES · REGIE</p><h2>Koop- en verkoopadvies uit alle bots</h2>
+    <div class="bv-coordinator"><div class="bv-bot-head">${orb(advisor.color)}<div><h3>${esc(advisor.name)} <span class="chip">${esc(advisor.role)}</span></h3>
+      <p class="bv-bot-character">${esc(advisor.character)}</p></div><span class="bv-status ${toneClass(advisor.tone)}">${esc(advisor.status)} · ${esc(advice.verdict)}</span></div>
+      <p class="bv-bot-headline">${esc(advice.headline)}</p><p class="bv-bot-summary">${esc(advice.summary)}</p>
+      <div class="bv-score-row"><div class="bv-score-bar"><span>Advieskracht</span><div><i style="width:${clamp(advice.score, 0, 100)}%"></i></div><b>${advice.score}/100</b></div>
+        <div class="bv-score-bar"><span>Overeenstemming</span><div><i style="width:${clamp(advice.confidence, 0, 100)}%;background:#38bdf8"></i></div><b>${advice.confidence}%</b></div>
+        <div class="bv-readonly"><b>Alleen advies</b><span>REGIE plaatst geen order. De paperbot beslist.</span></div></div>
+      <p class="bv-next"><b>Eerst nodig:</b> ${esc(advice.nextStep)}</p></div></section>
+    <section class="bv-grid-two"><article class="bv-card"><h3>Advieskracht in de tijd</h3>${historyChart(history)}
+      <p class="bv-note">Elk punt is een vastgelegd advies met de advieskracht (0–100). Groen = koop, rood = verkoop, amber = geblokkeerd, blauw = wachten of kans.${advice.historyUpdatedAt ? ` Bijgewerkt ${esc(fmtShort(advice.historyUpdatedAt))}.` : ""}</p></article>
+      <article class="bv-card"><h3>Laatste adviezen</h3>${history.length ? `<ul class="bv-history">${history.slice(-12).reverse().map((point) => `<li><time>${esc(fmtShort(point.at))}</time><b>${esc(point.verdict)}</b>${point.symbol ? `<span>${esc(point.symbol)}/EUR</span>` : ""}<small>score ${point.score ?? "—"} · ${point.confidence ?? "—"}%</small></li>`).join("")}</ul>` : '<p class="bv-empty">Nog geen adviezen vastgelegd.</p>'}</article></section>
+    <section class="bv-grid-two"><article class="bv-card"><h3>Koopadviezen</h3>${buys.length ? buys.map(adviceCard).join("") : '<p class="bv-empty">Geen koopadvies nu.</p>'}</article>
+      <article class="bv-card"><h3>Verkoopadviezen</h3>${sells.length ? sells.map(adviceCard).join("") : `<p class="bv-empty">${esc(advice.sellNote || "Geen verkoopadvies nu.")}</p>`}
+        ${sells.length ? `<p class="bv-note">${esc(advice.sellNote)}</p>` : ""}</article></section>
+    <section class="bv-card"><h3>Invoer van de tien bots</h3><p class="bv-note">${esc(advice.inputsNote)}</p>
+      <div class="bv-table-scroll"><table class="bv-table"><thead><tr><th>Bot</th><th>Bijdrage</th><th>Status</th><th>Oordeel</th><th>Munt</th><th>Wat de bot ziet</th></tr></thead><tbody>
+        ${(advice.inputs || []).map((row) => `<tr><td><b style="color:${esc(row.color)}">${esc(row.name)}</b><br><small>${esc(row.role)}</small></td><td>${esc(row.contribution)}</td><td>${esc(row.status)}</td><td>${esc(row.verdict)}</td><td>${row.symbol ? `${esc(row.symbol)}/EUR` : "—"}</td><td class="bv-wrap">${esc(row.headline)}</td></tr>`).join("")}</tbody></table></div></section>`;
+}
+
+export function renderBotViews(data) {
+  if (!data) return;
+  renderBots(data);
+  renderTeams(data);
+  renderAdvice(data);
+}

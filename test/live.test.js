@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { decimal, normalizeOrder, orderBody, placeMarketBuy } from '../lib/bitvavo-order.js';
 import {
-  LIVE_CONFIRM_PHRASE, liveEvidence, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, syncLive, tradingMode
+  LIVE_CONFIRM_PHRASE, liveCaps, liveDailyLossLimit, liveEvidence, liveSpendableEur, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, syncLive, tradingMode
 } from '../lib/live.js';
 import { initialLedger } from '../lib/paper.js';
 import { schedulerDay } from '../lib/cadence.js';
@@ -118,7 +118,7 @@ test('a rejected order returns to paper, records the reason and needs a human re
     return { ok: false, status: 403, json: async () => ({ errorCode: 310 }) };
   };
   const state = { ...readyState(), tradingMode: 'live', cash: 0,
-    position: { symbol: 'BTC', allocation: 5, publishedAt: 1000, units: 0.0005, entry: 10000 } };
+    position: { symbol: 'BTC', allocation: 5, publishedAt: 1000, units: 0.0005, entry: 10000, stop: 9910 } };
   const result = await syncLive(state, { market: { quotes: { BTC: {} } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
   assert.equal(result.status, 'aborted');
   assert.equal(state.tradingMode, 'paper');
@@ -145,15 +145,69 @@ test('an exit is mirrored even while the planner is still rebuilding', async () 
 
 test('the daily loss cap stops live trading before the next order', async () => {
   const state = { ...readyState(), tradingMode: 'live', cash: 0,
-    position: { symbol: 'BTC', allocation: 5, publishedAt: 1000, units: 0.0005, entry: 10000 } };
+    position: { symbol: 'BTC', allocation: 5, publishedAt: 1000, units: 0.0005, entry: 10000, stop: 9910 } };
   state.live = { audit: [], position: null, trades: [{ day: schedulerDay(5000), pnlEur: -0.6, proceedsEur: 4.4, spentEur: 5 }], blocked: null };
   let calls = 0;
-  const result = await syncLive(state, { market: { quotes: { BTC: {} } }, env: ENV, fetcher: async () => { calls += 1; }, now: 5000, waitMs: 0 });
+  const result = await syncLive(state, { market: { quotes: { BTC: {} } }, env: { ...ENV, LIVE_DAILY_LOSS_EUR: '0.5' }, fetcher: async () => { calls += 1; }, now: 5000, waitMs: 0 });
   assert.equal(result.status, 'aborted');
   assert.equal(result.reason, 'daily_loss_cap');
   assert.equal(state.tradingMode, 'paper');
-  assert.equal(calls, 0, 'no exchange call after the cap is hit');
+  assert.equal(calls, 0, 'no exchange call after the explicit cap is hit');
   assert.equal(state.live.blocked.reason, 'daily_loss_cap');
+});
+
+test('no fixed €5 cap: the live order may use the free balance minus the fee reserve', async () => {
+  assert.deepEqual(liveCaps({}), { maxOrderEur: null, dailyLossEur: null, dailyLossPct: 0.1 });
+  assert.equal(liveCaps({ LIVE_MAX_ORDER_EUR: '20' }).maxOrderEur, 20);
+  assert.equal(liveSpendableEur(50, liveCaps()), 49.87);
+  assert.equal(liveSpendableEur(50, liveCaps({ LIVE_MAX_ORDER_EUR: '20' })), 20);
+  assert.equal(liveDailyLossLimit({ day: { baseEur: 50 } }, liveCaps()), 5);
+  const seen = [];
+  const fetcher = async (url, init = {}) => {
+    if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '50', inOrder: '0' }]);
+    if (url.endsWith('/v2/ordersOpen')) return json([]);
+    if ((init.method || 'GET') === 'POST') {
+      const body = JSON.parse(init.body); seen.push(body);
+      return json({ orderId: 'b1', status: 'filled', filledAmount: '0.001', filledAmountQuote: body.amountQuote, feePaid: '0.1', feeCurrency: 'EUR' });
+    }
+    throw Error('unexpected ' + url);
+  };
+  const state = { ...readyState(), tradingMode: 'live', cash: 0,
+    position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.001, entry: 10000, stop: 9910, target: 10500 } };
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  assert.equal(result.status, 'ok');
+  assert.equal(seen[0].amountQuote, '49.87');
+  assert.equal(state.live.position.stop, 9910);
+  assert.ok(state.live.audit.some(entry => entry.type === 'live-buy' && entry.amountQuote === 49.87));
+});
+
+test('a partial paper stake scales to the same share of the free live balance', async () => {
+  const seen = [];
+  const fetcher = async (url, init = {}) => {
+    if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '50', inOrder: '0' }]);
+    if (url.endsWith('/v2/ordersOpen')) return json([]);
+    if ((init.method || 'GET') === 'POST') {
+      const body = JSON.parse(init.body); seen.push(body);
+      return json({ orderId: 'b2', status: 'filled', filledAmount: '0.0008', filledAmountQuote: body.amountQuote, feePaid: '0.1', feeCurrency: 'EUR' });
+    }
+    throw Error('unexpected ' + url);
+  };
+  const state = { ...readyState(), tradingMode: 'live', cash: 10,
+    position: { symbol: 'BTC', allocation: 40, publishedAt: 1000, units: 0.0004, entry: 10000, stop: 9910, target: 10500 } };
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  assert.equal(result.status, 'ok');
+  assert.equal(seen[0].amountQuote, '39.89', '80% paper stake of 49.87 free balance after fee reserve');
+  assert.ok(state.live.audit.some(entry => entry.type === 'live-buy' && entry.paperSharePct === 80));
+});
+
+test('a live buy is skipped when the paper position has no valid stop', async () => {
+  const state = { ...readyState(), tradingMode: 'live', cash: 0,
+    position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.001, entry: 10000 } };
+  const result = await syncLive(state, { market: { quotes: { BTC: {} } }, env: ENV,
+    fetcher: async () => { throw Error('no exchange call expected'); }, now: 2000, waitMs: 0 });
+  assert.equal(result.status, 'skipped');
+  assert.deepEqual(result.blockers, ['stop_missing']);
+  assert.equal(state.live.position, null);
 });
 
 test('stopping is one-way and the summary never hides why live stopped', () => {
@@ -162,8 +216,9 @@ test('stopping is one-way and the summary never hides why live stopped', () => {
   const summary = liveSummary(state, null, ENV);
   assert.equal(summary.mode, 'paper');
   assert.equal(summary.blocked.reason, 'manual_stop');
-  assert.equal(summary.caps.maxOrderEur, 5);
-  assert.equal(summary.caps.dailyLossEur, 0.5);
+  assert.equal(summary.caps.maxOrderEur, null);
+  assert.equal(summary.caps.dailyLossEur, null);
+  assert.equal(summary.caps.dailyLossPct, 0.1);
   assert.equal(LIVE_CONFIRM_PHRASE, 'ACTIEF HANDELEN');
   assert.equal(summary.paperRecord.wins, 0);
 });

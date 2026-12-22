@@ -67,6 +67,14 @@ test("preflight reports a ready account and blocks too-small live orders or a sk
   assert.ok(ready.realExecution.checks.some((check) => check.code === "fees" && check.ok));
   assert.ok(ready.realExecution.checks.some((check) => check.code === "spread" && check.ok));
 
+  const uncapped = await runExecutionPreflight({ state: readyState(), symbol: "SOL",
+    env: { LIVE_TRADING_ENABLED: "1", BITVAVO_API_KEY: "k", BITVAVO_API_SECRET: "s" },
+    now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
+  assert.equal(uncapped.realExecution.ready, true, JSON.stringify(uncapped.realExecution.blockers));
+  assert.equal(uncapped.realExecution.caps.maxOrderEur, null);
+  assert.equal(uncapped.realExecution.fees.maxOrderFeeEur, 0.0125);
+  assert.ok(uncapped.realExecution.checks.some((check) => check.code === "fees" && /vrije EUR-saldo/.test(check.detail)));
+
   const smallCap = await runExecutionPreflight({ state: readyState(), symbol: "SOL", env: { ...env, LIVE_MAX_ORDER_EUR: "0.5" },
     now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
   assert.equal(smallCap.realExecution.ready, false);

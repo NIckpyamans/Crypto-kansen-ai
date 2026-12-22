@@ -2,6 +2,7 @@
 // book, trades, bot log and bottom tabs. This module only reads /api/desk and
 // never places an order or changes the paper register.
 import { renderShadowPortfolios } from "./shadow-ui.js";
+import { renderBotViews } from "./bots-ui.js";
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctSigned = new Intl.NumberFormat("nl-NL", { signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -551,6 +552,7 @@ function renderAll() {
   renderLog(data);
   renderBottom(data);
   renderSystem(data);
+  renderBotViews(data);
   renderScanStatus();
 }
 
@@ -630,7 +632,7 @@ $("#desk-log-filter").addEventListener("change", (event) => {
   if (state.data) renderLog(state.data);
 });
 document.addEventListener("click", (event) => {
-  const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .notify-item[data-symbol]");
+  const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .notify-item[data-symbol], .bv-symbol[data-symbol]");
   if (!button) return;
   const symbol = button.dataset.symbol;
   if (!symbol || symbol === state.symbol) return;
@@ -675,6 +677,7 @@ document.querySelectorAll("[data-desk-tab]").forEach((button) => button.addEvent
   renderBottom(state.data);
 }));
 $("#refresh").addEventListener("click", () => loadDesk({ fresh: true }));
+window.addEventListener("desk:render", () => { if (state.data) renderBotViews(state.data); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadDesk({ fresh: true }); });
 setInterval(() => { if (!document.hidden) loadDesk({ fresh: false }); }, 20000);
 setInterval(tick, 1000);

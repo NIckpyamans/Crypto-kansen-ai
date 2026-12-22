@@ -10,7 +10,7 @@ import {requireOwner} from './lib/security.js';
 const db=new DatabaseSync(process.env.PAPER_DB || 'paper.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)');
 db.prepare('INSERT OR IGNORE INTO ledger VALUES (1, ?)').run(JSON.stringify(initialLedger()));
-const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/shadow-ui.js':'shadow-ui.js','/styles.css':'styles.css'};
+const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/shadow-ui.js':'shadow-ui.js','/bots-ui.js':'bots-ui.js','/styles.css':'styles.css'};
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');

@@ -33,6 +33,18 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.selected, "BTC");
     assert.equal(desk.agents.length, 10);
     assert.equal(desk.agents.some((agent) => "action" in agent), false);
+    assert.equal(desk.collaboration.coordinator.name, "ORKEST");
+    assert.equal(desk.collaboration.teams.length, 3);
+    assert.equal(desk.collaboration.solo.length, 2);
+    assert.equal(desk.collaboration.assignments.length, 10);
+    assert.equal(desk.collaboration.charts.activity.length, 10);
+    assert.equal(desk.collaboration.charts.matrix.cells.length, 45);
+    assert.equal(desk.advice.advisor.name, "REGIE");
+    assert.equal(desk.advice.orderPlaced, false);
+    assert.equal(desk.advice.readOnly, true);
+    assert.equal(desk.advice.inputs.length, 10);
+    assert.ok(Array.isArray(desk.advice.buyAdvices) && Array.isArray(desk.advice.sellAdvices));
+    assert.equal(desk.health.advice.writeOk, false);
     assert.deepEqual(desk.warnings, ["persistent_store_missing"]);
     assert.equal(desk.warning, "persistent_store_missing");
     assert.equal(desk.consensus.verdict, "BLOCKED");

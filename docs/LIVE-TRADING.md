@@ -24,7 +24,14 @@ echte marktverkoop:
 
 1. De paperbot publiceert een koopzone en vult die op een verse bied/laatprijs.
 2. Zodra het register een positie heeft, plaatst de live-laag één marktkoop met
-   `amountQuote` = de fictieve inleg, begrensd door `LIVE_MAX_ORDER_EUR`.
+   `amountQuote` = het aandeel van de papierinleg in het papiersaldo, toegepast
+   op je vrije EUR-saldo min een kleine kostenmarge (0,25%). Zet de paperbot
+   alles in, dan gebruikt de live-order dus bijna je hele vrije saldo. Zet de
+   paperbot 80% in, dan gebruikt de live-order 80% van je vrije saldo. De
+   papierbot rekent met maximaal 2% risico per trade en een harde stop. De order
+   is daarnaast begrensd door `LIVE_MAX_ORDER_EUR` als je die instelt. Er is
+   geen vast plafond van €5. Heeft de papieren positie geen geldige stop onder
+   de instap, dan plaatst de live-laag geen koop.
 3. De werkelijke vulling (aantal, bedrag, kosten, order-id) staat in het
    live-log en in `state.live`. De paperposities en het paperregister worden
    **niet** herschreven; die blijven het beslissingsregister.
@@ -34,8 +41,9 @@ echte marktverkoop:
 
 Er worden geen stop-loss- of take-profitorders op de beurs geplaatst. De stop is
 dus alleen actief zolang de minuutplanner loopt: staat de bot stil, dan staat je
-positie op Bitvavo zonder stop. Houd daar rekening mee en gebruik een bedrag dat
-je kunt missen.
+positie op Bitvavo zonder stop. Een plotselinge koerssprong (gap) of een
+stilstaande planner kan meer verlies geven dan het geplande stopverlies van
+ongeveer 1,5% van de inzet. Gebruik daarom alleen geld dat je kunt missen.
 
 ## Voorwaarden voordat actief aangaat
 
@@ -52,11 +60,16 @@ je kunt missen.
 | Bitvavo-rekening | vrij EUR-saldo, geen open orders, en geen munten van dezelfde munt die de bot niet zelf kocht |
 | Bevestiging | de zin `ACTIEF HANDELEN` in het dashboard |
 
-Limieten (optioneel te verlagen via omgevingsvariabelen):
+Limieten (alle optioneel; standaard volgt de inzet de papierbot en je saldo):
 
-- `LIVE_MAX_ORDER_EUR` — maximum per marktkoop, standaard 5, hard maximum 50.
-- `LIVE_DAILY_LOSS_EUR` — dagverliesplafond op afgeronde live-trades, standaard
-  0,50, hard maximum 25. Bij overschrijding stopt de modus vóór de volgende order.
+- `LIVE_MAX_ORDER_EUR` — eigen maximum per marktkoop. Standaard niet ingesteld:
+  dan mag één order je hele vrije EUR-saldo gebruiken, min 0,25% kostenmarge.
+  Zet deze variabele alleen als je zelf een lager plafond wilt.
+- `LIVE_DAILY_LOSS_EUR` — dagverliesplafond in euro op afgeronde live-trades.
+  Standaard niet ingesteld; dan geldt `LIVE_DAILY_LOSS_PCT`.
+- `LIVE_DAILY_LOSS_PCT` — dagverliesplafond als percentage van je vrije
+  EUR-saldo aan het begin van de live handelsdag, standaard 10%. Bij
+  overschrijding stopt de modus vóór de volgende order.
 
 Het standaardtarief voor EUR-markten is 0,25% taker (marktorder) en 0,15% maker
 (limietorder die in het orderboek blijft) per kant. De paperbot rekent met 0,25%
@@ -106,7 +119,9 @@ echte API. Doe de eerste keer dit:
 2. Zet Actief aan en wacht op de eerste `live-buy` in het live-log. Controleer in
    Bitvavo of de order bestaat en of het bedrag klopt.
 3. Controleer bij het sluiten de `live-sell` en het werkelijke resultaat.
-4. Zet daarna pas `LIVE_MAX_ORDER_EUR` hoger als je het gedrag vertrouwt.
+4. Stel daarna pas je eigen inzet in: standaard volgt de order de papierbot en
+   je vrije EUR-saldo. Met `LIVE_MAX_ORDER_EUR` kun je een lager plafond zetten
+   of het tijdelijk terugzetten.
 
 ## Wat het bewust niet doet
 

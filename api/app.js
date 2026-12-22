@@ -10,6 +10,7 @@ const files = {
   "insights-ui.js": ["insights-ui.js", "text/javascript; charset=utf-8"],
   "desk-extra-ui.js": ["desk-extra-ui.js", "text/javascript; charset=utf-8"],
   "extra-ui.js": ["extra-ui.js", "text/javascript; charset=utf-8"],
+  "next-ui.js": ["next-ui.js", "text/javascript; charset=utf-8"],
   "styles.css": ["styles.css", "text/css; charset=utf-8"]
 };
 

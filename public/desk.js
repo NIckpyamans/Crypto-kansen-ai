@@ -6,6 +6,7 @@ import { renderBotViews } from "./bots-ui.js";
 import { renderInsights } from "./insights-ui.js";
 import { renderDeskExtras } from "./desk-extra-ui.js";
 import { renderExtraUi } from "./extra-ui.js";
+import { renderNextUi } from "./next-ui.js";
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctSigned = new Intl.NumberFormat("nl-NL", { signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -563,6 +564,7 @@ function renderAll() {
   renderInsights(data);
   renderDeskExtras(data);
   renderExtraUi(data);
+  renderNextUi(data);
   renderScanStatus();
 }
 

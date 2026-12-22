@@ -2,7 +2,11 @@ import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
-import { syncLive } from "../lib/live.js";
+import { syncLive, liveCaps, stopLive } from "../lib/live.js";
+import { readOrderBook } from "../lib/bitvavo-order.js";
+import { updateExecutionPolicyTrial } from "../lib/execution-chooser.js";
+import { updateLiveDryRun } from "../lib/live-dry-run.js";
+import { auditOrderJournal } from "../lib/order-journal-audit.js";
 import { deliverCronAlerts } from "../lib/alert-delivery.js";
 import { collectMarket } from "../lib/market.js";
 import { updateVolatilityBrake } from "../lib/volatility-brake.js";
@@ -70,6 +74,18 @@ export default async function handler(request, response) {
     next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
     next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
     next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed });
+    // Uitvoeringsproef, orderquarantaine en de live-spiegelmodus draaien vóór
+    // de echte livehandel. De dry-run verstuurt nooit een order.
+    const activeSymbol = next.position?.symbol || next.pending?.symbol || next.live?.position?.symbol || next.executionTrial?.pending?.symbol || null;
+    let orderBook = null;
+    if (activeSymbol) {
+      try { orderBook = await readOrderBook({ market: `${activeSymbol}-EUR`, now: evaluatedAt }); } catch { /* orderboek optioneel */ }
+    }
+    next.executionPolicyTrial = updateExecutionPolicyTrial(next.executionPolicyTrial, { portfolio: next,
+      quote: market.quotes?.[activeSymbol] || null, orderBook, market, now: evaluatedAt, env: process.env }).trial;
+    const journalAudit = await auditOrderJournal({ state: next, env: process.env, fetcher: fetch, now: evaluatedAt });
+    if (journalAudit.blocked && next.tradingMode === "live") stopLive(next, "order_journal_quarantine", evaluatedAt, liveCaps(process.env, next.live?.limitOverride));
+    next.liveDryRun = (await updateLiveDryRun(next.liveDryRun, { state: next, market, orderBook, env: process.env, fetcher: fetch, now: evaluatedAt })).state;
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

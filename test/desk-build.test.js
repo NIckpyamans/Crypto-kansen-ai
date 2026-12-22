@@ -30,6 +30,16 @@ test("buildDesk combines consensus, track record, health and warnings without Re
   try {
     const desk = await buildDesk({ symbol: "BTC", now: NOW, fetcher: async (url) => fakeBitvavo(url) });
     assert.equal(desk.readOnly, true);
+    assert.ok(desk.actionCenter && Array.isArray(desk.actionCenter.items));
+    assert.equal(desk.orderJournal.blocked, false);
+    assert.equal(desk.executionPolicy.items.length, 0);
+    assert.equal(desk.paperFillModel.orderPlaced, false);
+    assert.ok(Array.isArray(desk.tradePlanner.items));
+    assert.ok(desk.trialPromotion && Array.isArray(desk.trialPromotion.items));
+    assert.equal(desk.portfolioRisk.readOnly, true);
+    assert.equal(desk.liveDryRun.last, null);
+    assert.ok(Array.isArray(desk.advicePassports.items));
+    assert.equal(typeof desk.adviceRegime.summary, "string");
     assert.equal(desk.selected, "BTC");
     assert.equal(desk.agents.length, 10);
     assert.equal(desk.agentFlow.length, 10);

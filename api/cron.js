@@ -5,6 +5,8 @@ import { advancePaperTrial } from "../lib/engine.js";
 import { syncLive } from "../lib/live.js";
 import { deliverCronAlerts } from "../lib/alert-delivery.js";
 import { collectMarket } from "../lib/market.js";
+import { updateVolatilityBrake } from "../lib/volatility-brake.js";
+import { updateDecisionEvidence } from "../lib/decision-evidence.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
 import { shadowNeedsMarket, shadowTrackedSymbols, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
@@ -59,6 +61,8 @@ export default async function handler(request, response) {
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);
+    next.volatilityBrake = updateVolatilityBrake(next.volatilityBrake, { market, state: next, now: evaluatedAt }).volatilityBrake;
+    next.decisionEvidence = updateDecisionEvidence(next.decisionEvidence, { state: next, now: evaluatedAt }).decisionEvidence;
     updateResearch(next, state, market, evaluatedAt);
     updateFocusResearch(next, market, evaluatedAt);
     const entryAllowed = !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
@@ -87,6 +91,7 @@ export default async function handler(request, response) {
     // Never throws and never blocks the paper cycle; alertState rides along.
     const alerted = await deliverCronAlerts(next, { now: evaluatedAt });
     next.alertState = alerted.state.alertState;
+    if (alerted.state.weeklyReportAt) next.weeklyReportAt = alerted.state.weeklyReportAt;
     next.alertDelivery = recordAlertDelivery(next.alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;

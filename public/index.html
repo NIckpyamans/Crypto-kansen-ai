@@ -36,6 +36,7 @@
           <p id="desk-error" class="desk-error" role="alert"></p>
           <p id="desk-warning" class="desk-warning" role="status"></p>
           <section class="desk-card desk-delta-card" aria-label="Wat is er veranderd"><div id="desk-delta"></div></section>
+          <section class="desk-card desk-brain-card" aria-label="Live AI-brein: bronnen opzuigen en info verdelen"><div id="extra-brain"></div></section>
           <div id="desk-markets" class="desk-markets" aria-label="Live markten"></div>
 
           <div class="desk-main">
@@ -105,6 +106,12 @@
           </section>
           <section class="desk-card desk-extra-card" aria-label="Leren, kosten en bewaking">
             <div id="extra-insights"></div>
+          </section>
+          <section class="desk-card desk-extra-card" aria-label="Datapoort, stress en eigen regels">
+            <div id="extra-safety"></div>
+          </section>
+          <section class="desk-card desk-extra-card" aria-label="Eerlijke ranglijst en weekrapport">
+            <div id="extra-learning"></div>
           </section>
 
           <section class="desk-card desk-track-card" aria-label="Staat van dienst van de bots">
@@ -186,6 +193,17 @@
           <input id="mode-phrase" autocomplete="off" spellcheck="false" />
           <p id="mode-dead-man" role="status"></p>
           <p id="mode-log"></p>
+          <h3>Eigen live-grenzen</h3>
+          <p class="notice">Optionele eigen grenzen; leeg laten gebruikt de omgevingsinstelling. Wijzigen vraagt de zin <code>GRENZEN WIJZIGEN</code>. De bot gebruikt deze grenzen bij elke nieuwe orde en in de risicocontrole.</p>
+          <div class="extra-row limit-row">
+            <label>Max order (€)<input id="limit-maxOrderEur" inputmode="decimal" placeholder="standaard" /></label>
+            <label>Dagverlies (€)<input id="limit-dailyLossEur" inputmode="decimal" placeholder="standaard" /></label>
+            <label>Risico per trade (€)<input id="limit-maxRiskEur" inputmode="decimal" placeholder="standaard" /></label>
+            <label>Herstelpauze (u)<input id="limit-recoveryPauseHours" inputmode="decimal" placeholder="standaard" /></label>
+            <button type="button" id="live-limits-save">Grenzen opslaan</button>
+            <button type="button" id="live-limits-reset">Terug naar standaard</button>
+          </div>
+          <p id="live-limits-status" role="status"></p>
           <h3>Live handelslogboek</h3>
           <p class="notice">Elke echte order met order-id, bedrag, kosten, vulprijs en resultaat, plus de koppeling met de papertrade. Alleen-lezen; export als CSV voor je administratie.</p>
           <button type="button" id="export-live-log">Download live handelslog (CSV)</button>
@@ -299,6 +317,7 @@
 
       <section id="view-advice" class="bot-view" hidden aria-label="Handelsadvies">
         <div id="advice-overview" class="bot-page"></div>
+        <div id="advice-extra" class="bot-page"></div>
       </section>
 
       <section id="view-history" class="panel" hidden aria-label="Handelingen">

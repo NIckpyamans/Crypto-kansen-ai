@@ -77,7 +77,8 @@ test("the paper engine attaches a review to each new trade event, including reje
   assert.equal(closedEvent.botReview.eventType, "closed");
   assert.match(closedEvent.botReview.supporters.find((bot) => bot.id === "exit").reason, /winstdoel bereikt/);
 
-  const rejected = advancePaperTrial(state, market({ candidates: [candidate({ symbol: "XRP" })] }), NOW);
+  const rejected = advancePaperTrial(state, market({ candidates: [candidate({ symbol: "XRP" })],
+    quotes: { SOL: { symbol: "SOL", bid: 100, ask: 100.1, at: NOW }, XRP: { symbol: "XRP", bid: 100, ask: 100.1, at: NOW } } }), NOW);
   const rejectedEvent = rejected.events.find((event) => event.type === "signal-rejected");
   assert.ok(rejectedEvent?.botReview);
   assert.ok(rejectedEvent.botReview.blockers.some((bot) => bot.id === "risk" && /afgewezen/.test(bot.reason)));

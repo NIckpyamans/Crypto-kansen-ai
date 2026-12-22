@@ -129,7 +129,7 @@ test('a rejected order returns to paper, records the reason and needs a human re
   };
   const state = { ...readyState(), tradingMode: 'live', cash: 0,
     position: { symbol: 'BTC', allocation: 5, publishedAt: 1000, units: 0.0005, entry: 10000, stop: 9910 } };
-  const result = await syncLive(state, { market: { quotes: { BTC: {} } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
   assert.equal(result.status, 'aborted');
   assert.equal(state.tradingMode, 'paper');
   assert.equal(state.live.blocked.reason, 'bitvavo_error_310');

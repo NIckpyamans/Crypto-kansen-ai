@@ -208,10 +208,30 @@ per UTC-dag) staat in de meldingenkaart en gaat mee in dezelfde uitgaande meldin
   door. Te veel slippage of te weinig diepte blokkeert de koop en stopt de
   livehandel met `slippage_too_high` of `insufficient_depth`. Een exit wordt
   hierdoor nooit geblokkeerd; de controle wordt alleen gelogd.
-- **Limietorders**: alleen als aparte papieren proefvariant (`lib/limit-order-trial.js`):
-  een rustende limietorder onder de laatprijs in de koopzone, vult op een lagere
-  koers, rekent 0,15% makerkosten en verloopt na 30 minuten. De live-laag
-  gebruikt nog steeds marktorders.
+- **Limietorders**: de officiële paperbot en de standaard live-laag gebruiken
+  marktorders. Daarnaast bestaat de papieren proefvariant
+  (`lib/limit-order-trial.js`) en een kleine echte proef met
+  `LIVE_LIMIT_ENTRY=1` (één rustende limietkoop onderin de koopzone,
+  `LIVE_LIMIT_ENTRY_MAX_EUR` standaard €10, `LIVE_LIMIT_ENTRY_TTL_MINUTES`
+  standaard 30). Bij een vulling volgt de normale beschermende stop; bij afloop
+  of een gesloten paperpositie wordt de order geannuleerd. De proef legt per
+  geval de gemiste koersbeweging en het bespaarde bedrag vast; pas na 10
+  gevallen wordt breder gebruik overwogen.
+- **Datapoort, verwachtingswaarde en volatiliteitsrem**: vóór een nieuwe live
+  instap controleert de bot versheid, spread, kaarsen en de tweede bron (Kraken),
+  de verwachtingswaarde na kosten (minimaal 10 papertrades) en desgewenst de
+  volatiliteitsrem (`LIVE_VOLATILITY_BRAKE=1`, `VOLATILITY_ATR_RATIO`,
+  `VOLATILITY_ATR_PCT`, `VOLATILITY_BTC_MOVE_PCT`). Een blokkade geeft status
+  `skipped` en zet de livehandel niet uit; open posities en verkopen lopen
+  altijd door. Eigen grenzen uit het dashboard (`ledger.live.limitOverride`,
+  actie `live_limits` met de zin `GRENZEN WIJZIGEN`) gaan boven de
+  omgevingsvariabelen en gelden bij elke order en risicocontrole.
+- **Buitenwacht met acties**: standaard controleert de buitenwacht alleen. Met
+  `WATCHDOG_ACTIONS=1` plaatst zij een ontbrekende beschermende stop, annuleert
+  zij een verlopen limietorder of start na `WATCHDOG_EXIT_AFTER_MIN` minuten
+  planneruitval een nooduitstap via de bestaande orderlaag; alles wordt gelogd.
+  Gevaarlijke handelingen vragen een getypte zin en staan in het
+  eigenaarslogboek (`ledger.ownerActions`).
 - **Meerdere posities tegelijk**: alleen als aparte papieren proefvariant
   (`lib/multi-position-trial.js`), maximaal drie posities met 1% risico per
   positie en 2% totaal. De paperbot en de live-laag houden één positie aan. Het
@@ -293,8 +313,9 @@ echte API. Doe de eerste keer dit:
 - Geen opnames, geen overdrachten, geen opzeggen van jouw orders.
 - Geen hefboom, margin, short of opties.
 - Geen echte handel zonder `LIVE_TRADING_ENABLED=1`, bewezen paperwinst (minstens 10 trades en 95%-band boven €0), spread onder 0,3% én de bevestigingszin.
-- Geen limietorders of meerdere liveposities: die bestaan alleen als papieren
-  proefvariant.
+- Geen meerdere liveposities. Limietorders bestaan alleen als papieren
+  proefvariant en als kleine live proef met `LIVE_LIMIT_ENTRY=1`; de officiële
+  paperbot en de standaard live-laag gebruiken marktorders.
 - Geen inhaalslag: een gemiste order wordt niet later alsnog geplaatst.
 - Geen garantie op winst. Het paperregister in dit project laat tot nu toe
   verliezen zien; de app toont dat aantal bij de schakelaar zodat je het ziet

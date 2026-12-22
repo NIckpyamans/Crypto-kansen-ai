@@ -288,10 +288,15 @@ async function runModeAction(kind) {
       : 'Vraag de status van de openstaande order bij Bitvavo op en boek deze veilig af.';
     if (!window.confirm(message)) return;
   }
+  const phraseNeeded = kind === 'emergency_exit' ? 'NOODUITSTAP' : 'ORDER HERSTELLEN';
+  const typed = window.prompt(`Typ ${phraseNeeded} om deze handeling te bevestigen:`);
+  if (String(typed || '').trim().toUpperCase() !== phraseNeeded) {
+    if (status) status.textContent = `Actie geannuleerd: typ ${phraseNeeded} precies over.`;
+    return;
+  }
   if (status) status.textContent = 'Bezig…';
   try {
-    const body = kind === 'emergency_exit' ? { action: kind, confirm: true }
-      : { action: kind, ...(uncertain ? { confirmNoFill: true } : {}) };
+    const body = { action: kind, phrase: phraseNeeded, ...(kind === 'emergency_exit' ? { confirm: true } : (uncertain ? { confirmNoFill: true } : {})) };
     const response = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
     const data = await response.json().catch(() => ({}));
     const result = data.action || {};

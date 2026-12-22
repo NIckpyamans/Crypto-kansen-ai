@@ -1,10 +1,12 @@
-import { requireOwner } from "../lib/security.js";
+import { requireOwner, verifyOwnerPassword } from "../lib/security.js";
 import { initialLedger } from "../lib/paper.js";
 import { acquirePaperLock, loadState, releasePaperLock, saveState, storeAvailable } from "../lib/store.js";
-import { LIVE_CONFIRM_PHRASE, livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
+import { livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
 import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js";
 import { alertChannels, deliverAlerts } from "../lib/alert-delivery.js";
 import { normalizeAlertPreferences, summarizeAlertPreferences, updateAlertPreferences } from "../lib/alert-preferences.js";
+import { recordAlertFeedback, summarizeAlertQuality } from "../lib/alert-quality.js";
+import { checkStepUp, liveLimitsFromBody, originFromRequest, recordOwnerAction, summarizeOwnerActions } from "../lib/owner-actions.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -24,13 +26,25 @@ function readBody(request) {
 export default async function handler(request, response) {
   if (!requireOwner(request, response)) return;
   response.setHeader("Cache-Control", "private, no-store");
+
+  // Schermvergrendeling: wachtwoord opnieuw laten controleren zonder de
+  // paperlock of het papierregister te raken. Dit werkt ook zonder Redis.
+  if (request.method === "POST") {
+    if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
+    const early = readBody(request);
+    if (early.action === "unlock") {
+      const ok = verifyOwnerPassword(early.password);
+      return response.status(ok ? 200 : 403).json({ action: { type: "unlock", ok } });
+    }
+  }
   if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
 
   if (request.method === "GET") {
     try {
       const state = await loadState(initialLedger);
       const preflight = await livePreflight();
-      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live" });
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        ownerActions: summarizeOwnerActions(state) });
     } catch (error) {
       return response.status(503).json({ error: "state_unavailable", message: error.message });
     }
@@ -39,10 +53,7 @@ export default async function handler(request, response) {
   if (request.method !== "POST") return response.status(405).json({ error: "method_not_allowed" });
   if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
   const body = readBody(request);
-  const action = body.action === "emergency_exit" ? "emergency_exit"
-    : body.action === "recover_order" ? "recover_order"
-    : body.action === "test_alert" ? "test_alert"
-    : body.action === "alert_preferences" ? "alert_preferences" : null;
+  const action = ["emergency_exit", "recover_order", "test_alert", "alert_preferences", "notification_feedback", "live_limits"].includes(body.action) ? body.action : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
   if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
 
@@ -60,17 +71,24 @@ export default async function handler(request, response) {
   const lock = await acquirePaperLock();
   if (!lock) return response.status(409).json({ error: "paper_cycle_busy", message: "De minuutcontrole houdt het register vast; probeer het zo opnieuw." });
   const now = Date.now();
+  const origin = originFromRequest(request);
   try {
     const state = await loadState(initialLedger);
 
     if (action === "emergency_exit") {
-      if (body.confirm !== true) return response.status(400).json({ error: "confirmation_required", action });
+      const stepUp = checkStepUp("emergency_exit", body);
+      if (body.confirm !== true || !stepUp.ok) {
+        return response.status(400).json({ error: "confirmation_required", action, phrase: stepUp.expected });
+      }
       const result = await emergencyExitLive(state, { now });
-      if (result.status === "no_position") return response.status(409).json({ error: "no_live_position", message: "Er is geen gevolgde live-positie om te verkopen." });
+      if (result.status === "no_position") return response.status(409).json({ error: "no_live_position",
+        message: "Er is geen gevolgde live-positie om te verkopen." });
+      recordOwnerAction(state, { action: "emergency_exit", ok: result.status === "ok",
+        detail: result.status === "ok" ? "positie verkocht" : (result.reason || result.status), origin }, now);
       await saveState(state, lock);
       const preflight = await livePreflight();
-      return response.status(result.status === "ok" ? 200 : 409).json({ ...liveSummary(state, preflight),
-        liveTradingEnabled: tradingMode(state) === "live", action: { type: "emergency_exit", ...result } });
+      return response.status(result.status === "ok" ? 200 : 409).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "emergency_exit", ...result }, ownerActions: summarizeOwnerActions(state) });
     }
     if (action === "alert_preferences") {
       const patch = body.preferences && typeof body.preferences === "object" ? body.preferences : {};
@@ -85,32 +103,63 @@ export default async function handler(request, response) {
       return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
         action: { type: "alert_preferences", changed: result.changed, ...summarizeAlertPreferences(state.alertPreferences, now) } });
     }
+    if (action === "notification_feedback") {
+      const kind = String(body.kind || "").trim();
+      const feedback = [body.feedback, body.feedbackAction].find((value) => ["opened", "acted", "dismissed"].includes(value)) || null;
+      const result = recordAlertFeedback(state.alertQuality, { kind, notificationId: body.notificationId || null, action: feedback, at: now });
+      if (!result.changed) return response.status(400).json({ error: "invalid_feedback" });
+      state.alertQuality = result.alertQuality;
+      await saveState(state, lock);
+      return response.status(200).json({ action: { type: "notification_feedback", kind, feedback, changed: true },
+        alertQuality: summarizeAlertQuality(state.alertQuality, { now }) });
+    }
+    if (action === "live_limits") {
+      const stepUp = checkStepUp("live_limits", body);
+      if (!stepUp.ok) return response.status(400).json({ error: "confirmation_required", action, phrase: stepUp.expected });
+      const result = liveLimitsFromBody(body, state.live?.limitOverride || null);
+      if (!result.changed && result.rejected.length) return response.status(400).json({ error: "invalid_limits", rejected: result.rejected });
+      state.live ||= { audit: [], position: null, trades: [], blocked: null };
+      if (Object.keys(result.limits).length) state.live.limitOverride = result.limits; else delete state.live.limitOverride;
+      recordOwnerAction(state, { action: "live_limits", ok: true,
+        detail: result.changed ? `aangepast: ${Object.keys(result.limits).join(", ") || "terug naar standaard"}` : "geen wijziging", origin }, now);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "live_limits", changed: result.changed, rejected: result.rejected, limits: result.limits },
+        ownerActions: summarizeOwnerActions(state) });
+    }
     if (action === "recover_order") {
+      const stepUp = checkStepUp("recover_order", body);
+      if (!stepUp.ok) return response.status(400).json({ error: "confirmation_required", action, phrase: stepUp.expected });
       const result = await recoverOrderOnDemand(state, { now, confirmNoFill: body.confirmNoFill === true });
+      recordOwnerAction(state, { action: "recover_order", ok: result.status !== "failed" && result.status !== "error",
+        detail: result.status, origin }, now);
       await saveState(state, lock);
       const preflight = await livePreflight();
       return response.status(200).json({ ...liveSummary(state, preflight),
-        liveTradingEnabled: tradingMode(state) === "live", action: { type: "recover_order", ...result } });
+        liveTradingEnabled: tradingMode(state) === "live", action: { type: "recover_order", ...result },
+        ownerActions: summarizeOwnerActions(state) });
     }
 
     // Stopping is always one click and never blocked.
     if (mode === "paper") {
       if (tradingMode(state) === "live") stopLive(state, "manual_stop", now);
       else state.tradingMode = "paper";
+      recordOwnerAction(state, { action: "mode_paper", ok: true, detail: "handel naar papier", origin }, now);
       await saveState(state, lock);
-      return response.status(200).json({ ...liveSummary(state), liveTradingEnabled: false });
+      return response.status(200).json({ ...liveSummary(state), liveTradingEnabled: false, ownerActions: summarizeOwnerActions(state) });
     }
 
-    if (String(body.phrase || "").trim().toUpperCase() !== LIVE_CONFIRM_PHRASE) {
-      return response.status(400).json({ error: "confirmation_required", phrase: LIVE_CONFIRM_PHRASE });
-    }
+    const stepUp = checkStepUp("live_start", body);
+    if (!stepUp.ok) return response.status(400).json({ error: "confirmation_required", phrase: stepUp.expected });
     const blockers = readinessBlockers({ state });
     const preflight = await livePreflight();
     blockers.push(...preflightBlockers(preflight));
     if (blockers.length) return response.status(409).json({ error: "not_ready", blockers, preflight });
     startLive(state, now);
+    recordOwnerAction(state, { action: "mode_live", ok: true, detail: "handel naar live", origin }, now);
     await saveState(state, lock);
-    return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: true });
+    return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: true, ownerActions: summarizeOwnerActions(state) });
   } catch (error) {
     return response.status(503).json({ error: "mode_change_failed", message: error.message });
   } finally {

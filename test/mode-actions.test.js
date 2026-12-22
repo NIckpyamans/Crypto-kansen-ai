@@ -73,7 +73,7 @@ test("POST /api/mode emergency_exit requires confirmation, refuses without a tra
     const missing = await idle.call("POST", { action: "emergency_exit" });
     assert.equal(missing.statusCode, 400);
     assert.equal(missing.body.error, "confirmation_required");
-    const none = await idle.call("POST", { action: "emergency_exit", confirm: true });
+    const none = await idle.call("POST", { action: "emergency_exit", confirm: true, phrase: "NOODUITSTAP" });
     assert.equal(none.statusCode, 409);
     assert.equal(none.body.error, "no_live_position");
     assert.equal(idle.bitvavoCalls.some((call) => call.method !== "GET"), false);
@@ -92,7 +92,7 @@ test("POST /api/mode emergency_exit requires confirmation, refuses without a tra
     throw Error("unexpected Bitvavo call " + method + " " + url);
   });
   try {
-    const response = await env.call("POST", { action: "emergency_exit", confirm: true });
+    const response = await env.call("POST", { action: "emergency_exit", confirm: true, phrase: "NOODUITSTAP" });
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.action.status, "ok");
     assert.equal(response.body.mode, "paper");
@@ -119,14 +119,14 @@ test("POST /api/mode recover_order clears an uncertain order only after confirma
       status: "unknown", uncertain: true, amount: 5, createdAt: 1000, at: 1000 } } };
   const pending = harness(uncertainState, () => { throw Error("no Bitvavo order expected"); });
   try {
-    const ask = await pending.call("POST", { action: "recover_order" });
+    const ask = await pending.call("POST", { action: "recover_order", phrase: "ORDER HERSTELLEN" });
     assert.equal(ask.statusCode, 200);
     assert.equal(ask.body.action.status, "uncertain");
     assert.equal(ask.body.action.requiresConfirmation, true);
     assert.equal(pending.stored().live.pendingOrder.orderId, null);
     assert.equal(pending.bitvavoCalls.some((call) => call.url.includes("/v2/order?") || (call.method === "POST" && call.url.endsWith("/v2/order"))), false);
 
-    const cleared = await pending.call("POST", { action: "recover_order", confirmNoFill: true });
+    const cleared = await pending.call("POST", { action: "recover_order", confirmNoFill: true, phrase: "ORDER HERSTELLEN" });
     assert.equal(cleared.statusCode, 200);
     assert.equal(cleared.body.action.status, "cleared");
     assert.equal(pending.stored().live.pendingOrder, undefined);
@@ -144,7 +144,7 @@ test("POST /api/mode recover_order clears an uncertain order only after confirma
     throw Error("unexpected Bitvavo call " + method + " " + url);
   });
   try {
-    const recovered = await filled.call("POST", { action: "recover_order" });
+    const recovered = await filled.call("POST", { action: "recover_order", phrase: "ORDER HERSTELLEN" });
     assert.equal(recovered.statusCode, 200);
     assert.equal(recovered.body.action.status, "recovered");
     const saved = filled.stored();
@@ -170,13 +170,61 @@ test("POST /api/mode recover_order clears an uncertain order only after confirma
     throw Error("unexpected Bitvavo call " + method + " " + url);
   });
   try {
-    const response = await check.call("POST", { action: "recover_order", confirmNoFill: true });
+    const response = await check.call("POST", { action: "recover_order", confirmNoFill: true, phrase: "ORDER HERSTELLEN" });
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.action.status, "recovered");
     assert.ok(check.bitvavoCalls.some((call) => call.method === "GET" && call.url.includes("/v2/order?")), "asks Bitvavo even with confirmNoFill");
     assert.equal(check.stored().live.position.units, 0.0005);
     assert.ok(check.stored().live.audit.some((entry) => entry.type === "order-recovery-cleared") === false);
   } finally { check.restore(); }
+});
+
+test("POST /api/mode live_limits requires the typed phrase, applies bounded limits and logs the owner action", async () => {
+  const env = harness(ready(), (method, url) => {
+    throw Error("unexpected Bitvavo call " + method + " " + url);
+  });
+  try {
+    const missing = await env.call("POST", { action: "live_limits", maxOrderEur: 2 });
+    assert.equal(missing.statusCode, 400);
+    assert.equal(missing.body.error, "confirmation_required");
+    assert.equal(missing.body.phrase, "GRENZEN WIJZIGEN");
+    const invalid = await env.call("POST", { action: "live_limits", phrase: "GRENZEN WIJZIGEN", maxOrderEur: -1 });
+    assert.equal(invalid.statusCode, 400);
+    assert.equal(invalid.body.error, "invalid_limits");
+    const saved = await env.call("POST", { action: "live_limits", phrase: "GRENZEN WIJZIGEN", maxOrderEur: "2", dailyLossEur: 1.5 });
+    assert.equal(saved.statusCode, 200);
+    assert.equal(saved.body.action.changed, true);
+    assert.equal(saved.body.caps.maxOrderEur, 2);
+    assert.equal(saved.body.caps.dailyLossEur, 1.5);
+    assert.deepEqual(env.stored().live.limitOverride, { maxOrderEur: 2, dailyLossEur: 1.5 });
+    assert.ok(env.stored().ownerActions.some((row) => row.action === "live_limits" && row.ok === true));
+    const reset = await env.call("POST", { action: "live_limits", phrase: "GRENZEN WIJZIGEN", reset: true });
+    assert.equal(reset.statusCode, 200);
+    assert.equal(reset.body.action.changed, true);
+    assert.equal(reset.body.caps.maxOrderEur, null);
+    assert.equal(env.stored().live.limitOverride, undefined);
+  } finally { env.restore(); }
+});
+
+test("POST /api/mode notification_feedback stores alert quality and unlock rechecks the owner password without the ledger", async () => {
+  const env = harness(ready(), (method, url) => { throw Error("unexpected Bitvavo call " + method + " " + url); });
+  try {
+    const bad = await env.call("POST", { action: "notification_feedback", kind: "scout_chance", feedback: "unknown" });
+    assert.equal(bad.statusCode, 400);
+    const ok = await env.call("POST", { action: "notification_feedback", kind: "scout_chance", feedback: "dismissed", notificationId: "n1" });
+    assert.equal(ok.statusCode, 200);
+    assert.equal(ok.body.action.changed, true);
+    assert.equal(env.stored().alertQuality.kinds.scout_chance.dismissed, 1);
+    assert.equal(ok.body.alertQuality.totals.dismissed, 1);
+    const before = env.stored();
+    const wrong = await env.call("POST", { action: "unlock", password: "wrong" });
+    assert.equal(wrong.statusCode, 403);
+    assert.equal(wrong.body.action.ok, false);
+    const right = await env.call("POST", { action: "unlock", password: "test" });
+    assert.equal(right.statusCode, 200);
+    assert.equal(right.body.action.ok, true);
+    assert.deepEqual(env.stored(), before, "unlock does not touch the paper ledger");
+  } finally { env.restore(); }
 });
 
 test("POST /api/mode test_alert reports no_channels or sends one test alert without touching the ledger", async () => {

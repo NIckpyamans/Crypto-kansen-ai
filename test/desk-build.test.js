@@ -32,6 +32,10 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.readOnly, true);
     assert.equal(desk.selected, "BTC");
     assert.equal(desk.agents.length, 10);
+    assert.equal(desk.agentFlow.length, 10);
+    assert.ok(desk.agentFlow.find((bot) => bot.id === "signal").sources.includes("signalen"));
+    assert.ok(desk.agentFlow.find((bot) => bot.id === "chief").sources.includes("kaarsen"));
+    assert.equal(desk.agentSources.length, 6);
     assert.equal(desk.agents.some((agent) => "action" in agent), false);
     assert.equal(desk.collaboration.coordinator.name, "ORKEST");
     assert.equal(desk.collaboration.teams.length, 3);

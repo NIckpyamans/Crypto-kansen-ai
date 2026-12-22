@@ -175,8 +175,27 @@ function renderMode(trading) {
     `paperrecord ${record.wins || 0} winst / ${record.losses || 0} verlies, resultaat ${euro.format(Number(record.realized) || 0)}`,
     trading.blocked ? `gestopt door ${trading.blocked.reason}; zet eerst fictief en daarna opnieuw actief` : null,
     trading.position ? `echte positie ${trading.position.symbol} · inleg ${euro.format(Number(trading.position.spentEur) || 0)}` : null,
+    trading.stopOrder ? `beschermende stop ${trading.stopOrder.symbol} @ ${euro.format(Number(trading.stopOrder.triggerPrice) || 0)} (${trading.stopOrder.status})` : null,
+    trading.canaryActive && trading.canaryEur ? `canary eerste order max ${euro.format(Number(trading.canaryEur) || 0)}` : null,
+    trading.lastDepth ? `laatste dieptecontrole ${trading.lastDepth.checked ? (trading.lastDepth.ok ? 'ok' : trading.lastDepth.reason || 'geblokkeerd') : 'niet beschikbaar'}${Number.isFinite(trading.lastDepth.slippagePct) ? ' · slippage ' + Number(trading.lastDepth.slippagePct).toFixed(2).replace('.', ',') + '%' : ''}` : null,
     (trading.trades || []).length ? `echte afgeronde trades ${trading.trades.length} · laatste ${euro.format(Number(trading.trades.at(-1).pnlEur) || 0)}` : null
   ].filter(Boolean).join(' · ');
+  const recoverBtn = document.querySelector('#mode-recover-order');
+  if (recoverBtn) {
+    const pending = trading.pendingOrder || null;
+    const uncertain = Boolean(pending) && (pending.uncertain === true || !pending.orderId);
+    recoverBtn.hidden = !pending;
+    recoverBtn.disabled = !pending;
+    recoverBtn.dataset.uncertain = uncertain ? '1' : '0';
+    recoverBtn.textContent = uncertain ? 'Onzekere order wissen (na controle)' : pending ? `Open order ${pending.orderId} herstellen` : 'Order herstellen';
+  }
+  const emergencyBtn = document.querySelector('#mode-emergency-exit');
+  if (emergencyBtn) {
+    const tracked = Boolean(trading.position);
+    emergencyBtn.hidden = !tracked;
+    emergencyBtn.disabled = !tracked;
+    emergencyBtn.textContent = tracked ? `Nooduitstap · verkoop ${trading.position.symbol}/EUR nu` : 'Nooduitstap · verkoop gevolgde positie';
+  }
   const blockers = trading.blockers || [];
   document.querySelector('#mode-blockers').innerHTML = blockers.length
     ? (live ? 'Let op, actieve uitvoering wacht: ' : 'Voor actief handelen ontbreekt nog: ') + blockers.map(b => escapeHtml(b.message)).join(' · ')
@@ -254,6 +273,42 @@ async function setMode(mode) {
     status.textContent = mode === 'live' ? 'Echte handel staat aan.' : 'Terug op fictief; er worden geen echte orders meer geplaatst.';
     await loadStatus();
   } catch (error) { status.textContent = error.message; }
+}
+
+async function runModeAction(kind) {
+  const status = document.querySelector('#mode-action-status');
+  const recoverBtn = document.querySelector('#mode-recover-order');
+  const uncertain = recoverBtn?.dataset.uncertain === '1';
+  if (kind === 'emergency_exit' && !window.confirm('Nooduitstap: verkoop de gevolgde live-positie nu tegen markt en zet de livehandel uit?')) return;
+  if (kind === 'recover_order') {
+    const message = uncertain
+      ? 'Bevestig dat je op Bitvavo hebt gecontroleerd dat deze onzekere order niets heeft gevuld. De order wordt dan uit de wachtrij gehaald.'
+      : 'Vraag de status van de openstaande order bij Bitvavo op en boek deze veilig af.';
+    if (!window.confirm(message)) return;
+  }
+  if (status) status.textContent = 'Bezig…';
+  try {
+    const body = kind === 'emergency_exit' ? { action: kind, confirm: true }
+      : { action: kind, ...(uncertain ? { confirmNoFill: true } : {}) };
+    const response = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+    const data = await response.json().catch(() => ({}));
+    const result = data.action || {};
+    if (!response.ok && !data.action) throw Error(data.message || data.error || 'Actie mislukt.');
+    const labels = {
+      ok: kind === 'emergency_exit' ? 'Nooduitstap uitgevoerd; de live-positie is verkocht en de livehandel staat uit.' : 'Actie uitgevoerd.',
+      cleared: 'Onzekere order gewist na jouw bevestiging dat er niets is gevuld.',
+      recovered: 'Order hersteld en veilig afgeboekt.',
+      partial: 'Order is gedeeltelijk gevuld; controleer de gevolgde positie.',
+      no_fill: 'Order was niet gevuld en is afgesloten.',
+      still_open: 'Order staat nog open bij Bitvavo; er is niets dubbel verstuurd.',
+      needs_review: 'Order vraagt handmatige controle op Bitvavo.',
+      uncertain: 'Onzekere order: bevestig eerst dat er niets is gevuld.',
+      none: 'Er staat geen openstaande order meer.'
+    };
+    if (status) status.textContent = result.message || labels[result.status] || (result.reason ? 'Actie gestopt: ' + result.reason : 'Actie afgerond.');
+    liveLogLoadedAt = 0;
+    await loadStatus();
+  } catch (error) { if (status) status.textContent = error.message; }
 }
 
 async function loadStatus() {
@@ -388,6 +443,8 @@ async function load() {
 document.querySelector("#refresh").addEventListener("click", load);
 document.querySelector("#mode-paper").addEventListener("click", () => setMode("paper"));
 document.querySelector("#mode-live").addEventListener("click", () => setMode("live"));
+document.querySelector("#mode-recover-order")?.addEventListener("click", () => runModeAction("recover_order"));
+document.querySelector("#mode-emergency-exit")?.addEventListener("click", () => runModeAction("emergency_exit"));
 load();
 setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Status tijdelijk niet beschikbaar of leesbudget bereikt. Automatische schermverversing elke 15 minuten; zie tijd van laatste controle.'; }); }, 15 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPaperCheck().catch(() => {}); });

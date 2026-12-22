@@ -1,0 +1,128 @@
+// Aanvullende alleen-lezen inzichten voor het dashboard: paperbot-forensiek,
+// netto adviesscores en ijking per scoregroep, REGIE-versus-paperbot-
+// meningsverschillen, de limietorder- en meerposities-proef en de bewaking van
+// opslagbudget en meldingsaflevering. Deze module plaatst nooit een order.
+const eurFmt = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const numFmt = (value, digits = 2) => Number.isFinite(value)
+  ? new Intl.NumberFormat("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value) : "—";
+const pctFmt = (value, sign = false) => Number.isFinite(value)
+  ? `${new Intl.NumberFormat("nl-NL", { signDisplay: sign ? "always" : "auto", minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(value)}%` : "—";
+const money = (value) => Number.isFinite(Number(value)) ? eurFmt.format(Number(value)) : "—";
+const clockFmt = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (at) => Number.isFinite(Number(at)) ? clockFmt.format(new Date(Number(at))) : "—";
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const set = (selector, html) => { const node = document.querySelector(selector); if (node) node.innerHTML = html; };
+const tone = (value) => value > 0 ? "positive" : value < 0 ? "negative" : "";
+
+function forensicsHtml(forensics) {
+  if (!forensics) return '<p class="shadow-note">Nog geen forensiek beschikbaar.</p>';
+  if (!forensics.closedTrades) return `<p class="shadow-note">${esc(forensics.note || "")} Nog geen afgesloten papertrades.</p>`;
+  const rows = (forensics.recent || []).slice(0, 8).map((trade) => `<tr>
+    <td><b>${esc(trade.symbol)}</b></td><td>${when(trade.at)}</td>
+    <td>${esc(trade.reason)}</td>
+    <td>${pctFmt(trade.mfePct, true)} / ${pctFmt(trade.maePct, true)}</td>
+    <td>${pctFmt(trade.exitQualityPct)}</td>
+    <td>${esc(trade.exitQuality)}</td>
+    <td class="${tone(trade.net)}">${money(trade.net)}</td></tr>`).join("");
+  return `<div class="bv-tiles">
+      <div class="bv-tile"><span>Afgesloten trades</span><strong>${forensics.closedTrades}</strong><small>hoogste en laagste koers bijgehouden</small></div>
+      <div class="bv-tile"><span>Gem. gunstige uitslag</span><strong class="positive">${pctFmt(forensics.avgMfePct, true)}</strong><small>hoogste biedprijs tijdens positie</small></div>
+      <div class="bv-tile"><span>Gem. ongunstige uitslag</span><strong class="negative">${pctFmt(forensics.avgMaePct, true)}</strong><small>laagste biedprijs tijdens positie</small></div>
+      <div class="bv-tile"><span>Exitkwaliteit</span><strong>${pctFmt(forensics.avgExitQualityPct)}</strong><small>${forensics.goodExits || 0} goed · ${forensics.partialExits || 0} deels · ${forensics.weakExits || 0} zwak</small></div>
+    </div>
+    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Gesloten</th><th>Reden</th><th>Hoogste / laagste</th><th>Exitkwaliteit</th><th>Beoordeling</th><th>Netto</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <p class="bv-note">${esc(forensics.note || "")}</p>`;
+}
+
+function calibrationHtml(scoreboard) {
+  if (!scoreboard) return '<p class="shadow-note">Scorebord nog niet beschikbaar.</p>';
+  const horizons = (scoreboard.horizons || []).filter((row) => ["1h", "4h", "24h"].includes(row.key));
+  const groups = (scoreboard.calibration || []).map((group) => `<tr>
+    <td><b>${esc(group.label)}</b></td>
+    ${horizons.map((horizon) => {
+      const cell = group.horizons?.[horizon.key];
+      return `<td>${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)} · ${cell.hitRate === null ? "—" : pctFmt(cell.hitRate)} raak` : "—"}</td>`;
+    }).join("")}</tr>`).join("");
+  const adviceRows = (scoreboard.net?.advice || []).map((row) => `<tr>
+    <td><b>${esc(row.key)}</b></td>
+    ${horizons.map((horizon) => {
+      const cell = row.horizons?.[horizon.key];
+      return `<td>${cell ? `${cell.n}× · bruto ${pctFmt(cell.meanPct, true)} · netto ${pctFmt(cell.meanNetPct, true)}` : "—"}</td>`;
+    }).join("")}</tr>`).join("");
+  return `<p class="bv-note">${esc(scoreboard.calibrationNote || "")} Retourkosten: ${pctFmt(scoreboard.costPct)} per advies.</p>
+    <h4>IJking per adviesscoregroep</h4>
+    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Scoregroep</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${groups || `<tr><td colspan="${horizons.length + 1}">Nog geen adviezen met score gemeten.</td></tr>`}</tbody></table></div>
+    <h4>Advies netto na kosten</h4>
+    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Advies</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${adviceRows}</tbody></table></div>`;
+}
+
+function disagreementsHtml(disagreements) {
+  if (!disagreements) return '<p class="shadow-note">Nog geen meningsverschillen gemeten.</p>';
+  const recent = (disagreements.recent || []).map((item) => `<li><time>${when(item.resolvedAt)}</time><b>${esc(item.symbol)}/EUR</b>
+    <span>REGIE ${esc(item.regieVerdict)} · paperbot ${esc(item.paperAction)} · koers ${pctFmt(item.returnPct, true)}</span>
+    <small class="${item.winner === "regie" ? "positive" : item.winner === "paperbot" ? "negative" : ""}">${item.winner === "regie" ? "REGIE kreeg gelijk" : item.winner === "paperbot" ? "paperbot kreeg gelijk" : "gelijk"}</small></li>`).join("");
+  const open = (disagreements.open || []).slice(0, 5).map((item) => `<li><b>${esc(item.symbol)}/EUR</b>
+    <span>REGIE ${esc(item.regieVerdict)} versus paperbot: ${esc(item.paperAction)}</span>
+    <small>wordt gescoord over ${Math.max(0, Math.round((item.dueInMs || 0) / 60000))} min</small></li>`).join("");
+  return `<div class="bv-tiles">
+      <div class="bv-tile"><span>Open verschillen</span><strong>${disagreements.pending || 0}</strong><small>score na ${disagreements.waitForHours || 4} uur</small></div>
+      <div class="bv-tile"><span>Gescoord</span><strong>${disagreements.resolved || 0}</strong><small>${disagreements.regieRight || 0} REGIE · ${disagreements.paperbotRight || 0} paperbot · ${disagreements.draws || 0} gelijk</small></div>
+      <div class="bv-tile"><span>REGIE-trefferratio</span><strong>${pctFmt(disagreements.regieHitRatePct)}</strong><small>alleen duidelijke winnaar</small></div>
+      <div class="bv-tile"><span>Gem. koersbeweging</span><strong>${pctFmt(disagreements.avgMovePct, true)}</strong><small>drempel ${pctFmt(disagreements.edgePct)} na kosten</small></div>
+    </div>
+    <h4>Openstaande verschillen</h4>${open ? `<ul class="bv-history">${open}</ul>` : '<p class="shadow-note">Geen openstaande verschillen.</p>'}
+    <h4>Laatste uitslagen</h4>${recent ? `<ul class="bv-history">${recent}</ul>` : '<p class="shadow-note">Nog geen verschil gescoord.</p>'}`;
+}
+
+function trialBlock(kind, trial) {
+  if (!trial) return "";
+  const positions = kind === "multi"
+    ? (trial.positions || []).map((position) => `<p class="shadow-note"><b>${esc(position.symbol)}/EUR</b> · instap ${numFmt(position.entry, 4)} · stop ${numFmt(position.stop, 4)} · risico ${money(position.riskEur)} · resultaat ${pctFmt(position.openPnlPct, true)}</p>`).join("")
+    : trial.position ? `<p class="shadow-note"><b>${esc(trial.position.symbol)}/EUR</b> · instap ${numFmt(trial.position.entry, 4)} · limietvoordeel ${pctFmt(trial.position.savedVsAskPct, true)} · resultaat ${pctFmt(trial.position.openPnlPct, true)}</p>`
+      : trial.pending ? `<p class="shadow-note">Limietorder wacht: <b>${esc(trial.pending.symbol)}/EUR</b> op ${numFmt(trial.pending.limitPrice, 4)} (vraag ${numFmt(trial.pending.referenceAsk, 4)})</p>` : "";
+  const trades = (trial.trades || []).slice(0, 4).map((trade) => `<p class="shadow-note">${esc(trade.symbol)} · ${esc(trade.reason)} · <span class="${tone(trade.net)}">${money(trade.net)}</span></p>`).join("");
+  const evaluation = trial.evaluation || {};
+  return `<div class="shadow-panel"><div class="shadow-panel-head"><strong>${esc(trial.name)}</strong><small>${esc(trial.id)}</small></div>
+    <p class="shadow-note">${esc(trial.rule)}</p>
+    <p class="shadow-note">Waarde ${money(trial.equity)} · netto <b class="${tone(trial.netPnl)}">${money(trial.netPnl)}</b> (${pctFmt(trial.roiPct, true)}) · ${trial.tradesCount || 0} trades · ${trial.wins || 0} winst / ${trial.losses || 0} verlies · beoordeling: ${esc(evaluation.verdict || "nog geen oordeel")}</p>
+    ${kind === "multi" ? `<p class="shadow-note">Posities ${(trial.positions || []).length}/${trial.maxPositions} · risico gebruikt ${money(trial.riskUsedEur)} van ${money(trial.riskLimitEur)} (${pctFmt(trial.totalRiskPct)} totaal, ${pctFmt(trial.perPositionRiskPct)} per positie).</p>` : `<p class="shadow-note">Limietkosten ${pctFmt(trial.feeRatePct)} per kant (marktorder ${pctFmt(trial.takerFeeRatePct)}).</p>`}
+    ${positions || trades || `<p class="shadow-note">${esc(trial.note || trial.decisionRule || "")}</p>`}
+    ${kind === "multi" ? `<p class="bv-note">${esc(trial.decisionRule)}</p>` : `<p class="bv-note">${esc(trial.note)}</p>`}
+  </div>`;
+}
+
+function trialsHtml(data) {
+  const limit = data.limitOrderTrial || null, multi = data.multiPositionTrial || null;
+  if (!limit && !multi) return '<p class="shadow-note">Proefvarianten laden bij de volgende paperronde.</p>';
+  return `<div class="shadow-exec-grid">${trialBlock("limit", limit)}${trialBlock("multi", multi)}</div>
+    <p class="bv-note">Beide varianten zijn volledig fictief en gescheiden van het officiële papierregister en van echte orders.</p>`;
+}
+
+function opsHtml(ops) {
+  if (!ops) return '<p class="shadow-note">Bewaking nog niet beschikbaar.</p>';
+  const storage = ops.storage || {}, alerts = ops.alerts || {};
+  const budgetRows = (storage.rows || []).map((row) => `<p class="shadow-note"><b>${esc(row.label)}</b> · ${pctFmt(row.percentBytes)} bytes (${Math.round(row.usedBytes / 1024)} kB van ${Math.round(row.limitBytes / 1024)} kB)${Number.isFinite(row.percentCommands) ? ` · ${pctFmt(row.percentCommands)} opdrachten` : ""} · status ${esc(row.status)}</p>`).join("");
+  const retention = (storage.retention || []).map((row) => `${row.key}: ${row.fields.map((field) => `${field.field} ≤ ${field.max}`).join(", ")}`).join(" · ");
+  const history = (alerts.history || []).map((row) => `<p class="shadow-note">${when(row.at)} · ${row.sent} verzonden · ${row.failed} mislukt · ${row.items} meldingen${row.error ? ` · ${esc(row.error)}` : ""}</p>`).join("");
+  return `<div class="shadow-exec-grid">
+    <div class="shadow-panel"><div class="shadow-panel-head"><strong>Opslagbudget</strong><small>${esc(storage.status || "onbekend")}</small></div>
+      ${budgetRows || '<p class="shadow-note">Nog geen budgetmeting.</p>'}
+      <p class="shadow-note">${esc(storage.note || "")}</p>
+      <p class="shadow-note">Automatische grenzen — ${esc(retention || "geen")}</p></div>
+    <div class="shadow-panel"><div class="shadow-panel-head"><strong>Meldingsaflevering</strong><small>${esc(alerts.status || "onbekend")}</small></div>
+      <p class="shadow-note">${esc(alerts.note || "")}</p>
+      <p class="shadow-note">Kanalen: webhook ${alerts.channels?.webhook ? "aan" : "uit"} · e-mail ${alerts.channels?.email ? "aan" : "uit"} · laatste succes ${when(alerts.lastSuccessAt)} · opeenvolgende fouten ${alerts.consecutiveFailures || 0}</p>
+      ${alerts.lastFailure ? `<p class="shadow-note negative">Laatste fout ${when(alerts.lastFailure.at)} · ${esc(alerts.lastFailure.channel || "")}: ${esc(alerts.lastFailure.error || "")}</p>` : ""}
+      ${history || '<p class="shadow-note">Nog geen afleverpogingen vastgelegd.</p>'}</div>
+  </div>`;
+}
+
+export function renderInsights(data) {
+  if (!data) return;
+  set("#paper-forensics", forensicsHtml(data.forensics));
+  set("#advice-calibration", calibrationHtml(data.scoreboard));
+  set("#advice-disagreements", disagreementsHtml(data.disagreements));
+  set("#experimental-trials", trialsHtml(data));
+  set("#ops-health", opsHtml(data.opsHealth));
+}

@@ -644,3 +644,10 @@ label { color: var(--muted); font-size: .85rem; }
 @media (max-width: 1080px) { .bv-teams-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .bv-grid-two, .bv-bots-grid, .bv-teams-grid { grid-template-columns: 1fr; } .bv-score-row { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .bv-bar-row { grid-template-columns: 78px minmax(0, 1fr) 74px; } }
+
+/* Aanvullende inzichten: forensiek, score-ijking, proefvarianten en bewaking. */
+.insight-grid { display: grid; gap: 12px; margin-top: 12px; }
+.insight-card { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: rgba(255, 255, 255, .018); min-width: 0; }
+.insight-card h3 { margin: 0 0 8px; font-size: .95rem; }
+.insight-card .bv-tiles { margin: 8px 0; }
+@media (min-width: 900px) { .insight-grid { grid-template-columns: 1fr 1fr; } .insight-card:last-child { grid-column: 1 / -1; } }

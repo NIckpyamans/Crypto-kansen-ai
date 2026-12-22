@@ -1,6 +1,8 @@
-# Meerdere posities binnen één totaalrisico (onderzoek)
+# Meerdere posities binnen één totaalrisico (onderzoek en proefvariant)
 
 Adviespunt 11 vraagt niet om meerdere posities direct aan te zetten, maar om te onderzoeken of twee of drie kleine posities tegelijk beter zijn dan één grote positie, met een vaste grens voor het totale risico. De conclusie van dit onderzoek is: **nu niet inschakelen; eerst meten**. De paperbot en de live-laag blijven daarom één positie tegelijk aanhouden.
+
+Sinds deze uitbreiding loopt er wel een volledig gescheiden, alleen-lezen papieren proefvariant (`lib/multi-position-trial.js`, fictief €50, geen orders). Die gebruikt dezelfde instapregels en kosten (0,25% per kant/stap), houdt maximaal drie posities tegelijk aan, verdeelt het saldo over drie slots, begrenst 1% stoprisico per positie en 2% totaal en stopt met nieuwe instappen zodra het risicobudget op is. Een munt die in dezelfde scan sloot, wordt niet direct opnieuw gekocht. De officiële paperbot en de live-laag blijven ongewijzigd één positie aanhouden.
 
 ## Waarom nu één positie
 
@@ -23,7 +25,7 @@ De bestaande proefportfolio's en de paperbot leveren al de bouwstenen: afgeslote
 Voorgestelde meting, vooraf vastgelegd:
 
 1. Laat de bestaande paperbot en proefportfolio's ongewijzigd doorlopen als nulmeting.
-2. Voeg later één aparte proefvariant met meerdere posities toe op dezelfde papermotor, dezelfde kosten (0,25% per kant), dezelfde stop- en doelregels en een totaalrisicogrens van 2%. Deze variant staat volledig los van het officiële papierregister en van echte orders.
+2. Laat één aparte proefvariant met meerdere posities dezelfde paperregels volgen: dezelfde kosten (0,25% per kant), dezelfde stop- en doelregels, maximaal drie posities en een totaalrisicogrens van 2% (1% per positie). Deze variant staat volledig los van het officiële papierregister en van echte orders.
 3. Meet per variant het gemiddelde netto resultaat per afgesloten trade, de 95%-band daarvan, de grootste daling, het aantal trades en het resultaat per marktregime.
 4. Vergelijk met de paperbot en met contant geld (€50, geen trades).
 
@@ -37,4 +39,4 @@ Meerdere posities worden pas overwogen als aan alle voorwaarden is voldaan:
 - de grootste daling is niet groter dan die van de paperbot;
 - de uitvoering en de noodstop voor meerdere posities zijn getest zonder dubbele orders of onbeveiligde posities.
 
-Zolang deze gegevens ontbreken, blijft de paperbot bij één positie. De REGIE-proefportefeuille (`lib/regie-portfolio.js`) gebruikt dezelfde regels: één positie, 0,25% per kant, stop, doel en 72 uur.
+Zolang deze gegevens ontbreken, blijft de paperbot bij één positie. De proefvariant staat in het dashboard onder Inzichten bij de experimentele proefvarianten en wordt bijgewerkt door de minuutcontrole. De REGIE-proefportefeuille (`lib/regie-portfolio.js`) gebruikt dezelfde regels: één positie, 0,25% per kant, stop, doel en 72 uur.

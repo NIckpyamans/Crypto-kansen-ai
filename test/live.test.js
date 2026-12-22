@@ -81,8 +81,11 @@ test('an open paper position buys once, then sells the real units when it closes
     calls.push(method + ' ' + url.replace('https://api.bitvavo.com', ''));
     if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '5', inOrder: '0' }]);
     if (url.endsWith('/v2/ordersOpen')) return json([]);
+    if (method === 'GET' && url.includes('/v2/order?')) return json({ orderId: 'stop1', status: 'awaitingTrigger', filledAmount: '0', filledAmountQuote: '0' });
+    if (method === 'DELETE') return json({ orderId: 'stop1', status: 'canceled', filledAmount: '0', filledAmountQuote: '0' });
     if (method === 'POST') {
       const body = JSON.parse(init.body);
+      if (body.orderType === 'stopLoss') return json({ orderId: 'stop1', status: 'awaitingTrigger', triggerPrice: body.triggerAmount });
       return json(body.side === 'buy'
         ? { orderId: 'b1', status: 'filled', filledAmount: '0.0005', filledAmountQuote: '5', feePaid: '0.01', feeCurrency: 'EUR' }
         : { orderId: 's1', status: 'filled', filledAmount: '0.0004995', filledAmountQuote: '5.2', feePaid: '0.01', feeCurrency: 'EUR' });
@@ -97,19 +100,24 @@ test('an open paper position buys once, then sells the real units when it closes
   assert.equal(opened.status, 'ok');
   assert.equal(state.live.position.orderId, 'b1');
   assert.equal(state.live.position.spentEur, 5);
-  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 1);
+  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 2, 'one market buy and one protective stop order');
+  assert.equal(state.live.stopOrder.orderId, 'stop1');
+  assert.equal(state.live.stopOrder.status, 'awaitingTrigger');
+  assert.ok(state.live.audit.some(entry => entry.type === 'live-stop-placed'));
 
   await syncLive(state, { market, env: ENV, fetcher, now: 3000, waitMs: 0 });
-  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 1, 'no second buy while the paper position is open');
+  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 2, 'no second buy while the paper position is open');
 
   state.position = null;
   const closed = await syncLive(state, { market, env: ENV, fetcher, now: 4000, waitMs: 0 });
   assert.equal(closed.status, 'ok');
   assert.equal(state.live.position, null);
+  assert.equal(state.live.stopOrder, undefined, 'the protective stop is canceled before the market sell');
   assert.equal(state.live.trades.length, 1);
   assert.ok(Math.abs(state.live.trades[0].pnlEur - 0.2) < 1e-9);
   assert.equal(state.live.trades[0].day, schedulerDay(4000));
-  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 2);
+  assert.equal(calls.filter(call => call === 'POST /v2/order').length, 3, 'buy, protective stop and exit sell');
+  assert.ok(calls.some(call => call.startsWith('DELETE /v2/order?')));
 });
 
 test('a rejected order returns to paper, records the reason and needs a human re-arm', async () => {

@@ -2,6 +2,7 @@ import { requireOwner } from "../lib/security.js";
 import { initialLedger } from "../lib/paper.js";
 import { acquirePaperLock, loadState, releasePaperLock, saveState, storeAvailable } from "../lib/store.js";
 import { LIVE_CONFIRM_PHRASE, livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
+import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -36,14 +37,33 @@ export default async function handler(request, response) {
   if (request.method !== "POST") return response.status(405).json({ error: "method_not_allowed" });
   if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
   const body = readBody(request);
+  const action = body.action === "emergency_exit" ? "emergency_exit"
+    : body.action === "recover_order" ? "recover_order" : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
-  if (!mode) return response.status(400).json({ error: "invalid_mode" });
+  if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
 
   const lock = await acquirePaperLock();
   if (!lock) return response.status(409).json({ error: "paper_cycle_busy", message: "De minuutcontrole houdt het register vast; probeer het zo opnieuw." });
   const now = Date.now();
   try {
     const state = await loadState(initialLedger);
+
+    if (action === "emergency_exit") {
+      if (body.confirm !== true) return response.status(400).json({ error: "confirmation_required", action });
+      const result = await emergencyExitLive(state, { now });
+      if (result.status === "no_position") return response.status(409).json({ error: "no_live_position", message: "Er is geen gevolgde live-positie om te verkopen." });
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(result.status === "ok" ? 200 : 409).json({ ...liveSummary(state, preflight),
+        liveTradingEnabled: tradingMode(state) === "live", action: { type: "emergency_exit", ...result } });
+    }
+    if (action === "recover_order") {
+      const result = await recoverOrderOnDemand(state, { now, confirmNoFill: body.confirmNoFill === true });
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight),
+        liveTradingEnabled: tradingMode(state) === "live", action: { type: "recover_order", ...result } });
+    }
 
     // Stopping is always one click and never blocked.
     if (mode === "paper") {

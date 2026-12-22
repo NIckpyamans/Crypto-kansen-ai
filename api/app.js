@@ -7,6 +7,7 @@ const files = {
   "desk.js": ["desk.js", "text/javascript; charset=utf-8"],
   "shadow-ui.js": ["shadow-ui.js", "text/javascript; charset=utf-8"],
   "bots-ui.js": ["bots-ui.js", "text/javascript; charset=utf-8"],
+  "insights-ui.js": ["insights-ui.js", "text/javascript; charset=utf-8"],
   "styles.css": ["styles.css", "text/css; charset=utf-8"]
 };
 

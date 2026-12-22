@@ -35,15 +35,23 @@ echte marktverkoop:
 3. De werkelijke vulling (aantal, bedrag, kosten, order-id) staat in het
    live-log en in `state.live`. De paperposities en het paperregister worden
    **niet** herschreven; die blijven het beslissingsregister.
-4. Sluit de paperbot de positie (stop, doel, trendbreuk of 72 uur), dan verkoopt
-   de live-laag 99,9% van de werkelijk gekochte munten als marktorder. Dat beetje
-   marge voorkomt een afwijzing door afronding van kosten.
+4. Zodra de koop gevuld is, plaatst de live-laag direct een beschermende
+   `stopLoss`-verkooporder op Bitvavo voor de werkelijk gekochte munten, met de
+   stopprijs van de paperbot als trigger. Mislukt het plaatsen van die stop, dan
+   stopt de livehandel met `stop_order_failed`; de gevolgde positie blijft bekend
+   voor herstel of de nooduitstap.
+5. Sluit de paperbot de positie (stop, doel, trendbreuk of 72 uur), dan
+   annuleert de live-laag eerst de beschermende stop en verkoopt daarna 99,9%
+   van de werkelijk gekochte munten als marktorder. Dat beetje marge voorkomt
+   een afwijzing door afronding van kosten. Was de stoporder al gevuld, dan
+   gebruikt de live-laag die vulling als verkoop en stuurt geen tweede order.
 
-Er worden geen stop-loss- of take-profitorders op de beurs geplaatst. De stop is
-dus alleen actief zolang de minuutplanner loopt: staat de bot stil, dan staat je
-positie op Bitvavo zonder stop. Een plotselinge koerssprong (gap) of een
-stilstaande planner kan meer verlies geven dan het geplande stopverlies van
-ongeveer 1,5% van de inzet. Gebruik daarom alleen geld dat je kunt missen.
+De beschermende stop staat op de beurs, dus ook als de minuutplanner stilstaat
+blijft de stop actief. Een plotselinge koerssprong (gap) kan wel meer verlies
+geven dan de triggerprijs, omdat een stoporder een marktverkoop wordt zodra de
+koers de trigger raakt. De stop is nooit live getest; controleer bij de eerste
+cyclus of hij echt in Bitvavo zichtbaar is. Gebruik alleen geld dat je kunt
+missen.
 
 ## Voorwaarden voordat actief aangaat
 
@@ -81,7 +89,15 @@ Limieten (alle optioneel; standaard volgt de inzet de papierbot en je saldo):
   standaard 100% van je saldo (en optioneel een eigen bedrag).
 - `LIVE_MAX_CONSECUTIVE_LOSSES` — aantal verliezen op rij waarna een
   herstelpauze ingaat, standaard 3; `0` zet de reekspauze uit.
-- `LIVE_RECOVERY_PAUSE_HOURS` — duur van de herstelpauze, standaard 24 uur.
+- `LIVE_CANARY_EUR` — optionele kleine eerste order (in euro) zolang er nog
+  geen enkele live trade is afgesloten. Daarna vervalt de grens en geldt weer de
+  normale inzet. Zonder deze variabele is er geen canary-grens.
+- `LIVE_MAX_SLIPPAGE_PCT` — maximaal toegestane slippage in het orderboek bij
+  een koop, standaard 1%. Te weinig diepte of te veel slippage blokkeert de koop
+  vóór verzending; een exit wordt nooit door deze controle geblokkeerd.
+- `LIVE_DEPTH_REQUIRED=1` — blokkeert een koop ook als het orderboek niet
+  leesbaar is. Zonder deze variabele gaat een koop bij een leesfout door en
+  staat de reden in het live-logboek.
 
 ## Risico vooraf, meerlaags verliesplafond en herstelpauze
 
@@ -127,6 +143,17 @@ ronde wordt eerst die ene order opgevraagd en afgehandeld:
 - onzeker (geen order-id) of nog open: de modus stopt en plaatst **geen**
   tweede order. Controleer dan je Bitvavo-rekening en open orders.
 
+In het dashboard staan twee eigenaarsacties naast de schakelaar:
+
+- **Order herstellen** verschijnt bij een openstaande of onzekere order. Met
+  order-id vraagt de actie de status bij Bitvavo op en boekt die veilig af.
+  Zonder order-id of bij een onzekere order vraagt de knop eerst bevestiging dat
+  je op Bitvavo hebt gecontroleerd dat er niets is gevuld; daarna wordt alleen de
+  wachtrij gewist. De bot verstuurt nooit zelf een tweede order.
+- **Nooduitstap** verkoopt uitsluitend de gevolgde live-positie tegen markt,
+  annuleert of gebruikt eerst de beschermende stop en zet de livehandel daarna
+  uit. Zonder gevolgde live-positie doet de knop niets.
+
 Het **live handelslogboek** in het dashboard toont elke echte trade met munt,
 tijd, inleg, opbrengst, resultaat, kosten, order-id's, deelvulling en het
 verschil met de papertrade. De knop **Download live handelslog (CSV)** haalt
@@ -151,17 +178,24 @@ Een mislukte verzending wordt in de uitvoeringsstatus gemeld maar blokkeert de
 papiercontrole nooit. Het dagbericht (één per UTC-dag) staat in de meldingenkaart
 en gaat mee in dezelfde uitgaande melding.
 
-## Onderzocht maar niet ingebouwd
+## Stoporder, dieptecontrole en proefvarianten
 
-- **Echte stoporders op Bitvavo**: de API kent `stopLoss` en `stopLossLimit`.
-  Die zijn nog niet ingebouwd, omdat ze niet live zijn getest en de bot munten
-  nooit zonder eigen positie mag verkopen. De paperbot-stop blijft voorlopig een
-  minuutcontrole. Zie ook de waarschuwing hierboven over een stilstaande planner.
-- **Limietorders**: Bitvavo accepteert `orderType: limit` met `amount` en
-  `price`, maar een limietorder kan open blijven staan en vraagt om annuleren,
-  herprijzen en extra orderstatus-controle. De live-laag gebruikt daarom nog
-  steeds marktorders.
-- **Meerdere posities tegelijk**: alleen onderzocht, niet ingebouwd. Het
+- **Beschermende stoporder**: na een gevulde live koop plaatst de bot één
+  `stopLoss`-verkooporder voor de gekochte munten. Bij een gewone exit wordt die
+  geannuleerd of als al gevulde verkoop gebruikt. De stop is offline getest
+  tegen een nagebootste Bitvavo en nog niet live; controleer de eerste order in
+  Bitvavo. De paperbot-stop blijft leidend.
+- **Diepte en slippage**: vóór elke koop loopt de bot het openbare orderboek
+  door. Te veel slippage of te weinig diepte blokkeert de koop en stopt de
+  livehandel met `slippage_too_high` of `insufficient_depth`. Een exit wordt
+  hierdoor nooit geblokkeerd; de controle wordt alleen gelogd.
+- **Limietorders**: alleen als aparte papieren proefvariant (`lib/limit-order-trial.js`):
+  een rustende limietorder onder de laatprijs in de koopzone, vult op een lagere
+  koers, rekent 0,15% makerkosten en verloopt na 30 minuten. De live-laag
+  gebruikt nog steeds marktorders.
+- **Meerdere posities tegelijk**: alleen als aparte papieren proefvariant
+  (`lib/multi-position-trial.js`), maximaal drie posities met 1% risico per
+  positie en 2% totaal. De paperbot en de live-laag houden één positie aan. Het
   meetplan en de beslisgrens staan in [MULTI-POSITION.md](MULTI-POSITION.md).
 
 Het standaardtarief voor EUR-markten is 0,25% taker (marktorder) en 0,15% maker
@@ -209,9 +243,12 @@ De orderlaag is offline getest tegen een nagebootste Bitvavo, nooit tegen de
 echte API. Doe de eerste keer dit:
 
 1. Zet een klein bedrag in EUR op Bitvavo (bijvoorbeeld €50) en ruim open orders op.
-2. Zet Actief aan en wacht op de eerste `live-buy` in het live-log. Controleer in
-   Bitvavo of de order bestaat en of het bedrag klopt.
-3. Controleer bij het sluiten de `live-sell` en het werkelijke resultaat.
+2. Overweeg `LIVE_CANARY_EUR` naar een klein bedrag te zetten voor de eerste
+   echte order. Zet Actief aan en wacht op de eerste `live-buy` in het live-log.
+   Controleer in Bitvavo of de koop en de beschermende stoporder bestaan en of
+   de bedragen kloppen.
+3. Controleer bij het sluiten de `live-sell`, de geannuleerde stop en het
+   werkelijke resultaat.
 4. Stel daarna pas je eigen inzet in: standaard volgt de order de papierbot en
    je vrije EUR-saldo. Met `LIVE_MAX_ORDER_EUR` kun je een lager plafond zetten
    of het tijdelijk terugzetten.
@@ -221,6 +258,8 @@ echte API. Doe de eerste keer dit:
 - Geen opnames, geen overdrachten, geen opzeggen van jouw orders.
 - Geen hefboom, margin, short of opties.
 - Geen echte handel zonder `LIVE_TRADING_ENABLED=1`, bewezen paperwinst (minstens 10 trades en 95%-band boven €0), spread onder 0,3% én de bevestigingszin.
+- Geen limietorders of meerdere liveposities: die bestaan alleen als papieren
+  proefvariant.
 - Geen inhaalslag: een gemiste order wordt niet later alsnog geplaatst.
 - Geen garantie op winst. Het paperregister in dit project laat tot nu toe
   verliezen zien; de app toont dat aantal bij de schakelaar zodat je het ziet

@@ -9,6 +9,9 @@ import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
 import { shadowNeedsMarket, shadowTrackedSymbols, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
+import { limitTrialNeedsMarket, limitTrialTrackedSymbols, updateLimitOrderTrial } from "../lib/limit-order-trial.js";
+import { multiTrialNeedsMarket, multiTrialTrackedSymbols, updateMultiPositionTrial } from "../lib/multi-position-trial.js";
+import { recordAlertDelivery } from "../lib/ops-health.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
@@ -44,8 +47,10 @@ export default async function handler(request, response) {
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
-    const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios);
-    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...shadowSymbols].filter(Boolean),
+    const trialSymbols = [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial)];
+    const trialsNeedMarket = limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial);
+    const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios) && !trialsNeedMarket;
+    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...shadowSymbols, ...trialSymbols].filter(Boolean),
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
@@ -54,6 +59,8 @@ export default async function handler(request, response) {
     updateFocusResearch(next, market, evaluatedAt);
     const entryAllowed = !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
     next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
+    next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
+    next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);
@@ -71,6 +78,7 @@ export default async function handler(request, response) {
     // Never throws and never blocks the paper cycle; alertState rides along.
     const alerted = await deliverCronAlerts(next, { now: evaluatedAt });
     next.alertState = alerted.state.alertState;
+    next.alertDelivery = recordAlertDelivery(next.alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.

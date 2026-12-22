@@ -172,7 +172,10 @@
           <div class="mode-actions">
             <button type="button" id="mode-paper">Fictief · alles virtueel</button>
             <button type="button" id="mode-live" class="danger">Actief · echte Bitvavo-orders</button>
+            <button type="button" id="mode-recover-order" hidden>Order herstellen</button>
+            <button type="button" id="mode-emergency-exit" class="danger" hidden>Nooduitstap · verkoop gevolgde positie</button>
           </div>
+          <p id="mode-action-status" role="status"></p>
           <label for="mode-phrase">Bevestiging om actief te zetten: typ <code>ACTIEF HANDELEN</code></label>
           <input id="mode-phrase" autocomplete="off" spellcheck="false" />
           <p id="mode-dead-man" role="status"></p>
@@ -182,7 +185,20 @@
           <button type="button" id="export-live-log">Download live handelslog (CSV)</button>
           <p id="live-log-status" role="status"></p>
           <div id="live-log" class="table-scroll"></div>
-          <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. Er is geen vast orderplafond van €5: de inzet volgt de papierbot en je vrije EUR-saldo, met een kleine kostenmarge. De papierbot rekent met maximaal 2% risico per trade en een harde stop; zonder lopende minuutplanner staat die stop niet op de beurs. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. De paperbot blijft de beslisser. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
+          <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. Er is geen vast orderplafond van €5: de inzet volgt de papierbot en je vrije EUR-saldo, met een kleine kostenmarge. De papierbot rekent met maximaal 2% risico per trade en een harde stop. Na een gevulde live koop plaatst de bot direct een beschermende stoporder op Bitvavo en annuleert die weer bij de gewone exit; de diepte en slippage van het orderboek worden vóór elke order gecontroleerd. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. De paperbot blijft de beslisser. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
+        </section>
+        <section class="panel" aria-label="Nieuwe inzichten">
+          <div class="section-heading">
+            <div><p class="eyebrow">Analyse</p><h2>Forensiek, score-ijking en proefvarianten</h2></div>
+          </div>
+          <p class="notice">Alle onderdelen hieronder zijn alleen-lezen observatie. Ze plaatsen geen order en veranderen het officiële papierregister niet.</p>
+          <div class="insight-grid">
+            <div class="insight-card"><h3>Paperbot-forensiek · hoogste en laagste koers</h3><div id="paper-forensics"></div></div>
+            <div class="insight-card"><h3>Advies-scorebord · netto en ijking per scoregroep</h3><div id="advice-calibration"></div></div>
+            <div class="insight-card"><h3>REGIE versus paperbot · meningsverschillen achteraf</h3><div id="advice-disagreements"></div></div>
+            <div class="insight-card"><h3>Proefvarianten · limietorder en meerdere posities</h3><div id="experimental-trials"></div></div>
+            <div class="insight-card"><h3>Bewaking · opslagbudget en meldingsfouten</h3><div id="ops-health"></div></div>
+          </div>
         </section>
         <section class="panel" aria-label="Botstatus">
           <h2>Paperbot · proefweek</h2>

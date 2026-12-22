@@ -70,6 +70,99 @@ Limieten (alle optioneel; standaard volgt de inzet de papierbot en je saldo):
 - `LIVE_DAILY_LOSS_PCT` — dagverliesplafond als percentage van je vrije
   EUR-saldo aan het begin van de live handelsdag, standaard 10%. Bij
   overschrijding stopt de modus vóór de volgende order.
+- `LIVE_WEEKLY_LOSS_PCT` — weekverliesplafond, standaard 20% van het saldo aan
+  het begin van de live week.
+- `LIVE_TOTAL_LOSS_PCT` — totaalverliesplafond sinds de eerste live dag,
+  standaard 30% van het beginsaldo.
+- `LIVE_RISK_PER_TRADE_PCT` en `LIVE_MAX_RISK_EUR` — maximaal geschat verlies
+  bij de stop per trade, standaard 2% van je saldo (en optioneel een eigen
+  bedrag). Een order die meer risico zou lopen wordt vóór verzending gestopt.
+- `LIVE_MAX_EXPOSURE_PCT` en `LIVE_MAX_EXPOSURE_EUR` — totale inzetgrens,
+  standaard 100% van je saldo (en optioneel een eigen bedrag).
+- `LIVE_MAX_CONSECUTIVE_LOSSES` — aantal verliezen op rij waarna een
+  herstelpauze ingaat, standaard 3; `0` zet de reekspauze uit.
+- `LIVE_RECOVERY_PAUSE_HOURS` — duur van de herstelpauze, standaard 24 uur.
+
+## Risico vooraf, meerlaags verliesplafond en herstelpauze
+
+Vóór een echte koop rekent de live-laag een **risicovoorbeeld** uit: het
+orderbedrag, de geschatte kosten, het geschatte verlies bij de stop (ook als
+percentage van je saldo), je aandeel van het vrije saldo en hoeveel dag-, week-
+en totaalbudget er nog over is. Een grote inzet (meer dan de helft van je vrije
+saldo) geeft alleen een waarschuwing; hij wordt niet geblokkeerd zolang de stop
+het geschatte verlies binnen de risicogrens houdt. Een te groot geschat verlies,
+stop boven of op de instap, of een inzet boven de totale inzetgrens blokkeert
+de koop wel. Hetzelfde risicovoorbeeld staat in de uitvoeringscontrole
+(`/api/preflight`).
+
+De verliesplafonds werken in lagen: per trade, per dag, per week en over de
+hele live reeks. Zodra een laag is bereikt, stopt de modus vóór de volgende
+order. Een **automatische stop** start daarnaast een herstelpauze van 24 uur;
+een handmatige stop (jij klikt Fictief) niet. Drie verliezen op rij starten
+na de sluitende verkoop ook een herstelpauze. De pauze overleeft een nieuwe
+start: ook na opnieuw Actief aanzetten blijft een nieuwe koop geblokkeerd tot
+de eindtijd voorbij is. De uitverkoop van een open positie wordt nooit door de
+pauze of de planner geblokkeerd. Het dashboard toont de actieve pauze en de
+vorige stopreden.
+
+## Dode man, herstel van orders en handelslogboek
+
+De **dodemanscontrole** kijkt of de minuutplanner nog vertrouwde oproepen levert
+en of een open positie nog een geldige stop heeft. Zonder open positie geldt
+een grens van 5 minuten, met een open positie of koopzone 2 minuten. Bij een
+stilte of ontbrekende stop verschijnt een melding, wordt een nieuwe instap
+geblokkeerd en gaat de waarschuwing mee in de uitvoeringscontrole. De controle
+verstuurt zelf nooit een order.
+
+Een echte **marktorder** kan deels vullen, blijven hangen of tijdens een
+herstart onduidelijk blijven. De live-laag onthoudt daarom de voorgenomen order
+(`pendingOrder`) met order-id, bedrag en vulling. Bij een herstart of nieuwe
+ronde wordt eerst die ene order opgevraagd en afgehandeld:
+
+- volledig gevuld: de positie of verkoop wordt één keer geboekt;
+- deels gevuld: het gevulde deel wordt geboekt (bij een koop een kleinere
+  positie, bij een verkoop alleen de verkochte munten) en de modus stopt met
+  `buy_partially_filled` of `sell_partially_filled`;
+- niet gevuld of afgewezen: er wordt niets geboekt en de modus stopt;
+- onzeker (geen order-id) of nog open: de modus stopt en plaatst **geen**
+  tweede order. Controleer dan je Bitvavo-rekening en open orders.
+
+Het **live handelslogboek** in het dashboard toont elke echte trade met munt,
+tijd, inleg, opbrengst, resultaat, kosten, order-id's, deelvulling en het
+verschil met de papertrade. De knop **Download live handelslog (CSV)** haalt
+`GET /api/status?action=live-log&format=csv` op (puntkomma-CSV voor Nederlandse
+Excel, met bescherming tegen formule-injectie). `GET /api/status?action=live-log`
+geeft dezelfde gegevens als JSON. Beide routes zijn alleen voor de eigenaar.
+
+## Optionele externe meldingen
+
+De minuutcontrole kan urgente gebeurtenissen (stilstaande planner, open positie
+zonder stop, naderend dagverlies, automatische stop, herstelpauze) ook buiten
+de browser melden. Zonder instellingen gebeurt er niets.
+
+- **Webhook**: `ALERT_WEBHOOK_URL` (alleen https) en optioneel
+  `ALERT_WEBHOOK_TOKEN` (wordt als `Authorization: Bearer ...` meegestuurd). De
+  webhook ontvangt een korte JSON-lijst met de nieuwe urgente meldingen.
+- **E-mail via Resend**: `RESEND_API_KEY`, `ALERT_EMAIL_TO` en
+  `ALERT_EMAIL_FROM`. Alleen als alle drie zijn ingesteld, verstuurt de
+  minuutcontrole één korte e-mail over de nieuwe urgente meldingen.
+
+Een mislukte verzending wordt in de uitvoeringsstatus gemeld maar blokkeert de
+papiercontrole nooit. Het dagbericht (één per UTC-dag) staat in de meldingenkaart
+en gaat mee in dezelfde uitgaande melding.
+
+## Onderzocht maar niet ingebouwd
+
+- **Echte stoporders op Bitvavo**: de API kent `stopLoss` en `stopLossLimit`.
+  Die zijn nog niet ingebouwd, omdat ze niet live zijn getest en de bot munten
+  nooit zonder eigen positie mag verkopen. De paperbot-stop blijft voorlopig een
+  minuutcontrole. Zie ook de waarschuwing hierboven over een stilstaande planner.
+- **Limietorders**: Bitvavo accepteert `orderType: limit` met `amount` en
+  `price`, maar een limietorder kan open blijven staan en vraagt om annuleren,
+  herprijzen en extra orderstatus-controle. De live-laag gebruikt daarom nog
+  steeds marktorders.
+- **Meerdere posities tegelijk**: alleen onderzocht, niet ingebouwd. Het
+  meetplan en de beslisgrens staan in [MULTI-POSITION.md](MULTI-POSITION.md).
 
 Het standaardtarief voor EUR-markten is 0,25% taker (marktorder) en 0,15% maker
 (limietorder die in het orderboek blijft) per kant. De paperbot rekent met 0,25%

@@ -152,10 +152,20 @@ function preflightHtml(result) {
   if (!result) return "";
   const line = (item) => `<p class="shadow-check ${item.ok ? "ok" : item.optional ? "warn" : "bad"}"><i></i><b>${esc(item.label)}</b> ${esc(item.detail)}</p>`;
   const paper = result.paper || {}, real = result.realExecution || {};
+  const risk = real.riskPreview || null;
+  const money = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value)) : "—";
+  const pct = (value) => Number.isFinite(Number(value)) ? `${Number(value).toFixed(2)}%` : "—";
+  const riskHtml = risk ? `<div class="shadow-panel shadow-risk"><h4>Risico vóór een echte order</h4>
+    <p class="shadow-note">Order ${money(risk.orderEur)} · geschat verlies bij stop ${money(risk.stopLossEur)} (${pct(risk.stopLossPctVanSaldo)} van saldo) · kosten ${money(risk.feeEur)} · inzet ${pct(risk.inzetPctVanSaldo)} van vrij saldo.</p>
+    <p class="shadow-note">Resterend budget — dag ${money(risk.remaining?.dailyEur)} · week ${money(risk.remaining?.weeklyEur)} · totaal ${money(risk.remaining?.totalEur)}. Grens per trade ${money(risk.limits?.riskPerTradeEur)} (${pct((risk.limits?.riskPerTradePct || 0) * 100)}), inzetgrens ${money(risk.limits?.exposureEur)}.</p>
+    ${(risk.warnings || []).length ? `<p class="shadow-note">Let op: ${esc(risk.warnings.map((item) => item.message).join(" "))}</p>` : ""}
+    ${(risk.blockers || []).length ? `<p class="shadow-note">Tegenhouden: ${esc(risk.blockers.map((item) => item.message).join(" "))}</p>` : ""}</div>` : "";
+  const deadMan = real.deadMan || null;
+  const deadHtml = deadMan ? `<p class="shadow-note">Dodemanscontrole: ${deadMan.ok ? "planner en positie worden gevolgd" : esc(deadMan.alerts.map((item) => item.message).join(" "))}</p>` : "";
   return `<div class="shadow-preflight-grid">
     <div><h4>Fictief traden: ${paper.ready ? "klaar" : "nog niet klaar"}</h4>${(paper.checks || []).map(line).join("")}</div>
-    <div><h4>Echte orders: ${real.ready ? "voorwaarden klaar" : real.enabled ? "nog niet klaar" : "uit (standaard)"}</h4>${(real.checks || []).map(line).join("")}${(real.blockers || []).length ? `<p class="shadow-note">Open punten: ${esc(real.blockers.map((item) => item.message).join(" "))}</p>` : ""}<p class="shadow-note">${esc(result.source || "")} Order(s) verstuurd: ${Number(result.ordersPlaced) || 0}.</p></div>
-  </div>`;
+    <div><h4>Echte orders: ${real.ready ? "voorwaarden klaar" : real.enabled ? "nog niet klaar" : "uit (standaard)"}</h4>${(real.checks || []).map(line).join("")}${(real.blockers || []).length ? `<p class="shadow-note">Open punten: ${esc(real.blockers.map((item) => item.message).join(" "))}</p>` : ""}${deadHtml}<p class="shadow-note">${esc(result.source || "")} Order(s) verstuurd: ${Number(result.ordersPlaced) || 0}.</p></div>
+  </div>${riskHtml}`;
 }
 
 function preflightSection() {

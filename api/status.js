@@ -1,5 +1,6 @@
 import { plannerSummary } from "../lib/cadence.js";
 import { liveSummary, tradingMode } from "../lib/live.js";
+import { liveLogCsv, summarizeLiveLog } from "../lib/live-log.js";
 import { initialLedger } from "../lib/paper.js";
 import { requireOwner } from "../lib/security.js";
 import { loadState, storeAvailable } from "../lib/store.js";
@@ -12,6 +13,21 @@ export default async function handler(request, response) {
   if (!requireOwner(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   response.setHeader("Cache-Control", "no-store");
+  if (action === "live-log") {
+    if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
+    try {
+      const ledger = await loadState(initialLedger);
+      const format = new URL(request.url || "/", "https://local.invalid").searchParams.get("format") || "json";
+      if (format === "csv") {
+        response.setHeader("Content-Type", "text/csv; charset=utf-8");
+        response.setHeader("Content-Disposition", 'attachment; filename="live-handelslog.csv"');
+        return response.status(200).send(liveLogCsv(ledger));
+      }
+      return response.status(200).json(summarizeLiveLog(ledger));
+    } catch (error) {
+      return response.status(503).json({ error: "state_unavailable", message: error.message });
+    }
+  }
   if (!storeAvailable()) return response.status(200).json({ mode: "paper", liveTrading: false, ready: false, ledger: initialLedger(), planner: null, blocker: "Blijvende opslag moet nog in Vercel worden gekoppeld." });
   try {
     const ledger = await loadState(initialLedger);

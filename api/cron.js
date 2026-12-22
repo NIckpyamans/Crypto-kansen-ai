@@ -3,6 +3,7 @@ import { refreshContext } from "../lib/source-context.js";
 import { adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { syncLive } from "../lib/live.js";
+import { deliverCronAlerts } from "../lib/alert-delivery.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
@@ -66,6 +67,10 @@ export default async function handler(request, response) {
       live = await syncLive(next, { market, now: evaluatedAt });
       if (live.status !== "ok") console.warn("paper_live_sync", JSON.stringify(live));
     }
+    // Optional external delivery (webhook or e-mail) for urgent live events.
+    // Never throws and never blocks the paper cycle; alertState rides along.
+    const alerted = await deliverCronAlerts(next, { now: evaluatedAt });
+    next.alertState = alerted.state.alertState;
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.

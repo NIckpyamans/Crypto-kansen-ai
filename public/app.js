@@ -6,6 +6,7 @@ const EXECUTION_COST_RATE = 0.0025;
 let latestLedger = null;
 let latestMarket = null;
 let coingeckoDemoConfigured = false;
+let liveLogLoadedAt = 0;
 
 const entryReasons = {'volume-breakout':'uitbraak met volume', 'successful-retest':'steun houdt na terugtest',
   'vertical-spike':'prijspiek niet najagen', 'quote-not-fresh':'geen verse bied- en laatprijs',
@@ -165,9 +166,12 @@ function renderMode(trading) {
   const lossText = caps.dailyLossEur === null || caps.dailyLossEur === undefined
     ? `dagverliesstop ${Math.round((Number(caps.dailyLossPct) || 0.1) * 100)}% van live saldo`
     : `dagverliesstop ${euro.format(Number(caps.dailyLossEur) || 0)}`;
+  const layeredText = `weekstop ${Math.round((Number(caps.weeklyLossPct) || 0.2) * 100)}% · totaalstop ${Math.round((Number(caps.totalLossPct) || 0.3) * 100)}% · risico per trade ${Math.round((Number(caps.riskPerTradePct) || 0.02) * 100)}% · inzet max ${Math.round((Number(caps.maxExposurePct) || 1) * 100)}% · herstelpauze ${Number(caps.recoveryPauseHours ?? 24)} u na ${Number(caps.maxConsecutiveLosses ?? 3)} verliezen op rij of een automatische stop`;
   status.textContent = [
     modeNames[trading.mode] || trading.mode,
-    capText, lossText,
+    capText, lossText, layeredText,
+    trading.pauseUntil && Number(trading.pauseUntil) > Date.now() ? `herstelpauze tot ${dateTime(trading.pauseUntil)}` : null,
+    trading.lastStop ? `vorige stop: ${trading.lastStop.reason}${Number.isFinite(trading.lastStop.at) ? ` (${dateTime(trading.lastStop.at)})` : ""}` : null,
     `paperrecord ${record.wins || 0} winst / ${record.losses || 0} verlies, resultaat ${euro.format(Number(record.realized) || 0)}`,
     trading.blocked ? `gestopt door ${trading.blocked.reason}; zet eerst fictief en daarna opnieuw actief` : null,
     trading.position ? `echte positie ${trading.position.symbol} · inleg ${euro.format(Number(trading.position.spentEur) || 0)}` : null,
@@ -180,7 +184,59 @@ function renderMode(trading) {
   document.querySelector('#mode-log').innerHTML = (trading.audit || []).slice(-5).reverse().map(a =>
     '<p>' + dateTime(a.at) + ' · ' + escapeHtml(a.type) + (a.symbol ? ' · ' + escapeHtml(a.symbol) : '') +
     (a.orderId ? ' · order ' + escapeHtml(a.orderId) : '') + (a.reason ? ' · ' + escapeHtml(a.reason) : '') + '</p>').join('');
+  const deadMan = trading.deadMan || null;
+  const dead = document.querySelector('#mode-dead-man');
+  if (dead) dead.innerHTML = deadMan
+    ? (deadMan.ok ? 'Dodemanscontrole: minuutplanner en open positie worden gevolgd.'
+      : '<strong>Dodemanscontrole: ' + deadMan.alerts.map(item => escapeHtml(item.message)).join(' ') + '</strong>')
+    : '';
+  const logRows = trading.trades || [];
+  const logBox = document.querySelector('#live-log');
+  if (logBox) logBox.innerHTML = logRows.length
+    ? '<table><caption>Laatste echte trades</caption><thead><tr><th>Munt</th><th>Tijd</th><th>Inleg</th><th>Opbrengst</th><th>Resultaat</th></tr></thead><tbody>' + logRows.slice().reverse().map(t =>
+      '<tr><td>' + escapeHtml(t.symbol || '—') + '</td><td>' + dateTime(t.at) + '</td><td>' + euro.format(Number(t.spentEur) || 0) +
+      '</td><td>' + euro.format(Number(t.proceedsEur) || 0) + '</td><td class="' + (t.pnlEur > 0 ? 'positive' : t.pnlEur < 0 ? 'negative' : '') + '">' +
+      euro.format(Number(t.pnlEur) || 0) + '</td></tr>').join('') + '</tbody></table>'
+    : '<p>Nog geen echte trades vastgelegd.</p>';
+  if (logBox) loadLiveLog(logBox);
 }
+
+async function loadLiveLog(box) {
+  if (!box || Date.now() - liveLogLoadedAt < 30000) return;
+  liveLogLoadedAt = Date.now();
+  try {
+    const response = await fetch('/api/status?action=live-log', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!box.isConnected) return;
+    const items = data.items || [];
+    box.innerHTML = items.length
+      ? '<table><caption>Live handelslogboek · laatste echte trades</caption><thead><tr><th>Munt</th><th>Tijd</th><th>Inleg</th><th>Opbrengst</th><th>Resultaat</th><th>Kosten</th><th>Order-id\'s</th><th>Verschil paperbot</th></tr></thead><tbody>' +
+        items.map(t => {
+          const fee = Number(t.feesPaid) || 0;
+          const ids = [t.buyOrderId, t.sellOrderId].filter(Boolean).map(escapeHtml).join(' / ') || '—';
+          const diff = Number.isFinite(Number(t.differencePnlEur)) ? euro.format(Number(t.differencePnlEur)) : '—';
+          return '<tr><td>' + escapeHtml(t.symbol || '—') + (t.partial ? ' <span class="chip">deel</span>' : '') + '</td><td>' + dateTime(t.at) +
+            '</td><td>' + euro.format(Number(t.spentEur) || 0) + '</td><td>' + euro.format(Number(t.proceedsEur) || 0) +
+            '</td><td class="' + (t.pnlEur > 0 ? 'positive' : t.pnlEur < 0 ? 'negative' : '') + '">' + euro.format(Number(t.pnlEur) || 0) +
+            '</td><td>' + euro.format(fee) + ' ' + escapeHtml(t.feeCurrency || '') + '</td><td>' + ids + '</td><td>' + diff + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<p>Nog geen echte trades vastgelegd.</p>';
+    const status = document.querySelector('#live-log-status');
+    if (status) status.textContent = `${Number(data.totals?.trades) || 0} echte trades · resultaat ${euro.format(Number(data.totals?.pnlEur) || 0)}.`;
+  } catch { /* keep the compact list from the status response */ }
+}
+
+document.querySelector('#export-live-log')?.addEventListener('click', async () => {
+  const status = document.querySelector('#live-log-status');
+  try {
+    const response = await fetch('/api/status?action=live-log&format=csv', { headers: { Accept: 'text/csv' }, cache: 'no-store' });
+    if (!response.ok) throw Error('Live handelslog is nog niet beschikbaar (opslag ontbreekt of is niet leesbaar).');
+    const url = URL.createObjectURL(new Blob([await response.text()], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'live-handelslog.csv'; link.click(); URL.revokeObjectURL(url);
+    status.textContent = 'Live handelslog gedownload.';
+  } catch (error) { status.textContent = error.message; }
+});
 
 async function setMode(mode) {
   const status = document.querySelector('#mode-status');

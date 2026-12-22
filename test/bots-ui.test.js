@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { buildCollaboration } from "../lib/bot-collaboration.js";
 import { buildAdvice } from "../lib/bot-advice.js";
 import { buildConsensus } from "../lib/consensus.js";
+import { summarizeScoreboard } from "../lib/advice-scoreboard.js";
+import { buildPriceTriggers } from "../lib/price-triggers.js";
+import { summarizeRegiePortfolio } from "../lib/regie-portfolio.js";
 
 const elements = new Map([["#bots-overview", { innerHTML: "" }], ["#teams-overview", { innerHTML: "" }], ["#advice-overview", { innerHTML: "" }]]);
 globalThis.document = { querySelector: (selector) => elements.get(selector) || null };
@@ -36,7 +39,16 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   const first = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio, collaboration, now: NOW });
   const second = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio, collaboration,
     previous: { ...first.log, last: { key: first.log.last.key, at: NOW - 20 * 60000 } }, now: NOW });
-  const data = { agents, consensus, collaboration, advice: second.advice, log: journal.entries };
+  const scoreboard = summarizeScoreboard({
+    version: 1, updatedAt: NOW, pending: [], last: {},
+    stats: { advice: { KOOP: { "15m": { n: 2, sumReturnPct: 3, good: 2, bad: 0 } } }, team: { markt: { "24h": { n: 1, sumReturnPct: -2, good: 0, bad: 1 } } } },
+    recent: [{ group: "advice", key: "KOOP", symbol: "SOL", direction: "up", at: NOW, returns: { "15m": 1.5, "1h": 0.5, "4h": -1, "24h": 2 } }]
+  });
+  const data = { agents, consensus, collaboration, advice: second.advice, scoreboard, log: journal.entries,
+    priceTriggers: buildPriceTriggers({ advice: second.advice, markets, portfolio, now: NOW }),
+    regiePortfolio: summarizeRegiePortfolio(null, { quotes: new Map([["SOL", { bid: 54, ask: 54.02, stale: false }]]),
+      paperPortfolio: { equity: 50, netPnl: 0, roiPct: 0, closedTrades: 0 }, now: NOW }) };
+  for (const agent of data.agents) agent.health = { status: "ok", label: "Gezond", issues: [] };
   renderBotViews(data);
   const bots = elements.get("#bots-overview").innerHTML;
   const teams = elements.get("#teams-overview").innerHTML;
@@ -60,4 +72,19 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   assert.match(advice, /Invoer van de tien bots/);
   assert.match(advice, /Advieskracht in de tijd/);
   assert.match(advice, /Geen open positie/);
+  assert.match(advice, /Scorebord · koers na het advies/);
+  assert.match(advice, /Adviezen van REGIE/);
+  assert.match(advice, /Teams van ORKEST/);
+  assert.match(advice, /15 min<\/th><th>1 uur<\/th><th>4 uur<\/th><th>24 uur<\/th>/);
+  assert.match(advice, /KOOP[\s\S]*gem\. · 2× · 2\/2 goed/);
+  assert.match(advice, /Marktfilter[\s\S]*−2,0%|Marktfilter[\s\S]*-2,0%/);
+  assert.match(advice, /Laatste adviezen met uitslag/);
+  assert.match(advice, /15 min \+1,5%/);
+  assert.match(bots, /Advies-scorebord · REGIE en ORKEST/);
+  assert.match(bots, /Gezond/);
+  assert.match(advice, /REGIE-proefportefeuille · alleen op adviezen/);
+  assert.match(advice, /Paperbot<\/b>/);
+  assert.match(advice, /Papieren voorwaardelijke order/);
+  assert.match(advice, /Gezondheid/);
+  assert.match(advice, /<th>Gezondheid<\/th>/);
 });

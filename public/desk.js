@@ -517,7 +517,9 @@ function renderError() {
     journal_write_failed: "Het journaal kon niet worden opgeslagen; de bots blijven wel live werken.",
     track_record_write_failed: "De staat van dienst kon niet worden opgeslagen; de bots en marktdata blijven live werken.",
     notifications_write_failed: "De meldingen konden niet worden opgeslagen; de bots en marktdata blijven live werken.",
-    advice_write_failed: "Het handelsadvies kon niet worden opgeslagen; de adviezen en bots blijven live werken."
+    advice_write_failed: "Het handelsadvies kon niet worden opgeslagen; de adviezen en bots blijven live werken.",
+    scoreboard_write_failed: "Het scorebord kon niet worden opgeslagen; de adviezen en bots blijven live werken.",
+    regie_portfolio_write_failed: "De REGIE-proefportefeuille kon niet worden opgeslagen; de adviezen blijven live werken."
   };
   const codes = Array.isArray(state.data?.warnings) && state.data.warnings.length
     ? state.data.warnings : state.data?.warning ? [state.data.warning] : [];

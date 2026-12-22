@@ -83,6 +83,71 @@ test("flapping within a cooldown does not repeat notifications, and paper trades
   assert.equal(reread.changed, false);
 });
 
+test("planner outage, unprotected position, live stop and recovery pause notify once at the transition", () => {
+  const empty = { events: [] };
+  const base = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW }).notifications;
+  const stale = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN, planner: { verdict: "late", ageMs: 8 * MIN } });
+  assert.equal(stale.added.length, 1);
+  assert.equal(stale.added[0].kind, "planner_stale");
+  assert.match(stale.added[0].text, /8 min geleden/);
+  const same = updateNotifications(stale.notifications, { agents: agents(), ledger: empty, now: NOW + 2 * MIN, planner: { verdict: "late", ageMs: 9 * MIN } });
+  assert.equal(same.added.length, 0);
+  const recovered = updateNotifications(same.notifications, { agents: agents(), ledger: empty, now: NOW + 3 * MIN, planner: { verdict: "healthy", ageMs: 20000 } });
+  assert.equal(recovered.added.length, 0);
+
+  const unprotected = updateNotifications(base, { agents: agents(), ledger: { events: [], position: { symbol: "SOL", entry: 100, stop: 120 } }, now: NOW + MIN });
+  assert.equal(unprotected.added.length, 1);
+  assert.equal(unprotected.added[0].kind, "open_without_stop");
+  assert.equal(unprotected.added[0].symbol, "SOL");
+  const validStop = updateNotifications(base, { agents: agents(), ledger: { events: [], position: { symbol: "SOL", entry: 100, stop: 91 } }, now: NOW + MIN });
+  assert.equal(validStop.added.length, 0);
+
+  const live = { mode: "paper", blocked: { at: NOW - 2 * MIN, reason: "bitvavo_error_310", auto: true },
+    lastStop: { at: NOW - 2 * MIN, reason: "bitvavo_error_310", auto: true }, pauseUntil: NOW + 24 * HOUR, position: null };
+  const stopped = updateNotifications(base, { agents: agents(), ledger: empty, live, now: NOW + MIN });
+  assert.deepEqual(stopped.added.map((item) => item.kind).sort(), ["live_stopped", "recovery_pause"]);
+  assert.equal(stopped.added.find((item) => item.kind === "live_stopped").at, NOW - 2 * MIN);
+  const repeat = updateNotifications(stopped.notifications, { agents: agents(), ledger: empty, live, now: NOW + 2 * MIN });
+  assert.equal(repeat.added.length, 0);
+  const manual = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN,
+    live: { mode: "paper", blocked: { at: NOW, reason: "manual_stop", auto: false }, lastStop: { at: NOW, reason: "manual_stop", auto: false } } });
+  assert.equal(manual.added.length, 0, "a manual stop is not an automatic stop alert");
+});
+
+test("strong advice and nearby price triggers notify once, and the daily digest comes once per day", () => {
+  const empty = { events: [] };
+  const base = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW }).notifications;
+  const strong = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN,
+    advice: { verdict: "KOOP", score: 72, symbol: "SOL", summary: "Setup bevestigd." },
+    triggers: { items: [
+      { symbol: "SOL", side: "buy", status: "wacht", near: true, distancePct: 0.3, triggerText: "Koop alleen als de koers de koopzone raakt." },
+      { symbol: "ETH", side: "buy", status: "wacht", near: false, distancePct: 4, triggerText: "Ver weg" }
+    ] } });
+  assert.deepEqual(strong.added.map((item) => item.kind).sort(), ["strong_advice", "trigger_near"]);
+  assert.equal(strong.added.find((item) => item.kind === "strong_advice").symbol, "SOL");
+  assert.match(strong.added.find((item) => item.kind === "strong_advice").title, /KOOP SOL\/EUR/);
+  assert.match(strong.added.find((item) => item.kind === "trigger_near").text, /Afstand 0.30%/);
+  const weak = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN, advice: { verdict: "KOOP", score: 60, symbol: "SOL" } });
+  assert.equal(weak.added.length, 0, "only strong advice (score 65+) notifies");
+
+  const baseline = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW, digest: true });
+  assert.equal(baseline.added.length, 0);
+  assert.equal(baseline.notifications.lastDigestDay, null);
+  const ledger = { events: [], wins: 2, losses: 1, realized: 0.4 };
+  const digest = updateNotifications(baseline.notifications, { agents: agents(), ledger, now: NOW + MIN, digest: true, planner: { verdict: "healthy" }, live: { mode: "paper" } });
+  assert.equal(digest.added.length, 1);
+  assert.equal(digest.added[0].kind, "daily_digest");
+  assert.match(digest.added[0].text, /Paperbot: 2 winst \/ 1 verlies/);
+  assert.match(digest.added[0].text, /Modus: fictief/);
+  assert.equal(digest.notifications.lastDigestDay, "2026-12-21");
+  const sameDay = updateNotifications(digest.notifications, { agents: agents(), ledger, now: NOW + 2 * HOUR, digest: true });
+  assert.equal(sameDay.added.length, 0);
+  const nextDay = updateNotifications(sameDay.notifications, { agents: agents(), ledger, now: NOW + 24 * HOUR, digest: true });
+  assert.equal(nextDay.added.length, 1);
+  assert.equal(nextDay.added[0].kind, "daily_digest");
+  assert.equal(normalizeNotifications(nextDay.notifications).lastDigestDay, "2026-12-22");
+});
+
 test("the notification archive stays bounded and rejects malformed items", () => {
   let notifications = normalizeNotifications(null);
   for (let index = 0; index < NOTIFICATION_MAX_ITEMS + 10; index++) {

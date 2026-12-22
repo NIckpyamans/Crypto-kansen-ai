@@ -35,6 +35,11 @@ test("preflight works without keys, uses only GET requests and never places an o
   assert.ok(result.realExecution.checks.some((check) => check.code === "credentials" && !check.ok));
   assert.ok(result.realExecution.market && result.realExecution.market.minOrderQuote === 1);
   assert.equal(result.realExecution.clock.skewMs, 250);
+  assert.ok(result.realExecution.riskPreview);
+  assert.equal(result.realExecution.riskPreview.ok, true);
+  assert.ok(result.realExecution.deadMan);
+  assert.equal(result.realExecution.deadMan.plannerStale, false);
+  assert.ok(Array.isArray(result.realExecution.riskPreview.warnings));
   assert.ok(seen.length >= 3 && seen.every((call) => call.method === "GET"));
   assert.equal(seen.some((call) => call.url.includes("/order")), false);
 });
@@ -100,4 +105,24 @@ test("preflight reports a ready account and blocks too-small live orders or a sk
   assert.equal(wide.realExecution.ready, false);
   assert.ok(wide.realExecution.blockers.some((blocker) => blocker.code === "spread_too_wide"));
   assert.ok(wide.realExecution.checks.some((check) => check.code === "spread" && !check.ok));
+});
+
+test("preflight shows the risk preview and blocks an oversized stop risk or a stale planner when live is enabled", async () => {
+  const env = { LIVE_TRADING_ENABLED: "1", BITVAVO_API_KEY: "k", BITVAVO_API_SECRET: "s" };
+  const risky = { ...readyState(), cash: 0,
+    pending: { symbol: "SOL", entry: 100, entryLow: 99.8, stop: 90, target: 105, allocation: 5, expiresAt: NOW + 600000, publishedAt: NOW - 1000 } };
+  const result = await runExecutionPreflight({ state: risky, symbol: "SOL", env, now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
+  assert.equal(result.realExecution.ready, false);
+  assert.equal(result.realExecution.riskPreview.ok, false);
+  assert.ok(result.realExecution.riskPreview.stopLossEur > 0.1);
+  assert.ok(result.realExecution.blockers.some((blocker) => blocker.code === "risk_per_trade_exceeded"));
+  assert.ok(result.realExecution.checks.some((check) => check.code === "riskPerTrade" && !check.ok));
+  assert.equal(result.ordersPlaced, 0);
+
+  const stale = { ...readyState(), cadence: { ready: true, streak: 8, lastAt: NOW - 10 * 60000 } };
+  const staleResult = await runExecutionPreflight({ state: stale, symbol: "SOL", env, now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
+  assert.equal(staleResult.realExecution.ready, false);
+  assert.equal(staleResult.realExecution.deadMan.plannerStale, true);
+  assert.ok(staleResult.realExecution.blockers.some((blocker) => blocker.code === "planner_stale"));
+  assert.ok(staleResult.realExecution.checks.some((check) => check.code === "deadMan" && !check.ok));
 });

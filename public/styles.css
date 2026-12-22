@@ -623,6 +623,24 @@ label { color: var(--muted); font-size: .85rem; }
 .bv-history li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; border-top: 1px solid var(--line-soft); padding-top: 4px; font-size: .7rem; }
 .bv-history time { color: var(--muted); min-width: 90px; }
 .bv-history small { color: var(--muted); margin-left: auto; }
+.bv-card h4 { margin: 10px 0 5px; font-size: .76rem; color: #cbd5e1; }
+.bv-health { border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; font-size: .6rem; font-weight: 800; color: #cbd5e1; white-space: nowrap; }
+.bv-health.positive { color: #86efac; border-color: rgba(74, 222, 128, .35); }
+.bv-health.warning { color: #fcd34d; border-color: rgba(251, 191, 36, .35); }
+.bv-health.negative { color: #fda4af; border-color: rgba(251, 113, 133, .35); }
+.bv-blocker { margin: 7px 0 0; padding: 6px 8px; border: 1px solid rgba(251, 191, 36, .35); border-radius: 9px; background: rgba(251, 191, 36, .06); font-size: .7rem; line-height: 1.45; }
+.bv-blocker span { display: block; margin-top: 3px; color: #fcd34d; }
+.bv-disagree { margin-top: 8px; padding: 7px 9px; border: 1px solid rgba(56, 189, 248, .3); border-radius: 9px; background: rgba(56, 189, 248, .06); font-size: .7rem; }
+.bv-disagree ul { margin: 4px 0 0; padding-left: 18px; color: #cbd5e1; line-height: 1.45; }
+.bv-paperbot, .bv-trigger { margin: 5px 0 0; font-size: .68rem; line-height: 1.45; color: #a9b6c8; }
+.bv-paperbot.differs { color: #7dd3fc; }
+.bv-trigger.near { color: #fcd34d; }
+.bv-trigger small { color: var(--muted); }
+.bv-score-table { min-width: 420px; }
+.bv-score-cell { display: block; }
+.bv-score-cell b { display: block; font-variant-numeric: tabular-nums; }
+.bv-score-cell small { display: block; color: var(--muted); font-size: .62rem; }
+.bv-score-empty { color: var(--muted); }
 @media (max-width: 1080px) { .bv-teams-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .bv-grid-two, .bv-bots-grid, .bv-teams-grid { grid-template-columns: 1fr; } .bv-score-row { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .bv-bar-row { grid-template-columns: 78px minmax(0, 1fr) 74px; } }

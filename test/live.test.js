@@ -7,6 +7,7 @@ import {
 } from '../lib/live.js';
 import { initialLedger } from '../lib/paper.js';
 import { schedulerDay } from '../lib/cadence.js';
+import { liveDayKey, liveWeekKey } from '../lib/risk-preview.js';
 
 const ENV = { LIVE_TRADING_ENABLED: '1', BITVAVO_API_KEY: 'key', BITVAVO_API_SECRET: 'secret' };
 const winningEvents = () => Array.from({ length: 10 }, (_, i) => ({ type: 'closed', at: 1000 + i, symbol: 'BTC', net: 0.1 + i * 0.01 }));
@@ -157,8 +158,15 @@ test('the daily loss cap stops live trading before the next order', async () => 
 });
 
 test('no fixed €5 cap: the live order may use the free balance minus the fee reserve', async () => {
-  assert.deepEqual(liveCaps({}), { maxOrderEur: null, dailyLossEur: null, dailyLossPct: 0.1 });
+  assert.deepEqual(liveCaps({}), { maxOrderEur: null, dailyLossEur: null, dailyLossPct: 0.1, weeklyLossPct: 0.2,
+    totalLossPct: 0.3, riskPerTradePct: 0.02, maxExposurePct: 1, maxRiskEur: null, maxExposureEur: null,
+    maxConsecutiveLosses: 3, recoveryPauseHours: 24 });
   assert.equal(liveCaps({ LIVE_MAX_ORDER_EUR: '20' }).maxOrderEur, 20);
+  const custom = liveCaps({ LIVE_WEEKLY_LOSS_PCT: '15', LIVE_TOTAL_LOSS_PCT: '25', LIVE_MAX_RISK_PCT: '1',
+    LIVE_MAX_EXPOSURE_PCT: '80', LIVE_MAX_RISK_EUR: '2', LIVE_MAX_EXPOSURE_EUR: '40', LIVE_MAX_CONSECUTIVE_LOSSES: '4', LIVE_RECOVERY_PAUSE_HOURS: '6' });
+  assert.equal(custom.weeklyLossPct, 0.15); assert.equal(custom.totalLossPct, 0.25); assert.equal(custom.riskPerTradePct, 0.01);
+  assert.equal(custom.maxExposurePct, 0.8); assert.equal(custom.maxRiskEur, 2); assert.equal(custom.maxExposureEur, 40);
+  assert.equal(custom.maxConsecutiveLosses, 4); assert.equal(custom.recoveryPauseHours, 6);
   assert.equal(liveSpendableEur(50, liveCaps()), 49.87);
   assert.equal(liveSpendableEur(50, liveCaps({ LIVE_MAX_ORDER_EUR: '20' })), 20);
   assert.equal(liveDailyLossLimit({ day: { baseEur: 50 } }, liveCaps()), 5);
@@ -221,4 +229,144 @@ test('stopping is one-way and the summary never hides why live stopped', () => {
   assert.equal(summary.caps.dailyLossPct, 0.1);
   assert.equal(LIVE_CONFIRM_PHRASE, 'ACTIEF HANDELEN');
   assert.equal(summary.paperRecord.wins, 0);
+  assert.equal(summary.lastStop.reason, 'manual_stop');
+  assert.ok(summary.deadMan);
+  assert.ok(summary.budget);
+});
+
+test('a stop that risks more than the per-trade limit blocks the buy and stops live without an order', async () => {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    const method = init.method || 'GET';
+    calls.push(method + ' ' + url.replace('https://api.bitvavo.com', ''));
+    if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '50', inOrder: '0' }]);
+    if (url.endsWith('/v2/ordersOpen')) return json([]);
+    if (method === 'POST') throw Error('no order may be sent when the risk limit fails');
+    throw Error('unexpected ' + url);
+  };
+  const state = { ...readyState(), tradingMode: 'live', cash: 0,
+    position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.005, entry: 10000, stop: 9000, target: 10500 } };
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  assert.equal(result.status, 'aborted');
+  assert.equal(result.reason, 'risk_per_trade_exceeded');
+  assert.equal(state.tradingMode, 'paper');
+  assert.equal(state.live.blocked.reason, 'risk_per_trade_exceeded');
+  assert.equal(state.live.position, null);
+  assert.equal(calls.filter(call => call.startsWith('POST')).length, 0);
+  assert.ok(state.live.audit.some(entry => entry.type === 'live-buy-blocked' && entry.blockers.includes('risk_per_trade_exceeded')));
+  assert.ok(state.live.pauseUntil > 2000);
+});
+
+test('weekly and total loss caps stop live before any exchange call', async () => {
+  const T = Date.parse('2026-12-22T12:00:00Z');
+  const make = () => ({ ...readyState(), tradingMode: 'live', cash: 0,
+    position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.005, entry: 10000, stop: 9910, target: 10500 } });
+  const weekState = make();
+  weekState.live = { audit: [], position: null, blocked: null,
+    week: { week: liveWeekKey(T), baseEur: 5 },
+    trades: [{ pnlEur: -1.2, at: T - 2 * 3600000, day: liveDayKey(T - 2 * 3600000) }] };
+  let calls = 0;
+  const weekResult = await syncLive(weekState, { market: { quotes: { BTC: {} } }, env: { ...ENV, LIVE_DAILY_LOSS_EUR: '100' },
+    fetcher: async () => { calls += 1; }, now: T, waitMs: 0 });
+  assert.equal(weekResult.reason, 'weekly_loss_cap');
+  assert.equal(weekState.tradingMode, 'paper');
+  assert.equal(calls, 0);
+
+  const totalState = make();
+  totalState.live = { audit: [], position: null, blocked: null, total: { baseEur: 5 },
+    trades: [{ pnlEur: -1.6, at: T - 2 * 3600000, day: liveDayKey(T - 2 * 3600000) }] };
+  let totalCalls = 0;
+  const totalResult = await syncLive(totalState, { market: { quotes: { BTC: {} } },
+    env: { ...ENV, LIVE_DAILY_LOSS_EUR: '100', LIVE_WEEKLY_LOSS_PCT: '90' },
+    fetcher: async () => { totalCalls += 1; }, now: T, waitMs: 0 });
+  assert.equal(totalResult.reason, 'total_loss_cap');
+  assert.equal(totalState.tradingMode, 'paper');
+  assert.equal(totalCalls, 0);
+});
+
+test('an automatic stop starts a recovery pause that survives a new start; a manual stop does not', () => {
+  const T = 1000000;
+  const state = readyState();
+  stopLive(state, 'bitvavo_error_310', T, liveCaps(ENV));
+  assert.equal(state.live.pauseUntil, T + 24 * 3600000);
+  assert.equal(state.live.blocked.auto, true);
+  const paused = readinessBlockers({ state, env: ENV, now: T + 3600000 }).map(b => b.code);
+  assert.ok(paused.includes('manual_rearm_required'));
+  assert.ok(paused.includes('recovery_pause'));
+  startLive(state, T + 3600000);
+  assert.equal(state.live.lastStop.reason, 'bitvavo_error_310');
+  assert.equal(state.live.blocked, null);
+  assert.deepEqual(readinessBlockers({ state, env: ENV, now: T + 3600000 }).map(b => b.code), ['recovery_pause']);
+  assert.deepEqual(readinessBlockers({ state, env: ENV, now: T + 25 * 3600000 }).map(b => b.code), []);
+
+  const manual = readyState();
+  stopLive(manual, 'manual_stop', T, liveCaps(ENV));
+  assert.equal(manual.live.pauseUntil, undefined);
+  assert.equal(manual.live.blocked.auto, false);
+  assert.deepEqual(readinessBlockers({ state: manual, env: ENV, now: T + 3600000 }).map(b => b.code), ['manual_rearm_required']);
+});
+
+test('an active recovery pause blocks a new buy, and three losses in a row pause after the sell', async () => {
+  const T = Date.parse('2026-12-22T12:00:00Z');
+  let calls = 0;
+  const pausedState = { ...readyState(), tradingMode: 'live', cash: 0,
+    position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.005, entry: 10000, stop: 9910, target: 10500 },
+    live: { audit: [], position: null, trades: [], blocked: null, pauseUntil: T + 3600000 } };
+  const paused = await syncLive(pausedState, { market: { quotes: { BTC: {} } }, env: ENV, fetcher: async () => { calls += 1; }, now: T, waitMs: 0 });
+  assert.equal(paused.status, 'skipped');
+  assert.ok(paused.blockers.includes('recovery_pause'));
+  assert.equal(calls, 0);
+
+  const loss = (at, pnlEur) => ({ pnlEur, at, day: liveDayKey(at), spentEur: 5, proceedsEur: 5 + pnlEur });
+  const state = { ...readyState(), tradingMode: 'live', cash: 0, position: null,
+    live: { audit: [], blocked: null, trades: [loss(T - 7200000, -0.4), loss(T - 3600000, -0.5)],
+      position: { symbol: 'BTC', market: 'BTC-EUR', units: 0.0005, spentEur: 5, openedAt: T - 600000, stop: 9910, entry: 10000, orderId: 'b1' } } };
+  const closed = await syncLive(state, { market: { quotes: {} }, env: ENV, now: T, waitMs: 0,
+    fetcher: async (url, init = {}) => {
+      assert.equal(init.method, 'POST');
+      return json({ orderId: 's1', status: 'filled', filledAmount: '0.0004995', filledAmountQuote: '4.1', feePaid: '0.01', feeCurrency: 'EUR' });
+    } });
+  assert.equal(closed.status, 'ok');
+  assert.equal(closed.stopped, 'recovery_pause');
+  assert.equal(state.tradingMode, 'paper');
+  assert.equal(state.live.blocked.reason, 'recovery_pause');
+  assert.equal(state.live.position, null);
+  assert.ok(state.live.pauseUntil >= T + 24 * 3600000);
+  assert.ok(state.live.trades.at(-1).pnlEur < 0);
+  assert.equal(state.live.trades.length, 3);
+});
+
+test('restart recovery reconciles a stored buy order once, and an uncertain order stops without a resend', async () => {
+  const T = Date.parse('2026-12-22T12:00:00Z');
+  const paperPosition = { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.0005, entry: 10000, stop: 9910, target: 10500 };
+  const pendingOrder = { side: 'buy', market: 'BTC-EUR', symbol: 'BTC', operatorId: 'ck-1', orderId: 'b0', status: 'new',
+    filledAmount: 0, filledQuote: 0, amountQuote: 5, uncertain: false, createdAt: T - 60000, at: T - 60000 };
+  let posts = 0, gets = 0;
+  const state = { ...readyState(), tradingMode: 'live', cash: 0, position: paperPosition,
+    live: { audit: [], position: null, trades: [], blocked: null, pendingOrder } };
+  const recovered = await syncLive(state, { market: { quotes: { BTC: {} } }, env: ENV, now: T, waitMs: 0,
+    fetcher: async (url, init = {}) => {
+      if (init.method === 'POST') { posts += 1; throw Error('must not POST'); }
+      gets += 1;
+      return json({ orderId: 'b0', status: 'filled', filledAmount: '0.0005', filledAmountQuote: '5', feePaid: '0.01', feeCurrency: 'EUR' });
+    } });
+  assert.equal(recovered.status, 'ok');
+  assert.equal(posts, 0);
+  assert.ok(gets >= 1);
+  assert.equal(state.live.pendingOrder, undefined);
+  assert.equal(state.live.position.units, 0.0005);
+  assert.equal(state.live.position.orderId, 'b0');
+  assert.equal(state.live.trades.length, 0);
+
+  let calls = 0;
+  const uncertain = { ...readyState(), tradingMode: 'live', cash: 0, position: paperPosition,
+    live: { audit: [], position: null, trades: [], blocked: null,
+      pendingOrder: { ...pendingOrder, orderId: null, uncertain: true } } };
+  const stopped = await syncLive(uncertain, { market: { quotes: { BTC: {} } }, env: ENV, now: T, waitMs: 0,
+    fetcher: async () => { calls += 1; throw Error('must not call the exchange'); } });
+  assert.equal(stopped.status, 'aborted');
+  assert.equal(stopped.reason, 'order_outcome_uncertain');
+  assert.equal(calls, 0);
+  assert.equal(uncertain.tradingMode, 'paper');
+  assert.equal(uncertain.live.blocked.reason, 'order_outcome_uncertain');
 });

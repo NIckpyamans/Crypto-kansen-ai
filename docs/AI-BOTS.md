@@ -6,10 +6,13 @@ Het dashboard heeft drie alleen-lezen tabbladen bovenop de AI-desk. Alle drie ge
 
 Het tabblad **AI-bots** toont alle tien bots (CHIEF, SCOUT, RUG, WHALE, SNIPER, RISK, EXIT, SHILL, SIGNAL en JOURNAL) als kaarten. Per bot zie je rol, karakter, status, oordeel, de volledige kop, samenvatting, alle bevindingen, vervolgstappen, teamindeling, munt, laatste onderzoektijd en hoeveel regels de bot in het journaal heeft (totaal en in de laatste 24 uur).
 
-Boven de kaarten staan twee grafieken:
+Boven de kaarten staan twee grafieken en het compacte scorebord:
 
 - **Stemming van de tien bots**: een gestapelde balk met steun, bezwaar, let op en wacht, plus de gezamenlijke conclusie.
 - **Activiteit per bot**: horizontale balken met het aantal journaalregels per bot. Het journaal legt alleen echte beslissingswijzigingen vast, niet elke prijstik.
+- **Advies-scorebord**: dezelfde tabel per REGIE-advies en ORKEST-team met de koersuitkomst na 15 minuten, 1 uur, 4 uur en 24 uur als onder Handelsadvies.
+
+Elke botkaart toont ook een gezondheidslabel (`Gezond`, `Let op`, `Verouderd`, `Stil`). Het label kijkt naar de leeftijd van de marktdata, ontbrekende kaarsen, een oordeel dat te lang ongewijzigd blijft en een bot die lang niets in het journaal vastlegde. Bij een waarschuwing staat de reden erbij; het label verandert geen oordeel.
 
 ## 2. Samenwerking: onderzoeksuitkomst
 
@@ -49,6 +52,17 @@ ORKEST geeft een samenvattend oordeel (`SAMEN_KLAAR`, `SAMEN_OP_WEG`, `SAMEN_LET
 - **Verkoopadvies** voor een open positie: `VERKOOP` als de stop of het doel geraakt is (EXIT of de biedprijs tegen stop/doel), `AANHOUDEN` zolang EXIT de positie normaal bewaakt en `WACHT` zonder verse biedprijs. Zonder open positie is er geen verkoopadvies.
 - Per advies zie je advieskracht (0–100), overeenstemming (aandeel actieve stemmen dat dezelfde kant op wijst), instap/koopzone, stop, doel, herkomst van de niveaus (paperbot-koopzone, paperbot-positie of indicatief), reden, samenvatting, open resultaat en de bijdragen van de betrokken bots.
 - De **adviesgeschiedenis** staat in een grafiek en een lijst. De geschiedenis staat in `crypto-kansen-ai:sources:v1:agent-advice` (maximaal 60 punten, 7 dagen). Een nieuw punt komt alleen bij een andere uitkomst of bij een duidelijk andere score na de cooldown van 10 minuten, zodat een prijstik geen nieuw advies lijkt.
-- Onderaan staat de invoer van alle tien bots: hun bijdrage (steunt, bezwaar, let op of wacht), status, oordeel, munt en wat ze zien.
+- Het **scorebord** onder Handelsadvies meet de koersuitkomst van elk advies en elk ORKEST-team na 15 minuten, 1 uur, 4 uur en 24 uur. Bij het vastleggen bewaren we de middenprijs van de munt; daarna vergelijken we de verse middenprijs op elke termijn. Koop-, koopkandidaat- en volgadviezen tellen als richting omhoog, verkoopadvies als omlaag. AANHOUDEN, WACHT en GEBLOKKEERD krijgen alleen een koersuitkomst. Een ORKEST-team telt mee met richting omhoog bij een teamscore van 55 of hoger en omlaag bij 45 of lager; daar tussenin is er geen duidelijke richting en leggen we niets vast. De tabellen tonen per advies en per team de gemiddelde koersbeweging, het aantal metingen en hoeveel daarvan goed waren. Een herhaald advies of dezelfde teamrichting op dezelfde munt komt pas na 4 uur opnieuw in de meting; een vastgelegde meting verloopt na 36 uur en de geschiedenis bewaart de laatste 12 afgeronde adviezen. Het scorebord staat in `crypto-kansen-ai:sources:v1:advice-scoreboard` en beïnvloedt geen advies of order.
+- Onderaan staat de invoer van alle tien bots: hun bijdrage (steunt, bezwaar, let op of wacht), status, oordeel, munt, gezondheid en wat ze zien.
+
+### Blokkade, verschil met de paperbot en papieren triggers
+
+Elk advies noemt de belangrijkste blokkade (`blocker`: code, label, uitleg en wat er moet veranderen), de eerstvolgende stap (`needs`) en het verschil met de paperbot (`paperbot`: wat de paperbot nu doet en of dat afwijkt van REGIE). Bovenaan het advies staat de belangrijkste blokkade en een korte lijst van punten waarop REGIE en de paperbot verschillen. Zo zie je bijvoorbeeld dat REGIE een `KOOP`-advies geeft terwijl de paperbot nog op een koopzone wacht of een andere munt vasthoudt.
+
+Onder elk advies staat een **papieren voorwaardelijke order** (prijstrigger): “Koop alleen als de koers de koopzone €x–€y raakt” of “Verkoop bij stop €x of doel €y”. De paperbot-koopzone en open positie staan er ook als papieren trigger bij. De status is `wacht`, `in de koopzone`, `stop geraakt`, `doel geraakt`, `geen verse koers` of `geen niveaus`; de afstand tot de trigger staat erbij en binnen 0,5% heet de trigger `NADERT`. Dit is alleen-lezen: er wordt niets op de beurs geplaatst en het papierregister wijzigt niet.
+
+### REGIE-proefportefeuille
+
+Naast het scorebord loopt een aparte fictieve **REGIE-proefportefeuille** van €50. Die opent alleen op een `KOOP`-advies van REGIE, tegen de laatprijs, met 0,25% kosten per kant, één positie en maximaal 2% risico per trade (de inleg krimpt bij een wijde stop). Zonder adviesniveaus gebruikt hij 0,9% stop en 5% doel. Hij sluit bij stop, doel, na 72 uur of bij een `VERKOOP`-advies, tegen de biedprijs. De kaart toont waarde, netto resultaat, rendement, afgeronde trades, de open positie en een vergelijking met de paperbot en contant geld, plus het laatste overgeslagen koopadvies. De proef staat gescheiden in `crypto-kansen-ai:sources:v1:regie-portfolio`, leest of wijzigt het papierregister niet en plaatst geen order; zonder blijvende opslag wordt hij niet bewaard.
 
 REGIE plaatst nooit een order en wijzigt het papierregister niet. Alleen de paperbot beslist en voert de fictieve trade uit; bij actieve modus spiegelt de live-laag die papertrade, met het papierbot-aandeel toegepast op je vrije EUR-saldo (zie docs/LIVE-TRADING.md).

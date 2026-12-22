@@ -175,7 +175,13 @@
           </div>
           <label for="mode-phrase">Bevestiging om actief te zetten: typ <code>ACTIEF HANDELEN</code></label>
           <input id="mode-phrase" autocomplete="off" spellcheck="false" />
+          <p id="mode-dead-man" role="status"></p>
           <p id="mode-log"></p>
+          <h3>Live handelslogboek</h3>
+          <p class="notice">Elke echte order met order-id, bedrag, kosten, vulprijs en resultaat, plus de koppeling met de papertrade. Alleen-lezen; export als CSV voor je administratie.</p>
+          <button type="button" id="export-live-log">Download live handelslog (CSV)</button>
+          <p id="live-log-status" role="status"></p>
+          <div id="live-log" class="table-scroll"></div>
           <p class="notice">Actief zet echte marktorders met je eigen Bitvavo-saldo: één marktkoop wanneer een fictieve positie opent en één marktverkoop wanneer die sluit. Er is geen vast orderplafond van €5: de inzet volgt de papierbot en je vrije EUR-saldo, met een kleine kostenmarge. De papierbot rekent met maximaal 2% risico per trade en een harde stop; zonder lopende minuutplanner staat die stop niet op de beurs. Echte uitvoering stopt automatisch bij een fout, een onverwachte munt op je rekening of het dagverliesplafond, en moet daarna opnieuw door jou worden aangezet. De paperbot blijft de beslisser. Gebruik een sleutel met lees- en handelsrechten en zonder opnamerechten.</p>
         </section>
         <section class="panel" aria-label="Botstatus">

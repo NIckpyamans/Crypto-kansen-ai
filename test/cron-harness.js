@@ -1,0 +1,80 @@
+// Shared mock transport for cron handler tests: mocked Redis, public market
+// providers and an optional alert webhook. No real network calls are made.
+import handler from "../api/cron.js";
+import { budgetMock } from "./budget-mock.js";
+
+export const STATE_KEY = "crypto-kansen-ai:paper-state:v2";
+const LOCK_KEY = STATE_KEY + ":lock";
+const REQUEST_CONTEXT = Symbol.for("@vercel/request-context");
+const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "test" };
+
+const json = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
+
+function redisReply(parts, db) {
+  if (parts[0] === "EVAL" && parts[1].includes("if not prior[1]")) {
+    db.set(LOCK_KEY, parts[8]);
+    return json({ result: JSON.stringify({ value: { raw: db.get(STATE_KEY), token: parts[8] }, budget: { day: "test" } }) });
+  }
+  if (parts[0] === "EVAL" && parts[1].includes("storage-budget-v1")) return json(budgetMock(parts, db));
+  if (parts[0] === "EVAL" && parts[2] === 2) {
+    const ok = db.get(parts[3]) === parts[5];
+    if (ok) { db.set(parts[4], parts[6]); db.delete(parts[3]); }
+    return json({ result: ok ? 1 : 0 });
+  }
+  if (parts[0] === "EVAL" && parts[2] === 1) {
+    const ok = db.get(parts[3]) === parts[4];
+    if (ok) db.delete(parts[3]);
+    return json({ result: ok ? 1 : 0 });
+  }
+  if (parts[0] === "SET") { db.set(parts[1], parts[2]); return json({ result: "OK" }); }
+  throw Error(`unexpected redis command: ${parts[0]}`);
+}
+
+export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStatus = 200, markets = null }, fn) {
+  const hookUrl = env.ALERT_WEBHOOK_URL;
+  const hookCalls = [];
+  const keys = [...new Set([...Object.keys(BASE_ENV), ...Object.keys(env), ...clearEnv])];
+  const previous = { fetch: globalThis.fetch, context: globalThis[REQUEST_CONTEXT],
+    env: Object.fromEntries(keys.map((key) => [key, process.env[key]])) };
+  Object.assign(process.env, BASE_ENV, env);
+  for (const key of clearEnv) delete process.env[key];
+  globalThis.fetch = async (url, init = {}) => {
+    if (hookUrl && url === hookUrl) {
+      hookCalls.push({ url, options: init });
+      return json(webhookStatus < 400 ? { ok: true } : { error: "failed" }, webhookStatus);
+    }
+    if (url === "https://redis.test") return redisReply(JSON.parse(init.body), db);
+    if (url === "https://api.bitvavo.com/v2/markets") {
+      return json(typeof markets === "function" ? await markets() : markets || [{ market: "BTC-EUR", base: "BTC", quote: "EUR", status: "trading" }]);
+    }
+    if (url === "https://api.bitvavo.com/v2/assets") return json([{ symbol: "BTC", name: "Bitcoin" }]);
+    if (url.includes("api.kraken.com")) return json({ error: [], result: {} });
+    if (url.endsWith("/ticker/24h") || url.includes("/candles")) return json([]);
+    throw Error(`provider unavailable in fixture: ${url}`);
+  };
+  let pending;
+  globalThis[REQUEST_CONTEXT] = { get: () => ({ waitUntil: (promise) => { pending = promise; } }) };
+  const done = async () => { const current = pending; pending = undefined; await current?.catch(() => {}); };
+  const run = async () => {
+    let code, body;
+    const response = {
+      status(n) { code = n; return this; },
+      json(data) { body = data; return this; },
+      setHeader() { return this; },
+      end() { return this; }
+    };
+    await handler({ method: "GET", headers: { authorization: "Bearer test", "x-paper-scheduler": "1" } }, response);
+    return { code, body };
+  };
+  try {
+    return await fn({ run, hookCalls, done, db, hasPending: () => Boolean(pending) });
+  } finally {
+    await done();
+    globalThis.fetch = previous.fetch;
+    if (previous.context === undefined) delete globalThis[REQUEST_CONTEXT];
+    else globalThis[REQUEST_CONTEXT] = previous.context;
+    for (const [key, value] of Object.entries(previous.env)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+}

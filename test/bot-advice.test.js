@@ -115,3 +115,154 @@ test("a RISK veto blocks the buy advice and the history log stays bounded", () =
   assert.equal(next.changed, true);
   assert.equal(next.log.points.length, 2);
 });
+
+test("every advice row explains the main blocker, the next step and the paperbot difference", () => {
+  const agents = makeAgents();
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const withPending = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, now: NOW }).advice;
+  const buy = withPending.buyAdvices[0];
+  assert.equal(buy.advice, "KOOP");
+  assert.equal(buy.blocker, null);
+  assert.equal(buy.needs, "Eerst nodig: de koers moet de koopzone van de paperbot raken; dan volgt een fictieve koop.");
+  assert.equal(buy.paperbot.label, "Koopzone actief");
+  assert.equal(buy.paperbot.differs, false);
+  assert.equal(buy.paperbot.basis, "paperregister");
+  assert.match(buy.paperbot.text, /heeft de koopzone al klaar/);
+  assert.equal(withPending.blocker, null);
+  assert.equal(withPending.needs, buy.needs);
+  assert.deepEqual(withPending.disagreements, []);
+
+  const noPending = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: { position: null, pending: null }, now: NOW }).advice;
+  const buyNoPending = noPending.buyAdvices[0];
+  assert.equal(buyNoPending.advice, "KOOP");
+  assert.equal(buyNoPending.needs, "Eerst nodig: de paperbot publiceert een koopzone en de koers moet die zone raken.");
+  assert.equal(buyNoPending.paperbot.label, "Geen koopzone");
+  assert.equal(buyNoPending.paperbot.differs, true);
+  assert.match(buyNoPending.paperbot.reason, /nog geen koopzone vrijgegeven/);
+  assert.equal(noPending.blocker, null);
+  assert.deepEqual(noPending.disagreements, [{ symbol: "SOL", side: "buy", advice: "KOOP", paperbot: "Geen koopzone", text: buyNoPending.paperbot.reason }]);
+});
+
+test("a veto or a bot objection becomes the primary blocker with a concrete fix", () => {
+  const vetoAgents = makeAgents({ risk: { status: "VETO", verdict: "VETO", tone: "warning", headline: "Nieuwe instap geblokkeerd: minuutplanner nog niet klaar.", nextSteps: ["Controleer de minuutplanner."] } });
+  const vetoConsensus = buildConsensus(vetoAgents, { selected: "SOL" });
+  const veto = buildAdvice({ agents: vetoAgents, consensus: vetoConsensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, now: NOW }).advice;
+  const vetoRow = veto.buyAdvices[0];
+  assert.equal(vetoRow.advice, "GEBLOKKEERD");
+  assert.deepEqual(vetoRow.blocker, { code: "risk-veto", label: "RISK blokkeert", detail: "Nieuwe instap geblokkeerd: minuutplanner nog niet klaar.", fix: "Controleer de minuutplanner." });
+  assert.equal(vetoRow.needs, "Eerst nodig: controleer de minuutplanner.");
+  assert.equal(veto.blocker.code, "risk-veto");
+  assert.equal(veto.needs, vetoRow.needs);
+  assert.equal(vetoRow.paperbot.label, "Koopzone actief");
+  assert.equal(vetoRow.paperbot.differs, true, "REGIE blokkeert while the paperbot still has a pending zone");
+  assert.match(vetoRow.paperbot.reason, /actieve koopzone in SOL\/EUR/);
+  assert.equal(veto.disagreements.length, 1);
+  assert.equal(veto.disagreements[0].advice, "GEBLOKKEERD");
+
+  const rugAgents = makeAgents({ rug: { verdict: "LET_OP", status: "WARNING", tone: "warning", headline: "Spread te wijd en orderboek dun." } });
+  const rugConsensus = buildConsensus(rugAgents, { selected: "SOL" });
+  const rug = buildAdvice({ agents: rugAgents, consensus: rugConsensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: { position: null, pending: null }, now: NOW }).advice;
+  const rugRow = rug.buyAdvices[0];
+  assert.notEqual(rugRow.advice, "KOOP");
+  assert.equal(rugRow.blocker.code, "rug-block");
+  assert.equal(rugRow.blocker.label, "RUG waarschuwt");
+  assert.equal(rugRow.blocker.detail, "Spread te wijd en orderboek dun.");
+  assert.match(rugRow.blocker.fix, /spread onder 0,3%/);
+  assert.match(rugRow.needs, /^Eerst nodig: kies een markt/);
+  assert.equal(rug.blocker.label, "RUG waarschuwt");
+
+  const signalAgents = makeAgents({ signal: { verdict: "KETEN_GEBROKEN", status: "ALERT", tone: "negative", headline: "De hash-keten van het signaal logboek is gebroken." } });
+  const signalConsensus = buildConsensus(signalAgents, { selected: "SOL" });
+  const broken = buildAdvice({ agents: signalAgents, consensus: signalConsensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: { position: null, pending: null }, now: NOW }).advice;
+  assert.equal(broken.blocker.code, "signaal-keten");
+  assert.equal(broken.buyAdvices[0].blocker.label, "Signaalketen gebroken");
+  assert.match(broken.buyAdvices[0].blocker.fix, /signalenlogboek/);
+});
+
+test("an open position blocks a second buy and the sell advice explains the exit rule", () => {
+  const agents = makeAgents();
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const position = { symbol: "SOL", entry: 54, stop: 53.51, target: 56.7, mark: 54.2, openPnl: 0.2, openPnlPct: 0.37 };
+  const sell = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: { position, pending: null }, now: NOW }).advice;
+  const buy = sell.buyAdvices[0];
+  assert.equal(buy.advice, "WACHT");
+  assert.equal(buy.blocker.code, "open-positie");
+  assert.equal(buy.blocker.label, "Al open positie");
+  assert.match(buy.blocker.fix, /EXIT de positie sluit/);
+  assert.equal(buy.needs, "Eerst nodig: EXIT moet de open positie sluiten voordat een nieuwe instap mogelijk is.");
+  assert.equal(buy.paperbot.label, "Open positie");
+  assert.equal(buy.paperbot.differs, false);
+  const sellRow = sell.sellAdvices[0];
+  assert.equal(sellRow.advice, "AANHOUDEN");
+  assert.equal(sellRow.blocker, null);
+  assert.match(sellRow.needs, /^Eerst nodig: EXIT blijft stop, doel en 72 uur bewaken/);
+  assert.equal(sellRow.paperbot.differs, false);
+  assert.match(sellRow.paperbot.text, /houdt de positie aan/);
+  assert.equal(sell.blocker.code, "open-positie", "the overarching advice has no buy or sell action");
+  assert.deepEqual(sell.disagreements, []);
+
+  const stopSell = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: { position: { ...position, mark: 53.4, openPnl: -0.6 }, pending: null }, now: NOW }).advice;
+  assert.equal(stopSell.verdict, "VERKOOP");
+  assert.equal(stopSell.blocker, null, "a sell advice is not blocked by the open position");
+  assert.match(stopSell.needs, /^Eerst nodig: de paperbot sluit de positie via de vaste uitstapregel/);
+  assert.equal(stopSell.sellAdvices[0].blocker, null);
+  assert.equal(stopSell.sellAdvices[0].paperbot.differs, false);
+  assert.match(stopSell.sellAdvices[0].paperbot.text, /sluit de positie via de vaste uitstapregel/);
+  assert.deepEqual(stopSell.disagreements, []);
+
+  const noMark = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: { position: { ...position, mark: null }, pending: null }, now: NOW }).advice;
+  assert.equal(noMark.sellAdvices[0].advice, "WACHT");
+  assert.equal(noMark.sellAdvices[0].blocker.code, "geen-verse-koers");
+  assert.match(noMark.sellAdvices[0].needs, /^Eerst nodig: wacht op een verse bied- en laatprijs/);
+});
+
+test("a SCOUT candidate outside the focus market gets its own blocker and stays outside the paperbot", () => {
+  const agents = makeAgents();
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const withCandidate = { items: [scoutResearch.items[0], { rank: 2, symbol: "ETH", market: markets[1], complete: true, checks: { orderboek: true, "1u": true },
+    technical: { hour: { available: true, trend: true, aboveEma20: true }, aligned: true }, orderBook: { imbalancePct: 20 }, flow: { netFlow: 900 } }] };
+  const { advice } = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, scoutResearch: withCandidate, now: NOW });
+  const eth = advice.buyAdvices.find((row) => row.symbol === "ETH");
+  assert.equal(eth.advice, "KOOPKANDIDAAT");
+  assert.equal(eth.blocker.code, "tiende-botcontrole");
+  assert.match(eth.blocker.fix, /Kies deze markt/);
+  assert.match(eth.needs, /kies ETH\/EUR/);
+  assert.equal(eth.paperbot.label, "Buiten gekozen markt");
+  assert.equal(eth.paperbot.differs, false);
+  assert.match(eth.paperbot.text, /handelt alleen op de gekozen markt SOL\/EUR/);
+  assert.equal(advice.disagreements.some((row) => row.symbol === "ETH"), false);
+
+  const incomplete = { items: [{ rank: 1, symbol: "ETH", market: markets[1], complete: false, checks: { orderboek: false, "1u": true },
+    technical: { hour: { available: true, trend: false, aboveEma20: false }, aligned: false }, orderBook: { imbalancePct: 0 }, flow: { netFlow: 0 } }] };
+  const second = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: { position: null, pending: null }, scoutResearch: incomplete, now: NOW }).advice;
+  const ethIncomplete = second.buyAdvices.find((row) => row.symbol === "ETH");
+  assert.equal(ethIncomplete.advice, "VOLGEN");
+  assert.equal(ethIncomplete.blocker.code, "onderzoek-onvolledig");
+  assert.match(ethIncomplete.blocker.detail, /Ontbreekt nog: orderboek/);
+  assert.equal(ethIncomplete.paperbot.label, "Buiten gekozen markt");
+});
+
+test("REGIE sees a koopadvies on another market than the paperbot's open position or pending zone", () => {
+  const agents = makeAgents({ scout: { verdict: "GEEN_KANS", status: "SCANNING", headline: "Geen kans", symbol: null } });
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  assert.equal(consensus.verdict, "CONFIRMED");
+  const otherPosition = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: { position: { symbol: "ETH", entry: 1350, stop: 1336, target: 1417, mark: 1380 }, pending: null }, now: NOW }).advice;
+  const buy = otherPosition.buyAdvices[0];
+  assert.equal(buy.advice, "KOOP");
+  assert.equal(buy.paperbot.label, "Open positie");
+  assert.equal(buy.paperbot.differs, true);
+  assert.match(buy.paperbot.reason, /open positie in ETH\/EUR/);
+  assert.equal(otherPosition.disagreements[0].symbol, "SOL");
+  assert.equal(otherPosition.disagreements[0].paperbot, "Open positie");
+
+  const otherPending = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: { position: null, pending: { symbol: "ETH", entry: 1370, entryLow: 1365, stop: 1357, target: 1438, expiresAt: NOW + 600000 } }, now: NOW }).advice;
+  const pendingBuy = otherPending.buyAdvices[0];
+  assert.equal(pendingBuy.advice, "KOOP");
+  assert.equal(pendingBuy.paperbot.differs, true);
+  assert.match(pendingBuy.paperbot.reason, /wacht al op een koopzone in ETH\/EUR/);
+  assert.equal(otherPending.disagreements.length, 1);
+});

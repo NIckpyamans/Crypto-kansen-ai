@@ -49,13 +49,30 @@ De desk koppelt elke review aan het latere resultaat. Bij een gesloten papertrad
 
 ## Proefportfolio's
 
-Naast de paperbot lopen drie denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Elk proefportfolio begint fictief met €5, houdt maximaal één positie aan en gebruikt dezelfde 0,5% kosten per kant en dezelfde bied-/laatprijzen als de paperbot. Ze hebben alleen een eigen instapregel of risicogrens:
+Naast de paperbot lopen vier denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,5% kosten per kant en bied-/laatprijzen. Elk begint fictief met €5 en houdt maximaal één positie aan. Per variant verandert maar één ding:
 
-- **Vroeg instappen** koopt momentum 0,5–8% zonder te wachten op bevestiging, zolang het regime niet risk-off is, met 2% risico per trade, 2% dagstop en 7% totaalstop.
-- **Alleen risk-on** koopt alleen een bevestigde setup als CHIEF `risk-on` ziet, met dezelfde risico- en verliesgrenzen.
-- **Voorzichtig risico** gebruikt dezelfde bevestigde instap als de paperbot, met 1% risico per trade, 1% dagstop en 3,5% totaalstop.
+- **Zelfde als paperbot** is de controlegroep en gebruikt exact dezelfde instap, uitvoering en risicogrens als de paperbot.
+- **Vroeg instappen** koopt op dezelfde basissetup, maar wacht niet op de instapregel (uitbraak of terugtest dicht bij het niveau).
+- **Alleen risk-on** gebruikt dezelfde instap als de paperbot, maar handelt alleen als CHIEF `risk-on` ziet.
+- **Voorzichtig risico** gebruikt dezelfde instap, met 1% risico per trade, 1% dagstop en 3,5% totaalstop. De dagstop heft op de volgende dag op; de totaalstop stopt de variant.
 
-Een proefportfolio opent tegen de actuele laatprijs en sluit tegen de biedprijs bij een stop 0,9% onder instap, een doel van +5%, trendbreuk (5m/15m niet beide bullish als techniek beschikbaar is) of na 72 uur. Risicogrenzen tellen alleen gerealiseerd verlies; een geraakte dag- of totaalstop blokkeert nieuwe instappen en heft pas op als de dag voorbij is of de grens weer ruimte geeft. De proefportfolio's staan gescheiden in het papierregister onder `shadowPortfolios`; per proefportfolio blijven maximaal 20 recente trades bewaard. Ze lezen of wijzigen de officiële paperbot niet en plaatsen geen order. De kaart **Proefportfolio's** op de desk toont de regels, het fictieve saldo, een open positie en de laatste afgesloten trades. De paperbot blijft de enige beslisser.
+**Contant (nulmeting)** doet geen trades en blijft op €5. Zo zie je of een variant beter is dan niets doen.
+
+De proefportfolio's staan gescheiden in het papierregister onder `shadowPortfolios` (versie 2). Oude metingen van vóór deze motor (versie 1) worden gereset, omdat ze andere uitvoeringsregels gebruikten. Per proefportfolio blijven maximaal 20 afgesloten trades bewaard. Ze lezen of wijzigen de officiële paperbot niet en plaatsen geen order.
+
+### Vaste leerregels
+
+De beoordeling staat vooraf vast en wordt niet achteraf aangepast. Een variant krijgt minimaal 10 en maximaal 20 afgesloten trades en stopt uiterlijk na 14 dagen. De desk berekent per variant het gemiddelde netto resultaat per trade en een 95%-band. Alleen als de hele band boven €0 ligt, is het oordeel **beter na kosten**; ligt de hele band onder €0, dan is het **slechter na kosten** en stopt de variant. Anders is het **onbeslist**. Bij minder dan 10 trades staat **te weinig trades**. De volledige regel staat ook in de kaart.
+
+### Uitvoeringskwaliteit en botreview
+
+Per afgesloten trade bewaart de desk de tijd tussen beslissing en fill, de koersdrift, de spread bij beslissing en uitstap, de betaalde kosten en het netto resultaat bij 0,25% in plaats van 0,5% kosten per kant. Zo zie je of een voordeel alleen bij lagere kosten bestaat. Elke proefportfolio-trade krijgt ook een eigen botreview met dezelfde steun- en bezwaarregels als de paperbot, maar de scores worden apart per variant geteld. EXIT sluit de trade en telt niet als voorspelling; WHALE en SIGNAL doen niet mee.
+
+### Vergelijking en uitvoeringscontrole
+
+De kaart **Proefportfolio's** toont de vier varianten, de winstcurves, waarde, netto resultaat, grootste daling, trades, resultaat bij 0,25% kosten, oordeel en resultaat per marktregime. Daarnaast staat een alleen-lezen knop **Controleer nu** (`GET /api/preflight?symbol=...`). Die controle test of fictief traden klaar is (opslag, papierregister, fictieve modus, minuutplanner, laatste marktcontrole) en controleert zonder order het Bitvavo-saldo, open orders, minimumorder, spread en klok. Zonder Bitvavo-sleutel blijven de echte controles overgeslagen; fictief traden werkt wel. De route verstuurt uitsluitend leesverzoeken en plaatst nooit een order.
+
+De paperbot blijft de enige beslisser. De bestaande strategiestudie op openbare kaarsen vond geen robuust extra rendement: van de 241 getoetste kandidaten bleven er 64 positief bij conservatieve kosten, maar 0 bij zware kosten, en geen enkele kandidaat haalde de KEEP-gate. De proefportfolio's meten daarom eerlijk verder in plaats van de paperbotregels op winst aan te passen.
 
 De desk bewaart belangrijke wijzigingen in `crypto-kansen-ai:sources:v1:agent-notifications` (maximaal 30 meldingen). Alleen deze gebeurtenissen geven een melding: een nieuwe SCOUT-kans, een RISK-blokkade die ontstaat of verdwijnt, een EXIT-alarm, een gebroken signaalketen en een nieuwe papertrade die opent of sluit. De eerste run legt alleen een nulmeting vast en stuurt geen oude gebeurtenissen. Dezelfde melding heeft een korte cooldown, zodat een flapperende bot niet blijft melden. De kaart **Meldingen** toont de laatste meldingen en telt nieuwe meldingen sinds je op **Markeer gelezen** klikte. Met **Browser-meldingen aan** vraagt de pagina toestemming voor meldingen van de browser. Die werken alleen zolang het dashboard in een tabblad open staat; er is geen externe pushdienst, e-mail of extra sleutel. Zonder leesbare opslag worden meldingen niet bewaard.
 

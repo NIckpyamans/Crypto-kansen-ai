@@ -56,6 +56,10 @@ Limieten (optioneel te verlagen via omgevingsvariabelen):
 - `LIVE_DAILY_LOSS_EUR` — dagverliesplafond op afgeronde live-trades, standaard
   0,50, hard maximum 25. Bij overschrijding stopt de modus vóór de volgende order.
 
+## Vooraf controleren zonder order
+
+Met de knop **Controleer nu** in de kaart **Proefportfolio's** of `GET /api/preflight?symbol=BTC` controleer je alleen-lezen of fictief traden klaar is en welke voorwaarden voor echte orders nog open staan. De route leest alleen het papierregister, de minuutplanner, het Bitvavo-saldo, open orders, marktgegevens, minimumorder, spread en klok. Er wordt geen order verstuurd en `ordersPlaced` blijft 0. Zonder Bitvavo-sleutel werken de fictieve controles wel en worden de echte controles overgeslagen. De uitvoeringscontrole is een momentopname en vervangt niet de controles bij iedere echte order.
+
 ## Automatische noodstop
 
 De modus gaat direct terug naar fictief, met de reden in het dashboard en in de

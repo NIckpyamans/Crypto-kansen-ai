@@ -6,6 +6,7 @@
     { "src": "/index.html", "dest": "/api/app?asset=index.html" },
     { "src": "/app.js", "dest": "/api/app?asset=app.js" },
     { "src": "/desk.js", "dest": "/api/app?asset=desk.js" },
+    { "src": "/shadow-ui.js", "dest": "/api/app?asset=shadow-ui.js" },
     { "src": "/styles.css", "dest": "/api/app?asset=styles.css" },
     { "src": "/api/(.*)", "dest": "/api/$1", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }
   ]

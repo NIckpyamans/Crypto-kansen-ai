@@ -1,168 +1,246 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SHADOW_PORTFOLIOS, normalizeShadowPortfolios, summarizeShadowPortfolios, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
+import { SHADOW_PORTFOLIOS, SHADOW_STATE_VERSION, normalizeShadowPortfolios, shadowTrackedSymbols, summarizeShadowPortfolios, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
+import { evaluateTrades } from "../lib/shadow-evaluation.js";
+import { ENTRY_RULE_VERSION } from "../lib/paper-entry-rules.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { initialLedger } from "../lib/paper.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
-const MIN = 60000;
-const HOUR = 3600000;
-const quote = (bid, ask, at = NOW) => ({ symbol: "SOL", bid, ask, at });
-const technical = { fiveMinute: { available: true, bullish: true }, fifteenMinute: { available: true, bullish: true } };
+const MIN = 60000, HOUR = 3600000, BAR = 5 * MIN, DAY = 24 * HOUR;
+const frame = { available: true, close: 101, ema20: 100, ema50: 99, bullish: true, rsi: 58, volumeRatio: 2 };
+const technical = { available: true, aligned: true, structure: true, volumeConfirmed: true, fiveMinute: frame, fifteenMinute: frame, oneHour: frame, fourHour: frame, oneDay: frame };
+const candles = Array.from({ length: 30 }, (_, i) => ({ timestamp: NOW - (30 - i) * BAR, open: 99, high: 100.5, low: 98.5, close: 100, volume: 20 }));
+const quote = (bid, ask, at = NOW, symbol = "SOL") => ({ symbol, bid, ask, at });
+const waitRule = { action: "wait", reason: "too-far-from-level", level: 99, closedAt: NOW - BAR, relativeVolume: 2 };
+const allowRule = { action: "allow", reason: "volume-breakout", level: 99, closedAt: NOW - BAR, relativeVolume: 2 };
 const candidate = (overrides = {}) => ({
-  symbol: "SOL", confirmed: false, momentumAligned: true, verticalMove: false,
-  plan: { valid: true }, quote: quote(99.9, 100), ...overrides
+  symbol: "SOL", momentumAligned: true, verticalMove: false, plan: { valid: true }, confirmed: true,
+  entryRule: allowRule, baselineConfirmed: true, technical, externalCheck: { status: "ok" }, eligible: true,
+  quote: quote(99.9, 100), ...overrides
 });
-const market = (overrides = {}) => ({
-  regime: "neutral", quotes: { SOL: quote(99.9, 100) }, candidates: [candidate()],
-  tracked: { SOL: { technical } }, ...overrides
-});
+const defaultTracked = (overrides = {}) => ({ SOL: { symbol: "SOL", technical, candles, externalCheck: { status: "ok" }, eligible: true, ...overrides } });
+function mkMarket({ regime = "risk-on", q = quote(99.9, 100), cand, candidates, quotes, tracked, health = { entryReady: true }, entryPolicyVersion = ENTRY_RULE_VERSION } = {}) {
+  const chosen = cand || candidate({ quote: q });
+  return { regime, health, entryPolicyVersion, candidates: candidates || [chosen], quotes: quotes || { SOL: q },
+    tracked: tracked || defaultTracked(), universe: { decisions: [{ symbol: "SOL", reasons: [] }] } };
+}
+const scan = (state, market, now = NOW, options = { entryAllowed: true }) => updateShadowPortfolios(state, market, now, options);
 const item = (state, id) => state.items[id];
+const trade = (net, index) => ({ symbol: "SOL", openedAt: NOW - (index + 2) * MIN, closedAt: NOW - (index + 1) * MIN, entry: 100, exit: net >= 0 ? 106 : 99, net, reason: net >= 0 ? "target" : "stop", regime: "risk-on" });
+function stateWith(id, trades, extra = {}) {
+  const base = normalizeShadowPortfolios();
+  base.since = NOW - HOUR;
+  base.items[id] = { ...base.items[id], trades, tradesCount: trades.length, realized: trades.reduce((sum, row) => sum + row.net, 0),
+    cash: 5 + trades.reduce((sum, row) => sum + row.net, 0), wins: trades.filter((row) => row.net > 0).length,
+    losses: trades.filter((row) => row.net < 0).length, ...extra };
+  return base;
+}
 
-test("three proefportfolios start with €5 and never mutate their input", () => {
-  assert.equal(SHADOW_PORTFOLIOS.length, 3);
-  const source = { since: null, items: {} };
+test("four proefportfolios start at €5, add a cash benchmark and reset old v1 measurements", () => {
+  assert.equal(SHADOW_PORTFOLIOS.length, 4);
+  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious"]);
+  const old = { version: 1, since: 111, items: { early: { trades: [trade(0.2, 0)] } } };
+  const migrated = normalizeShadowPortfolios(old);
+  assert.equal(migrated.version, SHADOW_STATE_VERSION);
+  assert.equal(migrated.since, null);
+  assert.equal(migrated.items.early.trades.length, 0);
+  const source = { version: 2, since: null, items: {} };
   const snapshot = structuredClone(source);
-  const state = updateShadowPortfolios(source, market({ regime: "risk-off", candidates: [] }), NOW);
-  assert.deepEqual(source, snapshot, "the caller's object is not changed");
+  const state = scan(source, mkMarket({ regime: "risk-off", candidates: [] }), NOW);
+  assert.deepEqual(source, snapshot, "input is not mutated");
   assert.equal(state.since, NOW);
-  assert.equal(state.updatedAt, NOW);
-  for (const def of SHADOW_PORTFOLIOS) {
-    assert.deepEqual(item(state, def.id), {
-      initialCash: 5, cash: 5, realized: 0, wins: 0, losses: 0, tradesCount: 0,
-      position: null, trades: [], day: null, blocked: null
-    });
+  for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 5);
+  const summary = summarizeShadowPortfolios(state, new Map(), NOW + MIN);
+  assert.equal(summary.version, 2);
+  assert.equal(summary.items.length, 4);
+  assert.equal(summary.benchmark.id, "cash");
+  assert.equal(summary.benchmark.netPnl, 0);
+  assert.equal(summary.benchmark.curve.length, 2);
+  assert.match(summary.evaluationRule, /95%-band/);
+  assert.equal(summary.minTrades, 10);
+  assert.equal(summary.maxTrades, 20);
+  assert.equal(summary.maxDays, 14);
+});
+
+test("the control variant follows the paperbot through publish, fill and close", () => {
+  let paper = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + 8 * DAY, cadence: { ready: true, lastAt: NOW, streak: 12, checks: 12, daily: {} } };
+  let shadow = null;
+  const steps = [
+    { at: NOW, q: quote(99.9, 100, NOW) },
+    { at: NOW + MIN, q: quote(100.1, 100.2, NOW + MIN) },
+    { at: NOW + 2 * MIN, q: quote(106, 106.1, NOW + 2 * MIN) }
+  ];
+  for (const step of steps) {
+    const market = mkMarket({ q: step.q, cand: candidate({ quote: step.q }) });
+    paper = advancePaperTrial(paper, market, step.at);
+    shadow = scan(shadow, market, step.at);
+    const control = item(shadow, "control");
+    assert.equal(control.pending?.symbol || null, paper.pending?.symbol || null);
+    assert.equal(control.position?.symbol || null, paper.position?.symbol || null);
+    assert.ok(Math.abs(control.cash - paper.cash) < 1e-9, "cash matches the paperbot");
+    if (paper.position) {
+      assert.ok(Math.abs(control.position.entry - paper.position.entry) < 1e-9);
+      assert.ok(Math.abs(control.position.units - paper.position.units) < 1e-9);
+    }
   }
+  assert.equal(paper.events.filter((event) => event.type === "closed").length, 1);
+  assert.equal(item(shadow, "control").tradesCount, 1);
+  assert.equal(item(shadow, "control").wins, 1);
+  assert.equal(item(shadow, "control").positions, undefined);
 });
 
-test("entry rules differ: early enters momentum, risk-on needs risk-on and confirmed, cautious needs confirmed", () => {
-  const watchNeutral = updateShadowPortfolios(null, market({ regime: "neutral", candidates: [candidate({ confirmed: false })] }), NOW);
-  assert.equal(item(watchNeutral, "early").position?.symbol, "SOL");
-  assert.equal(item(watchNeutral, "risk-on").position, null);
-  assert.equal(item(watchNeutral, "cautious").position, null);
+test("early skips the entry-timing rule, risk-on needs risk-on and cautious halves the risk", () => {
+  const earlyQuote = quote(99.9, 100, NOW);
+  const earlyCand = candidate({ confirmed: false, entryRule: waitRule, quote: earlyQuote });
+  let shadow = scan(null, mkMarket({ regime: "neutral", q: earlyQuote, cand: earlyCand }), NOW);
+  assert.equal(item(shadow, "early").pending?.symbol, "SOL");
+  assert.equal(item(shadow, "control").pending, null);
+  assert.equal(item(shadow, "risk-on").pending, null);
+  assert.equal(item(shadow, "cautious").pending, null);
+  const q1 = quote(100.1, 100.2, NOW + MIN);
+  shadow = scan(shadow, mkMarket({ regime: "neutral", q: q1, cand: candidate({ confirmed: false, entryRule: waitRule, quote: q1 }) }), NOW + MIN);
+  assert.equal(item(shadow, "early").position?.symbol, "SOL", "early fills without checkPendingEntry");
 
-  const watchOn = updateShadowPortfolios(null, market({ regime: "risk-on", candidates: [candidate({ confirmed: false })] }), NOW);
-  assert.equal(item(watchOn, "early").position?.symbol, "SOL");
-  assert.equal(item(watchOn, "risk-on").position, null);
+  const neutralQuote = quote(99.9, 100, NOW);
+  const neutral = scan(null, mkMarket({ regime: "neutral", q: neutralQuote }), NOW);
+  assert.ok(item(neutral, "control").pending);
+  assert.ok(item(neutral, "cautious").pending);
+  assert.equal(item(neutral, "risk-on").pending, null, "risk-on waits for CHIEF risk-on");
+  assert.ok(item(neutral, "early").pending);
+  const riskOn = scan(null, mkMarket({ regime: "risk-on", q: neutralQuote }), NOW);
+  assert.ok(item(riskOn, "risk-on").pending);
 
-  const confirmedNeutral = updateShadowPortfolios(null, market({ regime: "neutral", candidates: [candidate({ confirmed: true })] }), NOW);
-  assert.equal(item(confirmedNeutral, "risk-on").position, null, "neutral is not risk-on");
-  assert.ok(item(confirmedNeutral, "cautious").position, "cautious follows the confirmed paperbot entry");
-
-  const confirmedOn = updateShadowPortfolios(null, market({ regime: "risk-on", candidates: [candidate({ confirmed: true })] }), NOW);
-  assert.ok(item(confirmedOn, "risk-on").position);
-  assert.ok(item(confirmedOn, "early").position);
-  assert.ok(item(confirmedOn, "cautious").position);
-  assert.ok(item(confirmedOn, "early").position.allocation > item(confirmedOn, "cautious").position.allocation * 1.5,
-    "the cautious portfolio risks about half as much");
+  const fillQuote = quote(100.1, 100.2, NOW + MIN);
+  const filled = scan(neutral, mkMarket({ q: fillQuote, cand: candidate({ quote: fillQuote }) }), NOW + MIN);
+  const controlPos = item(filled, "control").position, cautiousPos = item(filled, "cautious").position;
+  assert.ok(controlPos && cautiousPos);
+  assert.ok(Math.abs(controlPos.allocation - 5) < 1e-9);
+  assert.ok(cautiousPos.allocation > 2.6 && cautiousPos.allocation < 2.7, "1% risk gives about half the allocation");
+  assert.equal(shadowTrackedSymbols(filled).includes("SOL"), true);
+  const openSummary = summarizeShadowPortfolios(filled, new Map([["SOL", quote(100.1, 100.2, NOW + MIN)]]), NOW + MIN);
+  const cautiousOpen = openSummary.items.find((row) => row.id === "cautious");
+  assert.ok(Math.abs(cautiousOpen.curve.at(-1).value - cautiousOpen.equity) < 0.01, "the curve ends at equity with an open position");
+  assert.ok(cautiousOpen.drawdownPct < 2, "an open position must not look like a 50% crash");
 });
 
-test("exits use the observed bid with 0.5% per side: stop, target, trend break and 72-hour timeout", () => {
-  const open = updateShadowPortfolios(null, market({ regime: "risk-on", candidates: [candidate({ confirmed: true })] }), NOW);
-  const later = NOW + MIN;
-  const stop = updateShadowPortfolios(open, market({
-    regime: "risk-on", candidates: [], quotes: { SOL: quote(98, 98.1, later) },
-    tracked: { SOL: { technical } }
-  }), later);
-  for (const def of SHADOW_PORTFOLIOS) {
-    const entry = item(stop, def.id);
-    assert.equal(entry.position, null);
-    assert.equal(entry.tradesCount, 1);
-    assert.equal(entry.losses, 1);
-    assert.equal(entry.trades[0].reason, "stop");
-    assert.ok(entry.trades[0].net < 0);
-    assert.ok(item(stop, def.id).cash < 5);
-  }
+test("exits, costs, execution metrics and per-variant bot review work through the paper rules", () => {
+  const q0 = quote(99.9, 100, NOW);
+  let open = scan(null, mkMarket({ regime: "neutral", q: q0, cand: candidate({ confirmed: false, entryRule: waitRule, quote: q0 }) }), NOW);
+  const q1 = quote(100.1, 100.2, NOW + MIN);
+  open = scan(open, mkMarket({ regime: "neutral", q: q1, cand: candidate({ confirmed: false, entryRule: waitRule, quote: q1 }) }), NOW + MIN);
+  assert.ok(item(open, "early").position);
 
-  const target = updateShadowPortfolios(open, market({
-    regime: "risk-on", candidates: [], quotes: { SOL: quote(106, 106.1, later) },
-    tracked: { SOL: { technical } }
-  }), later);
-  assert.equal(item(target, "early").trades[0].reason, "target");
-  assert.equal(item(target, "early").wins, 1);
-  assert.ok(item(target, "early").trades[0].net > 0);
+  const closeAt = (q, now, tracked = defaultTracked(), regime = "neutral") => scan(structuredClone(open), mkMarket({ regime, q, now, cand: candidate({ confirmed: false, entryRule: waitRule, quote: q }), tracked }), now);
+  const targetQ = quote(106, 106.1, NOW + 2 * MIN);
+  const target = closeAt(targetQ, NOW + 2 * MIN);
+  const targetItem = item(target, "early");
+  assert.equal(targetItem.position, null);
+  assert.equal(targetItem.tradesCount, 1);
+  assert.equal(targetItem.wins, 1);
+  assert.equal(targetItem.trades[0].reason, "target");
+  assert.ok(targetItem.trades[0].net > 0);
+  assert.ok(targetItem.trades[0].netLowFee > targetItem.trades[0].net, "0.25% costs leave more net result");
+  assert.ok(targetItem.trades[0].review.supporters.some((bot) => bot.id === "exit"));
+  assert.equal(targetItem.trades[0].regime, "neutral");
 
-  const broken = updateShadowPortfolios(open, market({
-    regime: "risk-on", candidates: [], quotes: { SOL: quote(100.2, 100.3, later) },
-    tracked: { SOL: { technical: { fiveMinute: { available: true, bullish: false }, fifteenMinute: { available: true, bullish: true } } } }
-  }), later);
-  assert.equal(item(broken, "early").trades[0].reason, "trend-break");
+  const stop = item(closeAt(quote(98, 98.1, NOW + 2 * MIN), NOW + 2 * MIN), "early");
+  assert.equal(stop.trades[0].reason, "stop");
+  assert.equal(stop.losses, 1);
+  assert.ok(stop.trades[0].net < 0);
 
-  const timedOut = updateShadowPortfolios(open, market({
-    regime: "risk-on", candidates: [], quotes: { SOL: quote(100.2, 100.3, NOW + 72 * HOUR + MIN) },
-    tracked: { SOL: { technical } }
-  }), NOW + 72 * HOUR + MIN);
-  assert.equal(item(timedOut, "early").trades[0].reason, "timeout");
-});
+  const brokenTech = { ...technical, fiveMinute: { ...frame, bullish: false } };
+  const broken = item(closeAt(quote(100.5, 100.6, NOW + 2 * MIN), NOW + 2 * MIN, defaultTracked({ technical: brokenTech })), "early");
+  assert.equal(broken.trades[0].reason, "trend-break");
+  const timedOut = item(closeAt(quote(100.5, 100.6, NOW + 72 * HOUR + MIN), NOW + 72 * HOUR + MIN), "early");
+  assert.equal(timedOut.trades[0].reason, "timeout");
 
-test("risk limits block new entries without hiding an open position and reset the daily block the next day", () => {
-  const dailySource = {
-    since: NOW - HOUR,
-    items: { cautious: { cash: 5, realized: 0, wins: 1, losses: 1, tradesCount: 2, day: { day: "2026-12-21", net: -0.06 } } }
-  };
-  const blockedDaily = updateShadowPortfolios(dailySource, market({ regime: "risk-on", candidates: [candidate({ confirmed: true })] }), NOW);
-  assert.equal(item(blockedDaily, "cautious").blocked, "daily-loss");
-  assert.equal(item(blockedDaily, "cautious").position, null);
-  assert.ok(item(blockedDaily, "early").position, "other portfolios are not blocked by cautious's 1% limit");
-  assert.ok(item(blockedDaily, "risk-on").position);
-
-  const nextDay = NOW + 24 * HOUR;
-  const reset = updateShadowPortfolios(blockedDaily, market({ regime: "risk-on", candidates: [candidate({ confirmed: true, quote: quote(99.9, 100, nextDay) })], quotes: { SOL: quote(99.9, 100, nextDay) } }), nextDay);
-  assert.equal(item(reset, "cautious").blocked, null);
-  assert.ok(item(reset, "cautious").position, "the daily stop clears on the next UTC day");
-
-  const totalSource = { since: NOW - HOUR, items: { cautious: { cash: 4.8, realized: -0.18, wins: 0, losses: 2, tradesCount: 2 } } };
-  const blockedTotal = updateShadowPortfolios(totalSource, market({ regime: "risk-on", candidates: [candidate({ confirmed: true })] }), NOW);
-  assert.equal(item(blockedTotal, "cautious").blocked, "total-loss");
-  assert.equal(item(blockedTotal, "cautious").position, null);
-
-  const holding = updateShadowPortfolios({
-    since: NOW - HOUR,
-    items: { cautious: {
-      cash: 2.37, realized: 0, wins: 0, losses: 0, tradesCount: 0,
-      position: { symbol: "SOL", entry: 100, stop: 99.1, target: 105, allocation: 2.63, units: 2.63 / 100.5, openedAt: NOW - MIN }
-    } }
-  }, market({ regime: "risk-on", quotes: { SOL: quote(98, 98.1) }, candidates: [] }), NOW);
-  assert.equal(item(holding, "cautious").position, null, "an existing position still exits through its stop");
-  assert.equal(item(holding, "cautious").trades[0].reason, "stop");
-});
-
-test("the summary reports open and realised results without changing the stored state", () => {
-  const open = updateShadowPortfolios(null, market({ regime: "risk-on", candidates: [candidate({ confirmed: true })] }), NOW);
-  const snapshot = structuredClone(open);
-  const summary = summarizeShadowPortfolios(open, new Map([["SOL", quote(103, 103.1, NOW)]]), NOW + MIN);
-  assert.deepEqual(open, snapshot);
-  assert.equal(summary.items.length, 3);
+  const summary = summarizeShadowPortfolios(target, new Map([["SOL", targetQ]]), NOW + 3 * MIN);
   const early = summary.items.find((row) => row.id === "early");
-  assert.equal(early.tradesCount, 0);
-  assert.equal(early.position.symbol, "SOL");
-  assert.ok(early.position.openPnlPct > 0);
-  assert.ok(early.netPnl > 0);
-  const closed = updateShadowPortfolios(open, market({ regime: "risk-on", candidates: [], quotes: { SOL: quote(106, 106.1, NOW + MIN) }, tracked: { SOL: { technical } } }), NOW + MIN);
-  const closedSummary = summarizeShadowPortfolios(closed, new Map(), NOW + 2 * MIN);
-  const earlyClosed = closedSummary.items.find((row) => row.id === "early");
-  assert.equal(earlyClosed.tradesCount, 1);
-  assert.equal(earlyClosed.wins, 1);
-  assert.equal(earlyClosed.trades[0].reason, "target");
-  assert.equal(earlyClosed.position, null);
-  assert.ok(earlyClosed.netPnl > 0);
-  const raw = normalizeShadowPortfolios({ items: { early: { trades: Array.from({ length: 25 }, (_, index) => ({
-    symbol: "SOL", openedAt: NOW + index, closedAt: NOW + index + 1, entry: 100, exit: 101, net: 0.01, reason: "target"
-  })) } } });
-  assert.equal(raw.items.early.trades.length, 20, "the stored trade list is bounded");
+  assert.equal(early.execution.trades, 1);
+  assert.equal(early.execution.avgLatencyMs, 60000);
+  assert.ok(Math.abs(early.execution.avgDriftPct - 0.2) < 0.01, "fill versus decision ask");
+  assert.ok(Math.abs(early.execution.avgSpreadPct - 0.10005) < 0.001);
+  assert.ok(early.execution.netLowFee > early.execution.netBaseFee);
+  assert.ok(early.execution.lowFeeDelta > 0);
+  assert.equal(early.evaluation.n, 1);
+  assert.equal(early.evaluation.verdict, "onbeslist");
+  assert.equal(early.regimes.neutral.n, 1);
+  assert.ok(early.regimes.neutral.net > 0);
+  assert.equal(early.reviewOutcomes.counts.closed, 1);
+  assert.ok(early.reviewOutcomes.bots.every((bot) => bot.id !== "exit"));
+  const risk = early.reviewOutcomes.bots.find((bot) => bot.id === "risk");
+  assert.equal(risk.blocked.n, 1, "RISK blocked the early entry rule");
+  assert.equal(risk.blocked.wrong, 1, "the trade won, so that block is scored wrong");
+  assert.equal(early.drawdownPct, 0);
+  assert.ok(early.curve.length >= 2);
+});
+
+test("risk limits block new entries, stop a variant at total loss and clear a daily block the next day", () => {
+  const q = quote(99.9, 100, NOW);
+  const daily = normalizeShadowPortfolios();
+  daily.since = NOW - HOUR;
+  daily.items.cautious.day = { day: "2026-12-21", net: -0.06 };
+  const blocked = scan(daily, mkMarket({ q }), NOW);
+  assert.equal(item(blocked, "cautious").blocked, "daily-loss");
+  assert.equal(item(blocked, "cautious").pending, null);
+  assert.ok(item(blocked, "control").pending, "control does not inherit the cautious limits");
+  const nextDay = NOW + DAY;
+  const nextQuote = quote(99.9, 100, nextDay);
+  const reset = scan(blocked, mkMarket({ q: nextQuote }), nextDay);
+  assert.equal(item(reset, "cautious").blocked, null);
+  assert.ok(item(reset, "cautious").pending);
+
+  const total = normalizeShadowPortfolios();
+  total.since = NOW - HOUR;
+  total.items.cautious.realized = -0.18;
+  const stopped = scan(total, mkMarket({ q }), NOW);
+  assert.equal(item(stopped, "cautious").blocked, "total-loss");
+  assert.equal(item(stopped, "cautious").finishReason, "total-loss");
+  assert.ok(item(stopped, "cautious").finishedAt);
+  assert.ok(item(stopped, "control").pending);
+});
+
+test("fixed evaluation rules decide better, worse, unclear and automatic stop", () => {
+  const positive = Array.from({ length: 10 }, (_, i) => trade(0.1, i));
+  const negative = Array.from({ length: 10 }, (_, i) => trade(-0.1, i));
+  const flat = Array.from({ length: 10 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
+  assert.equal(evaluateTrades(positive.slice(0, 9)).status, "te weinig trades");
+  assert.equal(evaluateTrades(positive).status, "beter");
+  assert.ok(evaluateTrades(positive).lower > 0);
+  assert.equal(evaluateTrades(negative).status, "slechter");
+  assert.ok(evaluateTrades(negative).upper < 0);
+  assert.equal(evaluateTrades(flat).status, "onbeslist");
+
+  const q = quote(99.9, 100, NOW);
+  const worse = scan(stateWith("control", negative), mkMarket({ q }), NOW);
+  assert.equal(item(worse, "control").finishReason, "negative-edge");
+  assert.ok(item(worse, "control").finishedAt);
+  assert.equal(item(worse, "control").pending, null, "a stopped variant does not open a new trade");
+
+  const twenty = Array.from({ length: 20 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
+  const maxed = scan(stateWith("control", twenty), mkMarket({ q }), NOW);
+  assert.equal(item(maxed, "control").finishReason, "max-trades");
+  assert.equal(item(maxed, "control").pending, null);
+  const summary = summarizeShadowPortfolios(maxed, new Map(), NOW);
+  const control = summary.items.find((row) => row.id === "control");
+  assert.equal(control.evaluation.finished, true);
+  assert.equal(control.evaluation.verdict, "onbeslist");
+  assert.equal(control.evaluation.finishReason, "max-trades");
+
+  const old = normalizeShadowPortfolios();
+  old.since = NOW - 15 * DAY;
+  const expired = scan(old, mkMarket({ regime: "risk-off", candidates: [] }), NOW);
+  assert.equal(item(expired, "control").finishReason, "max-days");
+  assert.ok(item(expired, "early").finishedAt);
 });
 
 test("the paperbot makes the same decision with or without the shadow portfolios field", () => {
-  const base = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + 86400000, cash: 5,
+  const base = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + DAY, cash: 5,
     cadence: { ready: true, lastAt: NOW, streak: 12, checks: 12, daily: {} } };
-  const marketData = {
-    regime: "risk-on", health: { entryReady: true }, entryPolicyVersion: "seed-test",
-    candidates: [candidate({ confirmed: true, entryRule: undefined, quote: quote(100, 100.1) })],
-    quotes: { SOL: quote(100, 100.1) }, tracked: { SOL: { technical } },
-    universe: { decisions: [{ symbol: "SOL", reasons: [] }] }
-  };
+  const marketData = mkMarket({ q: quote(99.9, 100, NOW) });
   const without = advancePaperTrial(base, marketData, NOW);
-  const shadow = updateShadowPortfolios(null, marketData, NOW);
+  const shadow = scan(null, marketData, NOW);
   const withShadow = advancePaperTrial({ ...base, shadowPortfolios: shadow }, marketData, NOW);
   assert.deepEqual(withShadow.events, without.events);
   assert.deepEqual(withShadow.pending, without.pending);

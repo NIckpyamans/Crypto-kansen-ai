@@ -2,6 +2,7 @@ import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import desk from './api/desk.js';
+import preflight from './api/preflight.js';
 import market from './api/market.js';
 import signal from './api/signal.js';
 import {initialLedger} from './lib/paper.js';
@@ -9,7 +10,7 @@ import {requireOwner} from './lib/security.js';
 const db=new DatabaseSync(process.env.PAPER_DB || 'paper.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)');
 db.prepare('INSERT OR IGNORE INTO ledger VALUES (1, ?)').run(JSON.stringify(initialLedger()));
-const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/styles.css':'styles.css'};
+const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/shadow-ui.js':'shadow-ui.js','/styles.css':'styles.css'};
 http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -34,6 +35,11 @@ http.createServer(async(req,res)=>{
     res.status=code=>{res.statusCode=code;return res};
     res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
     return desk(req,res);
+  }
+  if(path==='/api/preflight'){
+    res.status=code=>{res.statusCode=code;return res};
+    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
+    return preflight(req,res);
   }
   if(path==='/api/market'){
     res.status=code=>{res.statusCode=code;return res};

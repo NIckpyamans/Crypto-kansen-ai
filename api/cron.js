@@ -6,7 +6,7 @@ import { syncLive } from "../lib/live.js";
 import { collectMarket } from "../lib/market.js";
 import { recordCheck } from "../lib/review.js";
 import { updateResearch } from "../lib/research.js";
-import { updateShadowPortfolios } from "../lib/shadow-portfolios.js";
+import { shadowNeedsMarket, shadowTrackedSymbols, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
@@ -42,14 +42,17 @@ export default async function handler(request, response) {
       return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
-    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol].filter(Boolean),
-      {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly:Boolean(state.position || state.pending),researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
+    const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
+    const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios);
+    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...shadowSymbols].filter(Boolean),
+      {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);
     updateResearch(next, state, market, evaluatedAt);
     updateFocusResearch(next, market, evaluatedAt);
-    next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt);
+    const entryAllowed = !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
+    next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

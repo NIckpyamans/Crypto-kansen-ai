@@ -1,0 +1,186 @@
+// Proefportfolio comparison, execution quality, per-variant bot review and the
+// read-only execution preflight. This module only builds DOM from read-only API
+// data and fetches GET /api/preflight on request; it never changes a position.
+const COLORS = { control: "#7dd3fc", early: "#f5c451", "risk-on": "#86efac", cautious: "#c4b5fd", cash: "#94a3b8" };
+const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const numFmt = (value, digits = 2) => Number.isFinite(value) ? new Intl.NumberFormat("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value) : "—";
+const pct = (value, sign = false) => Number.isFinite(value) ? `${new Intl.NumberFormat("nl-NL", { signDisplay: sign ? "always" : "auto", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}%` : "—";
+let lastSymbol = null;
+
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+const fmtEur = (value) => Number.isFinite(value) ? eur2.format(value) : "—";
+const fmtSigned = (value) => Number.isFinite(value) ? eurSigned.format(value) : "—";
+const n = (value) => typeof value === "number" && Number.isFinite(value);
+const VERDICTS = { "beter": "Beter na kosten", "slechter": "Slechter na kosten", "onbeslist": "Onbeslist", "nulmeting": "Nulmeting" };
+const REASONS = { stop: "stop", target: "doel", timeout: "72 uur", "trend-break": "trendbreuk", expired: "verlopen", invalidated: "ongeldig" };
+
+function verdictText(item) {
+  const ev = item.evaluation || {};
+  if (ev.status === "nulmeting") return "Nulmeting";
+  const base = VERDICTS[ev.verdict || "onbeslist"] || "Onbeslist";
+  if (ev.status === "te weinig trades") return ev.finished ? `${base} · te weinig trades` : `${base} · ${ev.n || 0}/${ev.minTrades || 10} trades`;
+  return base;
+}
+function verdictClass(item) {
+  const v = item.evaluation?.verdict;
+  return v === "beter" ? "positive" : v === "slechter" ? "negative" : "neutral";
+}
+function limitsText(item) {
+  if (item.id === "cash") return "geen trades";
+  if (!n(item.maxDailyLoss) && !n(item.maxTotalLoss)) return `risico ${numFmt(item.riskPct, 1)}% · geen dag-/totaalstop (zoals paperbot)`;
+  return `risico ${numFmt(item.riskPct, 1)}% · dagstop ${numFmt(item.maxDailyLoss, 1)}% · totaalstop ${numFmt(item.maxTotalLoss, 1)}%`;
+}
+function stateText(item) {
+  if (item.id === "cash") return "€5 blijft contant";
+  if (item.position) return `Open: ${item.position.symbol}/EUR · ${pct(item.position.openPnlPct, true)}`;
+  if (item.pending) return `Koopzone: ${item.pending.symbol}/EUR · wacht op fill`;
+  if (item.blocked) return `Geblokkeerd: ${item.blockedLabel || item.blocked}`;
+  if (item.evaluation?.finished) return item.finishLabel || "Afgerond";
+  return "Geen positie";
+}
+function tradeLine(trade) {
+  if (!trade) return "—";
+  return `${esc(trade.symbol)} ${fmtSigned(trade.net)} (${esc(REASONS[trade.reason] || trade.reason || "—")})`;
+}
+function regimeText(regimes = {}) {
+  const parts = Object.entries(regimes).filter(([, row]) => row.n > 0)
+    .map(([key, row]) => `${key} ${row.n}× ${fmtSigned(row.net)}`);
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+function cardsHtml(summary) {
+  return summary.items.map((item) => {
+    const last = (item.trades || []).slice(0, 3).map(tradeLine).join(" · ");
+    const exec = item.execution || {};
+    const execLine = exec.trades ? ` · fill ${exec.avgLatencyMs === null ? "—" : `${Math.round(exec.avgLatencyMs / 1000)} s`} · spread ${pct(exec.avgSpreadPct)}` : "";
+    return `<article class="shadow-item">
+      <div class="shadow-head"><strong>${esc(item.name)}</strong><b class="${item.netPnl >= 0 ? "positive" : "negative"}">${fmtSigned(item.netPnl)}</b></div>
+      <p class="shadow-rule">${esc(item.rule)}</p>
+      <div class="shadow-meta">
+        <span>${esc(stateText(item))}</span>
+        <span>${item.tradesCount || 0} ${(item.tradesCount || 0) === 1 ? "trade" : "trades"} · ${item.wins || 0} winst / ${item.losses || 0} verlies · ${verdictText(item)}</span>
+        <small>${esc(limitsText(item))}${execLine}${last ? ` · Laatste: ${last}` : ""}</small>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+function curveSvg(summary) {
+  const series = [...summary.items, summary.benchmark].filter(Boolean);
+  const all = series.flatMap((item) => item.curve || []).filter((point) => n(point.at) && n(point.value));
+  if (!all.length) return "";
+  const minAt = Math.min(...all.map((point) => point.at)), maxAt = Math.max(...all.map((point) => point.at));
+  const values = all.map((point) => point.value);
+  const minV = Math.min(5, ...values), maxV = Math.max(5, ...values);
+  const pad = Math.max(0.02, (maxV - minV) * 0.15), lo = minV - pad, hi = maxV + pad;
+  const W = 560, H = 160, L = 46, R = 10, T = 10, B = 24;
+  const x = (at) => L + (maxAt === minAt ? (W - L - R) / 2 : ((at - minAt) / (maxAt - minAt)) * (W - L - R));
+  const y = (value) => T + ((hi - value) / (hi - lo)) * (H - T - B);
+  const grid = [5, (minV + maxV) / 2, maxV].map((value) => `<line x1="${L}" x2="${W - R}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}" stroke="rgba(255,255,255,.08)" /><text x="${L - 5}" y="${(y(value) + 3).toFixed(1)}" text-anchor="end" class="shadow-axis">${fmtEur(value)}</text>`).join("");
+  const lines = series.map((item) => {
+    const points = (item.curve || []).filter((point) => n(point.at) && n(point.value)).map((point) => `${x(point.at).toFixed(1)},${y(point.value).toFixed(1)}`).join(" ");
+    return points ? `<polyline fill="none" stroke="${COLORS[item.id] || "#fff"}" stroke-width="2" points="${points}" />` : "";
+  }).join("");
+  const legend = series.map((item) => `<span><i style="background:${COLORS[item.id] || "#fff"}"></i>${esc(item.name)}</span>`).join("");
+  return `<div class="shadow-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Winstcurves van de proefportfolio's">${grid}${lines}</svg><div class="shadow-legend">${legend}</div></div>`;
+}
+
+function comparisonHtml(summary) {
+  const rows = [...summary.items, summary.benchmark].filter(Boolean).map((item) => `<tr>
+    <td><i class="shadow-dot" style="background:${COLORS[item.id] || "#fff"}"></i>${esc(item.name)}</td>
+    <td>${fmtEur(item.equity)}</td>
+    <td class="${item.netPnl > 0 ? "positive" : item.netPnl < 0 ? "negative" : ""}">${fmtSigned(item.netPnl)}</td>
+    <td>${pct(item.roiPct, true)}</td>
+    <td>${pct(item.drawdownPct)}</td>
+    <td>${item.tradesCount || 0}</td>
+    <td>${item.execution && item.execution.trades ? fmtSigned(item.execution.netLowFee) : "—"}</td>
+    <td><span class="shadow-verdict ${verdictClass(item)}">${esc(verdictText(item))}</span></td>
+    <td class="shadow-regimes">${esc(regimeText(item.regimes))}</td>
+  </tr>`).join("");
+  return `<div class="shadow-panel">
+    <div class="shadow-panel-head"><strong>Vergelijking</strong><small>contant is de nulmeting</small></div>
+    ${curveSvg(summary)}
+    <div class="table-scroll"><table class="shadow-table"><thead><tr><th>Portefeuille</th><th>Waarde</th><th>Netto</th><th>Rendement</th><th>Grootste daling</th><th>Trades</th><th>Bij 0,25% kosten</th><th>Oordeel</th><th>Marktregime</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="shadow-note">${esc(summary.evaluationRule || "")}</p>
+  </div>`;
+}
+
+function executionHtml(summary) {
+  const traded = summary.items.filter((item) => item.execution && item.execution.trades > 0);
+  if (!traded.length) return `<div class="shadow-panel"><div class="shadow-panel-head"><strong>Uitvoeringskwaliteit</strong><small>nog geen afgesloten trades</small></div><p class="shadow-note">Zodra een proefportfolio sluit, staan hier de tijd tot fill, koersdrift, spread en het effect van lagere kosten (0,25% in plaats van 0,5% per kant).</p></div>`;
+  const sum = (key) => traded.reduce((total, item) => total + (item.execution[key] || 0), 0);
+  const trades = sum("trades");
+  const weighted = (key) => traded.reduce((total, item) => total + (item.execution[key] || 0) * item.execution.trades, 0) / trades;
+  const perVariant = traded.map((item) => `<span><b>${esc(item.name)}</b>: ${item.execution.trades}× · gem. ${item.execution.avgLatencyMs === null ? "—" : `${Math.round(item.execution.avgLatencyMs / 1000)} s`} tot fill · drift ${pct(item.execution.avgDriftPct, true)} · spread ${pct(item.execution.avgSpreadPct)} · 0,5%: ${fmtSigned(item.execution.netBaseFee)} · 0,25%: ${fmtSigned(item.execution.netLowFee)}</span>`).join("");
+  return `<div class="shadow-panel">
+    <div class="shadow-panel-head"><strong>Uitvoeringskwaliteit</strong><small>${trades} afgesloten ${trades === 1 ? "trade" : "trades"}</small></div>
+    <p class="shadow-exec-line">Gemiddeld ${Math.round(weighted("avgLatencyMs") / 1000)} s tot fill · koersdrift ${pct(weighted("avgDriftPct"), true)} · spread ${pct(weighted("avgSpreadPct"))} · kosten 0,5%: ${fmtSigned(sum("netBaseFee"))} · bij 0,25%: ${fmtSigned(sum("netLowFee"))} (verschil ${fmtSigned(sum("lowFeeDelta"))}).</p>
+    <div class="shadow-exec-grid">${perVariant}</div>
+  </div>`;
+}
+
+function reviewsHtml(summary) {
+  const blocks = summary.items.map((item) => {
+    const scored = (item.reviewOutcomes?.bots || []).filter((bot) => bot.supported.n || bot.blocked.n);
+    const rows = scored.map((bot) => {
+      const part = (bucket) => bucket.n ? `${bucket.n}× (${bucket.right} goed / ${bucket.wrong} fout${bucket.neutral ? ` / ${bucket.neutral} gelijk` : ""})` : "—";
+      return `<div class="shadow-review-row"><b>${esc(bot.name)}</b><span>Steunde ${part(bot.supported)}</span><span>Blokkeerde ${part(bot.blocked)}</span></div>`;
+    }).join("");
+    return `<div class="shadow-review-block"><strong>${esc(item.name)}</strong>${rows || '<p class="shadow-note">Nog geen afgesloten trade met botreview.</p>'}</div>`;
+  }).join("");
+  return `<details class="shadow-panel shadow-details"><summary><strong>Botreview per proefportfolio</strong><small>apart geteld van de paperbot</small></summary>${blocks}<p class="shadow-note">EXIT sluit de trade en telt niet als voorspelling. WHALE en SIGNAL doen niet mee.</p></details>`;
+}
+
+function preflightHtml(result) {
+  if (!result) return "";
+  const line = (item) => `<p class="shadow-check ${item.ok ? "ok" : item.optional ? "warn" : "bad"}"><i></i><b>${esc(item.label)}</b> ${esc(item.detail)}</p>`;
+  const paper = result.paper || {}, real = result.realExecution || {};
+  return `<div class="shadow-preflight-grid">
+    <div><h4>Fictief traden: ${paper.ready ? "klaar" : "nog niet klaar"}</h4>${(paper.checks || []).map(line).join("")}</div>
+    <div><h4>Echte orders: ${real.ready ? "voorwaarden klaar" : real.enabled ? "nog niet klaar" : "uit (standaard)"}</h4>${(real.checks || []).map(line).join("")}${(real.blockers || []).length ? `<p class="shadow-note">Open punten: ${esc(real.blockers.map((item) => item.message).join(" "))}</p>` : ""}<p class="shadow-note">${esc(result.source || "")} Order(s) verstuurd: ${Number(result.ordersPlaced) || 0}.</p></div>
+  </div>`;
+}
+
+function preflightSection() {
+  return `<div class="shadow-panel shadow-preflight">
+    <div class="shadow-panel-head"><strong>Uitvoeringscontrole</strong><button type="button" id="desk-preflight" class="shadow-preflight-btn">Controleer nu</button></div>
+    <p class="shadow-note">Alleen-lezen: test het papierregister, de minuutplanner, Bitvavo-saldo, minimumorder en klok. Er wordt geen order verstuurd.</p>
+    <div id="desk-preflight-result" aria-live="polite"></div>
+  </div>`;
+}
+
+export function renderShadowPortfolios(data) {
+  const target = document.querySelector("#desk-shadow");
+  if (!target) return;
+  lastSymbol = data?.selected || null;
+  const summary = data?.shadowPortfolios;
+  if (!summary) { target.innerHTML = '<p class="desk-empty">Proefportfolio\'s laden bij de volgende paperronde.</p>'; return; }
+  target.innerHTML = `<div class="shadow-cards">${cardsHtml(summary)}</div>
+    ${comparisonHtml(summary)}${executionHtml(summary)}${reviewsHtml(summary)}${preflightSection()}`;
+}
+
+async function runPreflight(button) {
+  const box = document.querySelector("#desk-preflight-result");
+  if (!box || !button) return;
+  button.disabled = true;
+  button.textContent = "Controleren…";
+  box.innerHTML = '<p class="shadow-note">Alleen-lezen controle loopt…</p>';
+  try {
+    const query = lastSymbol ? `?symbol=${encodeURIComponent(lastSymbol)}` : "";
+    const response = await fetch(`/api/preflight${query}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) throw Error(result?.message || "Uitvoeringscontrole niet bereikbaar.");
+    box.innerHTML = preflightHtml(result);
+  } catch (error) {
+    box.innerHTML = `<p class="shadow-check bad"><i></i><b>Controle mislukt</b> ${esc(error.message || "Onbekende fout.")}</p>`;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Controleer nu";
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("#desk-preflight");
+  if (button) runPreflight(button);
+});

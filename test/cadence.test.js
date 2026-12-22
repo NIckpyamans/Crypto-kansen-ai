@@ -47,6 +47,8 @@ test('idle scans five minutes; pending and open positions one minute', () => {
   assert.equal(scanDue(state,301000),true);
   assert.equal(scanDue({...state,position:{}},61000),true);
   assert.equal(scanDue({...state,pending:{}},61000),true);
+  assert.equal(scanDue({...state,shadowPortfolios:{items:{early:{position:{symbol:'SOL'}}}}},61000),true);
+  assert.equal(scanDue({...state,shadowPortfolios:{items:{early:{finishedAt:1}}}},61000),false);
 });
 
 test('approved extra week is idempotent and preserves the live €5 ledger', () => {

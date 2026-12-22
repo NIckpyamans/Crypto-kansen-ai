@@ -10,6 +10,7 @@
     { "src": "/bots-ui.js", "dest": "/api/app?asset=bots-ui.js" },
     { "src": "/insights-ui.js", "dest": "/api/app?asset=insights-ui.js" },
     { "src": "/desk-extra-ui.js", "dest": "/api/app?asset=desk-extra-ui.js" },
+    { "src": "/extra-ui.js", "dest": "/api/app?asset=extra-ui.js" },
     { "src": "/styles.css", "dest": "/api/app?asset=styles.css" },
     { "src": "/api/preflight", "dest": "/api/status?action=preflight", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
     { "src": "/api/(.*)", "dest": "/api/$1", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }

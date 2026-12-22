@@ -668,3 +668,11 @@ label { color: var(--muted); font-size: .85rem; }
 .weighted-chip.block, .weighted-chip.caution { border-color: rgba(251, 113, 133, .35); }
 .weighted-chip.proven { background: rgba(245, 196, 81, .1); border-color: rgba(245, 196, 81, .45); }
 #ops-test-status:empty { display: none; }
+
+.extra-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.extra-card { border: 1px solid var(--line, #e5e7eb); border-radius: 12px; padding: 12px; font-size: 0.92rem; }
+.extra-card p { margin: 6px 0; }
+.extra-card small { color: #6b7280; display: block; margin-top: 6px; }
+.extra-list { margin: 6px 0 0; padding-left: 18px; }
+.extra-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.extra-alert-prefs { margin-top: 10px; }

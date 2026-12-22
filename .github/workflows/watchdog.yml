@@ -1,0 +1,28 @@
+name: Independent watchdog
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+permissions:
+  contents: read
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Probe planner and open positions
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          code=$(curl --silent --output watchdog.json --max-time 15 --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            'https://crypto-kansen-ai.vercel.app/api/status?action=watchdog') || true
+          cat watchdog.json || true
+          python3 - <<'PY'
+          import json
+          with open('watchdog.json') as f:
+              data = json.load(f)
+          print('WATCHDOG=' + json.dumps({'status': data.get('status'), 'summary': data.get('summary')}))
+          assert data.get('status') in ('ok', 'warn'), f"watchdog alert: {data.get('summary')}"
+          PY

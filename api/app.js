@@ -9,6 +9,7 @@ const files = {
   "bots-ui.js": ["bots-ui.js", "text/javascript; charset=utf-8"],
   "insights-ui.js": ["insights-ui.js", "text/javascript; charset=utf-8"],
   "desk-extra-ui.js": ["desk-extra-ui.js", "text/javascript; charset=utf-8"],
+  "extra-ui.js": ["extra-ui.js", "text/javascript; charset=utf-8"],
   "styles.css": ["styles.css", "text/css; charset=utf-8"]
 };
 

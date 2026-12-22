@@ -41,6 +41,19 @@ Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief 
 
 `POST /api/signal` ontvangt ondertekende alerts van TradingView, Hermes of een eigen script. De webhook controleert het geheim (`SIGNAL_WEBHOOK_SECRET`, Bearer, HMAC of token), de vaste vorm, een versienummer op de strategie, de muntlijst (XRP en ONDO geweigerd), de leeftijd (maximaal 120 seconden) en dubbele leveringen op `event_id`. Daarna volgt een deterministische risicogrens op het fictieve register (standaard 2% dagstop, 7% totaalstop, 1 positie). Elk besluit is `WATCH` of `NO_ACTION`: een alert wordt nooit een order. Het dashboard toont de inbox onder **Externe signalen**; `GET /api/signal` geeft dezelfde gegevens voor de eigenaar. Details: docs/SIGNALS.md.
 
+## Leren, kosten, bewaking en meldingen
+
+- **Gesloten leerlus:** de paperbot en de zeven proefportfolio's krijgen bij de eerste minuutcyclus een vaste, vastgezette regelversie (`ledger.ruleVersions`). Wijzigt een regel in de code, dan blijft de oude versie in de korte geschiedenis staan en meldt het dashboard de afwijking.
+- **Advieskwaliteit per context:** REGIE-adviezen worden per marktregime (CHIEF), advies en scoregroep gescoord na 4 uur, netto na 0,5% retourkosten (bron `advice-context`).
+- **Eerlijke gewogen consensus:** de weging gebruikt de Wilson-95%-ondergrens en minstens 20 gevallen; bij een bewezen edge in slechts één marktregime wordt de weging gedempt.
+- **Adviesverval:** restwaarde daalt met een halfwaardetijd van 90 minuten en met de afstand tot stop of doel; een verlopen koopzone telt als 0.
+- **Dieptekosten:** `lib/depth-cost-model.js` loopt het echte orderboek af en telt slippage en 0,25% takerkosten per kant, plus de break-even beweging.
+- **Schaduwbeurs en foutinjectie:** `lib/shadow-exchange.js` bootst de Bitvavo-orderlaag lokaal na (timeout, afwijzing, deelvulling, dubbele vulling, boekgat, saldo-afwijking). Alleen-lezen test via `GET /api/status?action=shadow-exchange`.
+- **Live versus papier:** het uitvoeringsrapport vergelijkt elke live trade met de gespiegelde papertrade. Bij structureel slechtere uitvoering (minimaal 5 paren, gemiddeld minder dan −€0,25 verschil, of vaak te wijde spread) stopt de automatische rem de livehandel.
+- **Onafhankelijke buitenwacht:** `GET /api/status?action=watchdog` controleert plannerheartbeat, open posities en hun stop en de live staat. De GitHub-workflow `watchdog.yml` roept deze route elke 15 minuten aan met `CRON_SECRET`.
+- **Live limietorderproef:** met `LIVE_LIMIT_ENTRY=1` plaatst de eerste live instap één rustende limietkoop onderin de koopzone (`LIVE_LIMIT_ENTRY_MAX_EUR`, standaard €10; `LIVE_LIMIT_ENTRY_TTL_MINUTES`, standaard 30). Bij een vulling volgt de normale beschermende stop; bij afloop of een gesloten paperpositie wordt de order geannuleerd. Standaard uit.
+- **Meldingen met prioriteit en stille modus:** prioriteit 1 (actie), 2 (bekijk snel) en 3 (informatie). Tijdens stille uren (standaard 23:00–07:00 Europe/Amsterdam) gaan alleen prioriteit-1 meldingen direct extern de deur; voorkeuren staan in `ledger.alertPreferences` en zijn te wijzigen met `POST /api/mode` (`{"action":"alert_preferences","preferences":{...}}`).
+
 ## Productie-instellingen
 
 Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.

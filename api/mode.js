@@ -4,6 +4,7 @@ import { acquirePaperLock, loadState, releasePaperLock, saveState, storeAvailabl
 import { LIVE_CONFIRM_PHRASE, livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
 import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js";
 import { alertChannels, deliverAlerts } from "../lib/alert-delivery.js";
+import { normalizeAlertPreferences, summarizeAlertPreferences, updateAlertPreferences } from "../lib/alert-preferences.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -40,7 +41,8 @@ export default async function handler(request, response) {
   const body = readBody(request);
   const action = body.action === "emergency_exit" ? "emergency_exit"
     : body.action === "recover_order" ? "recover_order"
-    : body.action === "test_alert" ? "test_alert" : null;
+    : body.action === "test_alert" ? "test_alert"
+    : body.action === "alert_preferences" ? "alert_preferences" : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
   if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
 
@@ -69,6 +71,19 @@ export default async function handler(request, response) {
       const preflight = await livePreflight();
       return response.status(result.status === "ok" ? 200 : 409).json({ ...liveSummary(state, preflight),
         liveTradingEnabled: tradingMode(state) === "live", action: { type: "emergency_exit", ...result } });
+    }
+    if (action === "alert_preferences") {
+      const patch = body.preferences && typeof body.preferences === "object" ? body.preferences : {};
+      const clean = {};
+      for (const key of ["quietEnabled", "quietUrgentOnly", "quietStartHour", "quietEndHour", "mutedKinds"]) {
+        if (key in patch) clean[key] = patch[key];
+      }
+      const result = updateAlertPreferences(state.alertPreferences, clean, now);
+      state.alertPreferences = normalizeAlertPreferences(result.preferences);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "alert_preferences", changed: result.changed, ...summarizeAlertPreferences(state.alertPreferences, now) } });
     }
     if (action === "recover_order") {
       const result = await recoverOrderOnDemand(state, { now, confirmNoFill: body.confirmNoFill === true });

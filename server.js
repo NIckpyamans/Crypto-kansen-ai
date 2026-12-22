@@ -15,7 +15,7 @@ import status from "./api/status.js";
 import strategy from "./api/strategy.js";
 
 const api = { app, bitvavo, context, cron, desk, market, mode, research, review, signal, status, strategy };
-const assets = new Set(["index.html", "app.js", "desk.js", "shadow-ui.js", "bots-ui.js", "insights-ui.js", "desk-extra-ui.js", "styles.css"]);
+const assets = new Set(["index.html", "app.js", "desk.js", "shadow-ui.js", "bots-ui.js", "insights-ui.js", "desk-extra-ui.js", "extra-ui.js", "styles.css"]);
 
 function readBody(request) {
   return new Promise((resolve) => {

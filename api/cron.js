@@ -13,6 +13,8 @@ import { limitTrialNeedsMarket, limitTrialTrackedSymbols, updateLimitOrderTrial 
 import { multiTrialNeedsMarket, multiTrialTrackedSymbols, updateMultiPositionTrial } from "../lib/multi-position-trial.js";
 import { scaleOutTrialNeedsMarket, scaleOutTrialTrackedSymbols, updateScaleOutTrial } from "../lib/scale-out-trial.js";
 import { recordAlertDelivery } from "../lib/ops-health.js";
+import { updateRuleVersions } from "../lib/rule-versions.js";
+import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
@@ -39,6 +41,7 @@ export default async function handler(request, response) {
     if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
     lock = cycle.token;
     const state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
+    state.ruleVersions = updateRuleVersions(state.ruleVersions, now).ruleVersions;
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
     if (!scanDue(state, now)) {
       state.storageBudget = cycle.budget;
@@ -74,7 +77,11 @@ export default async function handler(request, response) {
     let live = { status: "paper" };
     if (next.tradingMode === "live") {
       live = await syncLive(next, { market, now: evaluatedAt });
-      if (live.status !== "ok") console.warn("paper_live_sync", JSON.stringify(live));
+      if (live.status !== "ok" && live.status !== "limit_pending") console.warn("paper_live_sync", JSON.stringify(live));
+      // Live-versus-papier: stop de echte handel automatisch bij structureel
+      // slechtere uitvoering dan de gespiegelde papertrades.
+      const brake = applyExecutionBrake(next, evaluatedAt);
+      if (brake.brake.applied) console.warn("live_execution_brake", JSON.stringify(brake.brake));
     }
     // Optional external delivery (webhook or e-mail) for urgent live events.
     // Never throws and never blocks the paper cycle; alertState rides along.

@@ -6,13 +6,20 @@ import { requireOwner } from "../lib/security.js";
 import { loadState, storeAvailable } from "../lib/store.js";
 import { researchSummary } from "../lib/research.js";
 import { preflightHandler } from "../lib/preflight-endpoint.js";
+import { watchdogHandler } from "../lib/watchdog-endpoint.js";
+import { runShadowFaultScenarios } from "../lib/shadow-exchange.js";
 
 export default async function handler(request, response) {
   const action = request.query?.action || new URL(request.url || "/", "https://local.invalid").searchParams.get("action");
   if (action === "preflight") return preflightHandler(request, response);
+  if (action === "watchdog") return watchdogHandler(request, response);
   if (!requireOwner(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   response.setHeader("Cache-Control", "no-store");
+  if (action === "shadow-exchange") {
+    try { return response.status(200).json(await runShadowFaultScenarios()); }
+    catch (error) { return response.status(500).json({ error: "shadow_exchange_failed", message: error.message }); }
+  }
   if (action === "live-log") {
     if (!storeAvailable()) return response.status(503).json({ error: "persistent_store_missing" });
     try {

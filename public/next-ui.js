@@ -178,10 +178,179 @@ function regimeHtml(regime) {
   return `${cardHead("Advieskwaliteit per marktregime", regime.summary || "", right)}${table}${otherHtml}${warnings}${note(regime.note)}`;
 }
 
+let lastData = null;
+async function postMode(payload) {
+  const response = await fetch("/api/mode", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
+  const data = await response.json().catch(() => ({}));
+  return { response, data };
+}
+const signedPct = (value, digits = 2) => {
+  const text = pct(value, true);
+  return `<span class="${isNum(value) ? value > 0 ? "positive" : value < 0 ? "negative" : "" : ""}">${esc(text)}</span>`;
+};
+const boolMark = (ok) => ok === true ? "<span class=\"positive\">✓</span>" : ok === false ? "<span class=\"negative\">✕</span>" : "–";
+
+function recoveryWizardHtml(wizard) {
+  if (!wizard) return empty("Herstelwizard is niet beschikbaar.");
+  const counts = wizard.counts || {};
+  const items = Array.isArray(wizard.items) ? wizard.items : [];
+  const right = `<span class="next-row">${chip(`${counts.critical || 0} kritiek`, counts.critical ? "negative" : "")}${chip(`${counts.warning || 0} aandacht`, counts.warning ? "warning" : "")}${chip(`${counts.info || 0} info`)}</span>`;
+  const list = items.length ? `<ul class="next-actions">${items.map((item) => `<li class="${esc(item.severity || "info")}">
+    <span class="sev">${esc(String(item.severity || "info").toUpperCase())}</span>
+    <div class="body"><strong>${esc(item.title)}</strong>${item.symbol ? ` ${chip(`${item.symbol}/EUR`)}` : ""}
+      <small>${esc(item.detail || "")}</small>
+      <ol class="next-timeline">${(item.steps || []).map((step) => `<li>${esc(step)}</li>`).join("")}</ol>
+      <div class="next-row">${(item.actions || []).filter((a) => a && a.type !== "wait").map((a) => {
+        const kind = a.type === "paper_protect_stop" ? "paper_protect" : a.type;
+        return `<button type="button" data-recovery-action="${esc(kind)}" data-symbol="${esc(a.symbol || "")}">${esc(a.label || kind)}</button>`;
+      }).join("")}</div>
+    </div></li>`).join("")}</ul>` : empty(wizard.summary || "Geen herstel nodig.");
+  return `${cardHead("Veilige herstelwizard", wizard.summary || "", right)}${list}${note(wizard.note)}`;
+}
+
+function paperValidationHtml(validation) {
+  if (!validation) return empty("Proefhandel-controle is niet beschikbaar.");
+  const stats = validation.stats || {};
+  const items = Array.isArray(validation.items) ? validation.items.slice(0, 10) : [];
+  const right = `<span class="next-row">${chip(validation.verdict || "geen_data", validation.verdict)}${chip(`${stats.wins || 0} goed / ${stats.losses || 0} fout`)}${chip(`${stats.followedRulesPct ?? "—"}% volgens regels`)}${chip(eur(stats.netEur))}</span>`;
+  const rows = items.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Status</th><th>Inzet</th><th>Stop / doel</th><th>Checks</th><th>Uitkomst</th><th>Les</th></tr></thead><tbody>
+    ${items.map((item) => {
+      const checks = Array.isArray(item.checks) ? item.checks : [];
+      const ok = checks.filter((check) => check.ok === true).length;
+      return `<tr><td><b>${esc(item.symbol)}/EUR</b><small> ${esc(when(item.at))}</small></td><td>${chip(item.status, item.status === "closed" ? (item.outcome === "right" ? "positive" : "negative") : item.status)}</td><td>${eur(item.allocation)}</td><td>${price(item.stop)} / ${price(item.target)}</td><td>${ok}/${checks.length} ${checks.some((check) => check.ok === false) ? chip("aandacht", "warning") : ""}</td><td>${isNum(item.net) ? `<span class="${item.net > 0 ? "positive" : item.net < 0 ? "negative" : ""}">${eur(item.net)}</span>` : "—"}${isNum(item.netPct) ? `<small> ${pct(item.netPct, true)}</small>` : ""}${item.reason ? `<small> · ${esc(item.reason)}</small>` : ""}</td><td><small>${esc(item.lesson || "—")}</small></td></tr>`;
+    }).join("")}</tbody></table></div>` : empty("Nog geen paperbeslissingen gecontroleerd.");
+  const lessons = Array.isArray(validation.lessons) ? `<ul class="extra-list">${validation.lessons.map((row) => `<li>${esc(row)}</li>`).join("")}</ul>` : "";
+  return `${cardHead("Proefhandel-controle", validation.summary || "", right)}${rows}${lessons}<p class="next-note">Controles: ${validation.checks?.passed || 0} geslaagd, ${validation.checks?.failed || 0} niet gehaald · gem. netto ${pct(stats.avgNetPct, true)} · ${stats.total || 0} beslissingen vastgelegd.</p>${note(validation.note)}`;
+}
+
+function promotionPlanHtml(promotion) {
+  if (!promotion) return empty("Proefoverdracht is niet beschikbaar.");
+  const plan = promotion.plan || {};
+  const candidate = promotion.candidate || null;
+  const steps = Array.isArray(promotion.steps) ? promotion.steps : [];
+  const blockers = Array.isArray(promotion.blockers) ? promotion.blockers : [];
+  const right = `<span class="next-row">${chip(promotion.ready ? "klaar" : plan.active ? "proef loopt" : plan.status === "ready_for_review" ? "review" : "geblokkeerd", promotion.ready ? "positive" : plan.active || plan.status === "ready_for_review" ? "warning" : "")}${chip(`${plan.tradesSinceStart || 0}/${promotion.minTrades || 10} trades`)}${chip(eur(plan.netSinceStartEur))}</span>`;
+  const stepList = `<ul class="next-checks">${steps.map((step) => `<li class="${step.done ? "positive" : "warning"}"><b>${step.done ? "✓" : "–"} ${esc(step.label)}</b><small>${esc(step.detail || "")}</small></li>`).join("")}</ul>`;
+  const button = promotion.ready && candidate ? `<button type="button" data-promote-start="${esc(candidate.id)}">Veilige proefoverdracht starten</button>` : "";
+  return `${cardHead("Proefoverdracht naar de paperfase", promotion.summary || "", right)}
+    ${stepList}${blockers.length ? `<ul class="extra-list">${blockers.map((row) => `<li class="warning">${esc(row)}</li>`).join("")}</ul>` : ""}
+    ${plan.note ? `<p class="next-note">${esc(plan.note)}</p>` : ""}${button ? `<div class="next-row">${button}</div>` : ""}${note(promotion.note)}`;
+}
+
+function liveRehearsalHtml(rehearsal) {
+  if (!rehearsal) return empty("Live-repetitie is niet beschikbaar.");
+  const checks = Array.isArray(rehearsal.checks) ? rehearsal.checks : [];
+  const totals = rehearsal.totals || {};
+  const trades = Array.isArray(rehearsal.trades) ? rehearsal.trades.slice(0, 8) : [];
+  const right = `<span class="next-row">${chip(rehearsal.verdict || "onbekend", rehearsal.verdict)}${chip(`${totals.n || 0} trades`)}${chip(`verschil ${eur(totals.diffEur)}`)}${chip(`stress ${eur(totals.stressNetEur)}`)}</span>`;
+  const checkList = `<ul class="next-checks">${checks.map((row) => `<li class="${row.ok ? "positive" : "negative"}"><b>${row.ok ? "✓" : "✕"} ${esc(row.label)}</b><small>${esc(row.detail || "")}</small></li>`).join("")}</ul>`;
+  const rows = trades.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Paper netto</th><th>Live repetitie</th><th>Verschil</th><th>Slippage</th><th>Stress netto</th></tr></thead><tbody>
+    ${trades.map((row) => `<tr><td><b>${esc(row.symbol || "—")}</b><small> ${esc(row.status || "")}</small></td><td>${eur(row.paperNet)}</td><td>${eur(row.liveNet)}</td><td>${eur(row.diffEur)}</td><td>${pct(row.slippagePct, true)}</td><td>${eur(row.stressNet)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  return `${cardHead("Live-repetitie · kosten en grenzen", rehearsal.summary || "", right)}
+    <p class="next-note">Gem. slippage ${pct(totals.avgSlippagePct, true)} · slechtst ${pct(totals.worstSlippagePct, true)} · limieten: ${rehearsal.limits?.liveAllowed ? "LIVE_TRADING_ENABLED=1" : "live blijft uit"}, max order ${isNum(rehearsal.limits?.maxOrderEur) ? eur(rehearsal.limits.maxOrderEur) : "geen eigen grens"}, minimum order ${isNum(rehearsal.limits?.minOrderQuote) ? `${price(rehearsal.limits.minOrderQuote)} EUR` : "onbekend"}.</p>
+    ${checkList}${rows}${note(rehearsal.note)}`;
+}
+
+function orderDrillsHtml(drills) {
+  if (!drills) return empty("Storingstests zijn niet beschikbaar.");
+  const results = Array.isArray(drills.results) ? drills.results : [];
+  const right = `<span class="next-row">${chip(drills.verdict || "onbekend", drills.verdict)}${chip(`${drills.passed || 0}/${drills.total || 0} geslaagd`, drills.ok ? "positive" : "negative")}${drills.at ? chip(`laatst ${when(drills.at)}`) : ""}${drills.stale ? chip("verouderd", "warning") : ""}</span>`;
+  const list = results.length ? `<ul class="next-checks">${results.map((row) => `<li class="${row.ok ? "positive" : "negative"}"><b>${row.ok ? "✓" : "✕"} ${esc(row.label)}</b><small>${esc(row.detail || "")}</small></li>`).join("")}</ul>` : empty("Nog geen storingstests uitgevoerd.");
+  return `${cardHead("Opzettelijke storingstests in orderbeheer", drills.summary || "", right)}${list}${note(drills.note)}`;
+}
+
+function botValueHtml(value) {
+  if (!value) return empty("Botwaarde is niet beschikbaar.");
+  const counts = value.counts || {};
+  const items = Array.isArray(value.items) ? value.items : [];
+  const right = `<span class="next-row">${chip(`${counts.valuable || 0} waardevol`, counts.valuable ? "positive" : "")}${chip(`${counts.negative || 0} omlaag`, counts.negative ? "negative" : "")}${chip(`${counts.insufficient || 0} te weinig data`)}</span>`;
+  const rows = items.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Bot</th><th>Rol</th><th>Oordeel</th><th>Checks</th><th>Treffers</th><th>Gem. netto</th><th>Score</th></tr></thead><tbody>
+    ${items.map((row) => `<tr><td><b>${esc(row.label || row.id)}</b><small> ${row.current?.present ? `${esc(row.current.status || "")} · ${esc(row.current.verdict || "")}` : "niet actief"}</small></td><td>${esc(row.role || "—")}</td><td>${chip(row.verdict || "—", row.tone || "")}</td><td>${row.metrics?.checks ?? 0}</td><td>${pct(row.metrics?.hitRatePct)}</td><td>${pct(row.metrics?.avgNetPct, true)}</td><td>${isNum(row.valueScore) ? `${num(row.valueScore, 1)}%` : "—"}</td></tr>`).join("")}</tbody></table></div>` : empty(value.summary || "Nog geen bots gemeten.");
+  const details = items.filter((row) => row.detail).length ? `<ul class="extra-list">${items.filter((row) => row.detail).slice(0, 6).map((row) => `<li>${esc(row.label || row.id)}: ${esc(row.detail)}</li>`).join("")}</ul>` : "";
+  return `${cardHead("Welke bot voegt echt waarde toe", value.summary || "", right)}${rows}${details}${note(value.note)}`;
+}
+
+function entryGuardHtml(guard) {
+  if (!guard) return empty("Concentratierem is niet beschikbaar.");
+  const exposure = guard.exposure || {};
+  const groups = Array.isArray(exposure.groups) ? exposure.groups : [];
+  const blockers = Array.isArray(guard.blockers) ? guard.blockers : [];
+  const warnings = Array.isArray(guard.warnings) ? guard.warnings : [];
+  const right = `<span class="next-row">${chip(guard.allowed === false ? "geblokkeerd" : "toegestaan", guard.allowed === false ? "negative" : "positive")}${chip(`groep ${pct(exposure.candidateGroupPct)} / ${guard.limit?.maxGroupPct || 35}%`)}${chip(`munt ${pct(exposure.candidateSymbolPct)} / ${guard.limit?.maxSymbolPct || 25}%`)}${guard.singleAsset ? chip("eenmuntstrategie") : ""}</span>`;
+  const rows = groups.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Groep</th><th>Huidig</th><th>Na instap</th><th>Munten</th></tr></thead><tbody>
+    ${groups.map((row) => `<tr><td>${esc(row.label || row.group)}</td><td>${eur(row.value)} (${pct(row.pct)})</td><td>${eur(row.valueAfter)} (${pct(row.pctAfter)})</td><td>${esc((row.symbols || []).join(", ") || "—")}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const list = [...blockers.map((row) => `<li class="negative">${esc(row.label)}: ${esc(row.detail)}</li>`), ...warnings.map((row) => `<li class="warning">${esc(row)}</li>`)].join("");
+  return `${cardHead("Concentratierem als instapregel", guard.summary || "", right)}${rows}${list ? `<ul class="extra-list">${list}</ul>` : ""}${note(guard.rule || guard.note)}`;
+}
+
+function candidateTimelineHtml(timeline) {
+  if (!timeline) return empty("Kandidaattijdlijn is niet beschikbaar.");
+  const counts = timeline.counts || {};
+  const items = Array.isArray(timeline.items) ? timeline.items.slice(0, 8) : [];
+  const right = `<span class="next-row">${chip(`${counts.current || 0} actief`, counts.current ? "warning" : "")}${chip(`${counts.waiting || 0} wachtend`)}${chip(`${counts.closed || 0} afgesloten`, counts.closed ? "positive" : "")}${chip(`${counts.blocked || 0} geblokkeerd`, counts.blocked ? "negative" : "")}</span>`;
+  const list = items.length ? items.map((item, index) => `<details class="desk-explainer" ${index === 0 ? "open" : ""}><summary><b>${esc(item.symbol)}/EUR</b> ${chip(item.stageLabel || item.stage || "—", item.tone || "")}${item.current ? chip("nu actief", "warning") : ""}${item.lastAt ? ` <small>${when(item.lastAt)}</small>` : ""}</summary>
+    <p class="next-note"><b>Openstaande stap:</b> ${esc(item.gap || "—")}</p>
+    <ol class="next-timeline">${(item.events || []).map((event) => `<li><time>${when(event.at)}</time><b>${esc(event.label)}</b><small> ${esc(event.detail || "")}</small></li>`).join("")}</ol></details>`).join("") : empty(timeline.summary || "Nog geen kandidaten gevolgd.");
+  return `${cardHead("Kandidaattijdlijn · van advies tot resultaat", timeline.summary || "", right)}${list}${note(timeline.note)}`;
+}
+
+function coinTimeHtml(coin) {
+  if (!coin) return empty("Munt-tijdanalyse is niet beschikbaar.");
+  const counts = coin.counts || {};
+  const rows = Array.isArray(coin.symbols) ? coin.symbols : [];
+  const briefs = coin.botBriefs && typeof coin.botBriefs === "object" ? Object.entries(coin.botBriefs) : [];
+  const right = `<span class="next-row">${chip(`${counts.symbols || 0} munten`)}${chip(`${counts.rising || 0} stijgend`, counts.rising ? "positive" : "")}${chip(`${counts.falling || 0} dalend`, counts.falling ? "negative" : "")}${chip(`${counts.movers || 0} bewegingen`, counts.movers ? "warning" : "")}</span>`;
+  const table = rows.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Koers</th><th>30m</th><th>1u</th><th>2u</th><th>4u</th><th>24u</th><th>Trend</th><th>Volatiliteit</th><th>Volume</th></tr></thead><tbody>
+    ${rows.map((row) => `<tr><td><b>${esc(row.symbol)}/EUR</b>${(row.flags || []).length ? ` ${chip((row.flags || []).slice(0, 2).join(", "), "warning")}` : ""}</td><td>${price(row.price)}</td>${["m30", "h1", "h2", "h4", "h24"].map((key) => `<td>${signedPct(row.changePct?.[key])}</td>`).join("")}<td>${chip(row.trend || "—", row.trend === "stijgend" ? "positive" : row.trend === "dalend" ? "negative" : "")}</td><td>${pct(row.volatilityPct)}</td><td>${isNum(row.volumeQuote) ? new Intl.NumberFormat("nl-NL", { notation: "compact", maximumFractionDigits: 1 }).format(row.volumeQuote) : "—"}</td></tr>`).join("")}</tbody></table></div>` : empty(coin.summary || "Nog geen munt-tijdanalyse; de eerste meting vult het eerste tijdvak.");
+  const briefList = briefs.length ? `<ul class="extra-list">${briefs.map(([bot, text]) => `<li><b>${esc(bot.toUpperCase())}</b>: ${esc(text)}</li>`).join("")}</ul>` : "";
+  const gainers = (coin.topGainers || []).slice(0, 4).map((row) => `${row.symbol} ${pct(row.changePct?.[row._window || "h1"] ?? row.changePct?.h24, true)}`).join(" · ");
+  const losers = (coin.topLosers || []).slice(0, 4).map((row) => `${row.symbol} ${pct(row.changePct?.[row._window || "h1"] ?? row.changePct?.h24, true)}`).join(" · ");
+  return `${cardHead("Munt-tijdanalyse · wat gebeurde per tijd", coin.summary || "", right)}
+    ${gainers ? `<p class="next-note"><b>Stijgers:</b> ${esc(gainers)}</p>` : ""}${losers ? `<p class="next-note"><b>Dalers:</b> ${esc(losers)}</p>` : ""}
+    ${table}${briefList ? `<details class="desk-explainer" open><summary>Doorgegeven aan de juiste AI-bots (${briefs.length})</summary>${briefList}</details>` : ""}${note(coin.note)}`;
+}
+
+function adviceStabilityHtml(stability) {
+  if (!stability) return empty("Adviesstabiliteit is niet beschikbaar.");
+  const counts = stability.counts || {};
+  const items = Array.isArray(stability.items) ? stability.items.slice(0, 12) : [];
+  const changes = Array.isArray(stability.changes) ? stability.changes.slice(0, 8) : [];
+  const right = `<span class="next-row">${chip(`${counts.symbols || 0} munten`)}${chip(`${counts.changed24h || 0} gewijzigd`, counts.changed24h ? "warning" : "")}${chip(`${counts.unstable || 0} onrustig`, counts.unstable ? "negative" : "")}</span>`;
+  const rows = items.length ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Advies</th><th>Wisselingen 24u</th><th>Stabiliteit</th><th>Laatste wijziging</th></tr></thead><tbody>
+    ${items.map((row) => `<tr><td><b>${esc(row.symbol)}/EUR</b></td><td>${chip(row.verdict || "—", row.verdict)}<small> ${esc(sideText(row.side))}</small></td><td>${row.changes24h ?? 0}</td><td>${chip(row.label || "—", row.tone || "")}${isNum(row.stabilityPct) ? ` <small>${pct(row.stabilityPct)}</small>` : ""}</td><td>${row.lastChangeAt ? when(row.lastChangeAt) : "—"}</td></tr>`).join("")}</tbody></table></div>` : empty(stability.summary || "Nog geen advieswaarnemingen.");
+  const changeList = changes.length ? `<ul class="next-history">${changes.map((row) => `<li><time>${when(row.at)}</time><b>${esc(row.symbol)}/EUR</b> ${esc(row.label || `${row.from} → ${row.to}`)}</li>`).join("")}</ul>` : "";
+  return `${cardHead("Adviesstabiliteit & wijzigingen", stability.summary || "", right)}${rows}${changeList}${note(stability.note)}`;
+}
+
+function weeklyReviewHtml(review) {
+  if (!review) return empty("Wekelijkse beslisreview is niet beschikbaar.");
+  const choices = Array.isArray(review.choices) ? review.choices.slice(0, 3) : [];
+  const decisions = Array.isArray(review.decisions) ? review.decisions : [];
+  const right = `<span class="next-row">${chip(review.weekKey || "—")}${chip(`${choices.length} keuze${choices.length === 1 ? "" : "s"}`, choices.length ? "warning" : "")}${chip(`${decisions.length} vastgelegd`)}</span>`;
+  const chosen = new Map(decisions.filter((row) => row.weekKey === review.weekKey).map((row) => [row.choiceId, row]));
+  const cards = choices.length ? choices.map((choice) => {
+    const prior = chosen.get(choice.id);
+    return `<article class="next-box"><div class="next-row"><b>${esc(choice.title)}</b>${chip(choice.tone || "", choice.tone || "")}${prior ? chip(`gekozen: ${prior.label || prior.option}`, "positive") : ""}</div>
+      <p class="next-note">${esc(choice.detail || "")}</p><small class="next-note">${esc(choice.recommendation || "")}</small>
+      ${(choice.evidence || []).length ? `<ul class="extra-list">${choice.evidence.map((row) => `<li>${esc(row)}</li>`).join("")}</ul>` : ""}
+      <div class="next-row">${(choice.options || []).map((option) => `<button type="button" data-weekly-choice="${esc(choice.id)}" data-weekly-option="${esc(option.id)}"${prior && prior.option === option.id ? " disabled" : ""}>${esc(option.label || option.id)}</button>`).join("")}</div></article>`;
+  }).join("") : empty("Geen besliskeuzes deze week.");
+  const done = decisions.length ? `<ul class="next-history">${decisions.slice(-6).reverse().map((row) => `<li><time>${when(row.at)}</time><b>${esc(row.choiceId)}</b> → ${esc(row.label || row.option)}${row.note ? ` <small>· ${esc(row.note)}</small>` : ""}</li>`).join("")}</ul>` : "";
+  return `${cardHead("Wekelijkse beslisreview · maximaal drie keuzes", review.summary || "", right)}${cards}${done}${note(review.note || "Keuzes worden alleen vastgelegd; er wordt niets automatisch uitgevoerd of aan regels veranderd.")}`;
+}
+
 function renderNextUi(data) {
   if (!data) return;
+  lastData = data;
   set("#next-action-center", actionCenterHtml(data.actionCenter));
   set("#next-desk-next", [
+    `<article class="next-card" id="next-recovery-wizard">${recoveryWizardHtml(data.recoveryWizard)}</article>`,
+    `<article class="next-card" id="next-paper-validation">${paperValidationHtml(data.paperValidation)}</article>`,
+    `<article class="next-card" id="next-promotion-plan">${promotionPlanHtml(data.promotionPlan)}</article>`,
+    `<article class="next-card" id="next-live-rehearsal">${liveRehearsalHtml(data.liveRehearsal)}</article>`,
+    `<article class="next-card" id="next-order-drills">${orderDrillsHtml(data.orderDrills)}</article>`,
+    `<article class="next-card" id="next-bot-value">${botValueHtml(data.botValue)}</article>`,
+    `<article class="next-card" id="next-entry-guard">${entryGuardHtml(data.entryGuard)}</article>`,
     `<article class="next-card" id="next-order-journal">${orderJournalHtml(data.orderJournal)}</article>`,
     `<article class="next-card" id="next-execution">${executionHtml(data.executionPolicy, data.paperFillModel)}</article>`,
     `<article class="next-card" id="next-portfolio-risk">${portfolioRiskHtml(data.portfolioRisk)}</article>`,
@@ -189,13 +358,62 @@ function renderNextUi(data) {
     `<article class="next-card" id="next-dry-run">${dryRunHtml(data.liveDryRun)}</article>`
   ].join(""));
   set("#advice-next", [
+    `<article class="next-card" id="next-coin-time">${coinTimeHtml(data.coinTime)}</article>`,
+    `<article class="next-card" id="next-candidate-timeline">${candidateTimelineHtml(data.candidateTimeline)}</article>`,
+    `<article class="next-card" id="next-advice-stability">${adviceStabilityHtml(data.adviceStability)}</article>`,
+    `<article class="next-card" id="next-weekly-review">${weeklyReviewHtml(data.weeklyReview)}</article>`,
     `<article class="next-card" id="next-trade-planner">${plannerHtml(data.tradePlanner)}</article>`,
     `<article class="next-card" id="next-passports">${passportHtml(data.advicePassports)}</article>`,
     `<article class="next-card" id="next-regime">${regimeHtml(data.adviceRegime)}</article>`
   ].join(""));
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
+  const recovery = event.target.closest?.("[data-recovery-action]");
+  if (recovery) {
+    const kind = recovery.dataset.recoveryAction;
+    if (kind === "recover_order" || kind === "emergency_exit") {
+      const button = document.querySelector(kind === "recover_order" ? "#mode-recover-order" : "#mode-emergency-exit");
+      if (button) button.click(); else window.alert("Deze actie is alleen beschikbaar als de live-posities geladen zijn.");
+      return;
+    }
+    if (kind === "paper_protect") {
+      const symbol = recovery.dataset.symbol || "";
+      if (!window.confirm(`Papierstop lokaal herstellen voor ${symbol || "de positie"}? Er wordt geen echte order geplaatst.`)) return;
+      const row = (lastData?.markets || []).find((market) => market.symbol === symbol);
+      const price = Number(row?.bid ?? lastData?.portfolio?.position?.mark);
+      if (!Number.isFinite(price) || price <= 0) { window.alert("Geen geldige biedkoers beschikbaar voor de papierstop."); return; }
+      const { response, data } = await postMode({ action: "paper_protect", confirm: true, symbol, price });
+      if (!response.ok) { window.alert(data.error || "Papierstop herstellen mislukt."); return; }
+      window.location.reload(); return;
+    }
+    if (kind === "stop_live") {
+      if (!window.confirm("Livehandel stoppen en terug naar papier? Dit is altijd veilig.")) return;
+      const { response, data } = await postMode({ mode: "paper" });
+      if (!response.ok) { window.alert(data.message || data.error || "Stoppen mislukt."); return; }
+      window.location.reload(); return;
+    }
+    return;
+  }
+  const promote = event.target.closest?.("[data-promote-start]");
+  if (promote) {
+    const candidateId = promote.dataset.promoteStart;
+    const phrase = window.prompt("Typ PROEFWINNAAR PROMOTEN om de papieren proefoverdracht te starten. De officiële regels en livehandel blijven ongewijzigd:");
+    if (phrase === null) return;
+    if (String(phrase).trim().toUpperCase() !== "PROEFWINNAAR PROMOTEN") { window.alert("Zin klopt niet; er is niets gestart."); return; }
+    const { response, data } = await postMode({ action: "promote_trial", candidateId, confirm: true, phrase });
+    if (!response.ok) { window.alert(data.message || data.error || "Proefoverdracht niet gestart."); return; }
+    window.location.reload(); return;
+  }
+  const weekly = event.target.closest?.("[data-weekly-choice]");
+  if (weekly) {
+    const choiceId = weekly.dataset.weeklyChoice, option = weekly.dataset.weeklyOption;
+    if (!choiceId || !option) return;
+    if (option !== "geen_wijziging" && !window.confirm("Deze keuze alleen vastleggen? Er wordt niets automatisch uitgevoerd.")) return;
+    const { response, data } = await postMode({ action: "weekly_decision", choiceId, option, note: "" });
+    if (!response.ok) { window.alert(data.error || "Keuze vastleggen mislukt."); return; }
+    window.location.reload(); return;
+  }
   const button = event.target.closest?.("[data-next-jump]");
   if (!button) return;
   const target = button.dataset.nextJump;

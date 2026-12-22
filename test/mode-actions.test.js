@@ -251,3 +251,46 @@ test("POST /api/mode test_alert reports no_channels or sends one test alert with
     assert.equal(env.stored().live, undefined, "the paper ledger is unchanged");
   } finally { env.restore(); }
 });
+
+test("POST /api/mode paper_protect repairs only a missing paper stop after confirmation", async () => {
+  const base = { ...ready(), position: { symbol: "SOL", entry: 100, stop: 0, target: 105, allocation: 20,
+    units: 0.2, openedAt: now - 1000, publishedAt: now - 1000, entryLow: 99.6 } };
+  const env = harness(base, (method, url) => { throw Error("unexpected Bitvavo call " + method + " " + url); });
+  try {
+    const unconfirmed = await env.call("POST", { action: "paper_protect", symbol: "SOL", price: 101 });
+    assert.equal(unconfirmed.statusCode, 400);
+    assert.equal(unconfirmed.body.error, "confirmation_required");
+    const done = await env.call("POST", { action: "paper_protect", confirm: true, symbol: "SOL", price: 101 });
+    assert.equal(done.statusCode, 200);
+    const stored = env.stored();
+    assert.ok(stored.position.stop > 0 && stored.position.stop < 100);
+    assert.equal(stored.position.target, 105);
+    assert.ok(stored.events.some((event) => event.type === "stop-repaired"));
+    assert.ok(stored.ownerActions.some((row) => row.action === "paper_protect" && row.ok === true));
+    assert.equal(env.bitvavoCalls.some((call) => (call.method || "GET") !== "GET"), false,
+      "paper stop repair only reads account status and never posts or cancels an order");
+  } finally { env.restore(); }
+});
+
+test("POST /api/mode promote_trial refuses an unknown candidate and weekly_decision records only a valid choice", async () => {
+  const env = harness(ready(), (method, url) => {
+    if (url === "https://api.bitvavo.com/v2/balance") return json([{ symbol: "EUR", available: "55", inOrder: "0" }]);
+    if (url === "https://api.bitvavo.com/v2/ordersOpen") return json([]);
+    throw Error("unexpected Bitvavo call " + method + " " + url);
+  });
+  try {
+    const refused = await env.call("POST", { action: "promote_trial", candidateId: "missing", confirm: true, phrase: "PROEFWINNAAR PROMOTEN" });
+    assert.equal(refused.statusCode, 400);
+    assert.equal(refused.body.error, "candidate_not_found");
+    assert.equal(env.stored().promotionPlan, undefined);
+    const bad = await env.call("POST", { action: "weekly_decision", choiceId: "herstel", option: "geen geldige optie" });
+    assert.equal(bad.statusCode, 400);
+    const ok = await env.call("POST", { action: "weekly_decision", choiceId: "herstel", option: "herstel_eerst", note: "controleer eerst" });
+    assert.equal(ok.statusCode, 200);
+    const review = env.stored().weeklyReview;
+    assert.equal(review.decisions.length, 1);
+    assert.equal(review.decisions[0].choiceId, "herstel");
+    assert.equal(review.decisions[0].option, "herstel_eerst");
+    assert.ok(env.stored().ownerActions.some((row) => row.action === "weekly_decision" && row.ok === true));
+  } finally { env.restore(); }
+});

@@ -20,6 +20,10 @@ import { multiTrialNeedsMarket, multiTrialTrackedSymbols, updateMultiPositionTri
 import { scaleOutTrialNeedsMarket, scaleOutTrialTrackedSymbols, updateScaleOutTrial } from "../lib/scale-out-trial.js";
 import { recordAlertDelivery } from "../lib/ops-health.js";
 import { updateRuleVersions } from "../lib/rule-versions.js";
+import { updateCoinTimeAnalysis } from "../lib/coin-time-analysis.js";
+import { updatePaperValidation } from "../lib/paper-validation.js";
+import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
+import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
@@ -65,6 +69,13 @@ export default async function handler(request, response) {
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
     const next = advancePaperTrial(state, market, evaluatedAt);
+    next.coinTime = updateCoinTimeAnalysis(next.coinTime, { market, now: evaluatedAt,
+      prioritySymbols: [next.position?.symbol, next.pending?.symbol, state.position?.symbol, state.pending?.symbol,
+        ...(market.candidates || []).slice(0, 5).map((item) => item.symbol)].filter(Boolean) }).coinTime;
+    next.paperValidation = updatePaperValidation(next.paperValidation, { ledger: next, market, coinTime: next.coinTime, now: evaluatedAt });
+    if (!next.orderDrills || evaluatedAt - (next.orderDrills.at || 0) >= 6 * 3600000) next.orderDrills = runOrderDrills({ now: evaluatedAt });
+    else next.orderDrills = normalizeOrderDrills(next.orderDrills);
+    next.promotionPlan = updatePromotionPlan(next.promotionPlan, { ledger: next, now: evaluatedAt });
     next.volatilityBrake = updateVolatilityBrake(next.volatilityBrake, { market, state: next, now: evaluatedAt }).volatilityBrake;
     next.decisionEvidence = updateDecisionEvidence(next.decisionEvidence, { state: next, now: evaluatedAt }).decisionEvidence;
     updateResearch(next, state, market, evaluatedAt);

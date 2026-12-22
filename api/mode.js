@@ -7,6 +7,14 @@ import { alertChannels, deliverAlerts } from "../lib/alert-delivery.js";
 import { normalizeAlertPreferences, summarizeAlertPreferences, updateAlertPreferences } from "../lib/alert-preferences.js";
 import { recordAlertFeedback, summarizeAlertQuality } from "../lib/alert-quality.js";
 import { checkStepUp, liveLimitsFromBody, originFromRequest, recordOwnerAction, summarizeOwnerActions } from "../lib/owner-actions.js";
+import { paperProtectStop } from "../lib/recovery-wizard.js";
+import { startPromotionPlan } from "../lib/trial-promotion-plan.js";
+import { buildTrialPromotion } from "../lib/trial-promotion.js";
+import { summarizeShadowPortfolios } from "../lib/shadow-portfolios.js";
+import { summarizeLimitOrderTrial } from "../lib/limit-order-trial.js";
+import { summarizeMultiPositionTrial } from "../lib/multi-position-trial.js";
+import { summarizeScaleOutTrial } from "../lib/scale-out-trial.js";
+import { applyWeeklyDecision, normalizeWeeklyReview, weeklyKey } from "../lib/weekly-decisions.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -53,7 +61,8 @@ export default async function handler(request, response) {
   if (request.method !== "POST") return response.status(405).json({ error: "method_not_allowed" });
   if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
   const body = readBody(request);
-  const action = ["emergency_exit", "recover_order", "test_alert", "alert_preferences", "notification_feedback", "live_limits"].includes(body.action) ? body.action : null;
+  const action = ["emergency_exit", "recover_order", "test_alert", "alert_preferences", "notification_feedback", "live_limits",
+    "promote_trial", "paper_protect", "weekly_decision"].includes(body.action) ? body.action : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
   if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
 
@@ -139,6 +148,59 @@ export default async function handler(request, response) {
       return response.status(200).json({ ...liveSummary(state, preflight),
         liveTradingEnabled: tradingMode(state) === "live", action: { type: "recover_order", ...result },
         ownerActions: summarizeOwnerActions(state) });
+    }
+
+    if (action === "promote_trial") {
+      const trialPromotion = buildTrialPromotion({ shadowPortfolios: summarizeShadowPortfolios(state.shadowPortfolios),
+        shadowRaw: state.shadowPortfolios, now, experimentalTrials: [
+          summarizeLimitOrderTrial(state.limitOrderTrial, { now }), summarizeMultiPositionTrial(state.multiPositionTrial, { now }),
+          summarizeScaleOutTrial(state.scaleOutTrial, { now })
+        ].filter(Boolean) });
+      const result = startPromotionPlan({ state, trialPromotion, candidateId: body.candidateId,
+        phrase: body.phrase, confirm: body.confirm === true, now });
+      if (!result.ok) return response.status(["plan_active", "candidate_not_ready"].includes(result.error) ? 409 : 400)
+        .json({ error: result.error, message: result.message, action: { type: "promote_trial", ...result } });
+      state.promotionPlan = result.plan;
+      recordOwnerAction(state, { action: "promote_trial", ok: true,
+        detail: `proefoverdracht ${result.candidate.id}`, origin }, now);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "promote_trial", ...result }, ownerActions: summarizeOwnerActions(state) });
+    }
+    if (action === "paper_protect") {
+      if (body.confirm !== true) return response.status(400).json({ error: "confirmation_required", action });
+      const price = Number(body.price);
+      if (!Number.isFinite(price) || price <= 0) return response.status(400).json({ error: "price_required", action });
+      const result = paperProtectStop(state, { symbol: body.symbol || null, price, now });
+      if (!result.changed) return response.status(409).json({ error: result.reason, action: { type: "paper_protect", ...result } });
+      state.position = result.ledger.position; state.events = result.ledger.events;
+      recordOwnerAction(state, { action: "paper_protect", ok: true,
+        detail: `papierstop hersteld voor ${result.position?.symbol || "positie"}`, origin }, now);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "paper_protect", ok: true, position: result.position, reason: result.reason },
+        ownerActions: summarizeOwnerActions(state) });
+    }
+    if (action === "weekly_decision") {
+      const choiceId = String(body.choiceId || "").trim().toLowerCase();
+      const option = String(body.option || "").trim().toLowerCase();
+      if (!/^[a-z0-9_]{2,40}$/.test(choiceId) || !/^[a-z0-9_]{2,40}$/.test(option)) {
+        return response.status(400).json({ error: "invalid_decision", action });
+      }
+      const week = weeklyKey(now);
+      const seed = normalizeWeeklyReview({ ...(state.weeklyReview || {}), weekKey: week, choices: [
+        { id: choiceId, title: choiceId, options: [{ id: option, label: option }], evidence: [] }
+      ] });
+      const result = applyWeeklyDecision(seed, { choiceId, option, note: body.note, now });
+      if (!result.ok) return response.status(400).json({ error: result.error, action });
+      state.weeklyReview = normalizeWeeklyReview({ ...seed, weekKey: week, decisions: result.review.decisions });
+      recordOwnerAction(state, { action: "weekly_decision", ok: true, detail: `${choiceId}: ${option}`, origin }, now);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "weekly_decision", ...result.review }, ownerActions: summarizeOwnerActions(state) });
     }
 
     // Stopping is always one click and never blocked.

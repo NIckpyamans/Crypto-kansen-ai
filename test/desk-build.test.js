@@ -40,6 +40,14 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.liveDryRun.last, null);
     assert.ok(Array.isArray(desk.advicePassports.items));
     assert.equal(typeof desk.adviceRegime.summary, "string");
+    for (const key of ["coinTime", "paperValidation", "candidateTimeline", "liveRehearsal", "recoveryWizard",
+      "promotionPlan", "orderDrills", "botValue", "entryGuard", "adviceStability", "weeklyReview"]) {
+      assert.ok(desk[key] && typeof desk[key] === "object", `${key} is part of the desk payload`);
+    }
+    assert.ok(desk.botValue.items.length === 10);
+    assert.ok(desk.weeklyReview.choices.length <= 3);
+    assert.equal(desk.orderDrills.ok, true);
+    assert.equal(desk.entryGuard.readOnly, true);
     assert.equal(desk.selected, "BTC");
     assert.equal(desk.agents.length, 10);
     assert.equal(desk.agentFlow.length, 10);

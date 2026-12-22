@@ -1,52 +1,70 @@
-import http from 'node:http';
-import {readFileSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
-import desk from './api/desk.js';
-import { preflightHandler } from './lib/preflight-endpoint.js';
-import market from './api/market.js';
-import signal from './api/signal.js';
-import {initialLedger} from './lib/paper.js';
-import {requireOwner} from './lib/security.js';
-const db=new DatabaseSync(process.env.PAPER_DB || 'paper.sqlite');
-db.exec('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)');
-db.prepare('INSERT OR IGNORE INTO ledger VALUES (1, ?)').run(JSON.stringify(initialLedger()));
-const files={'/':'index.html','/app.js':'app.js','/desk.js':'desk.js','/shadow-ui.js':'shadow-ui.js','/bots-ui.js':'bots-ui.js','/styles.css':'styles.css'};
-http.createServer(async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');
-  res.setHeader('X-Content-Type-Options','nosniff');
-  if(req.method!=='GET'){res.writeHead(405);return res.end('Read-only preparation');}
-  if(!requireOwner(req,res)) return;
-  const path=new URL(req.url,'http://localhost').pathname;
-  if(path==='/api/status'){
-    res.setHeader('Content-Type','application/json');
-    return res.end(JSON.stringify({mode:'paper-preparation',liveTrading:false,monitoring:false,notifications:false,ledger:JSON.parse(db.prepare('SELECT value FROM ledger WHERE id=1').get().value)}));
+// Local development server. It mounts the same API handlers as Vercel so every
+// dashboard tab, route and action behaves the same way locally.
+import http from "node:http";
+import app from "./api/app.js";
+import bitvavo from "./api/bitvavo.js";
+import context from "./api/context.js";
+import cron from "./api/cron.js";
+import desk from "./api/desk.js";
+import market from "./api/market.js";
+import mode from "./api/mode.js";
+import research from "./api/research.js";
+import review from "./api/review.js";
+import signal from "./api/signal.js";
+import status from "./api/status.js";
+import strategy from "./api/strategy.js";
+
+const api = { app, bitvavo, context, cron, desk, market, mode, research, review, signal, status, strategy };
+const assets = new Set(["index.html", "app.js", "desk.js", "shadow-ui.js", "bots-ui.js", "styles.css"]);
+
+function readBody(request) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    request.on("error", () => resolve(""));
+  });
+}
+
+async function handle(request, response) {
+  const url = new URL(request.url || "/", "http://localhost");
+  const path = url.pathname;
+  request.query = Object.fromEntries(url.searchParams);
+  if (request.method === "POST" || request.method === "PUT" || request.method === "PATCH") request.body = await readBody(request);
+  response.status = (code) => { response.statusCode = code; return response; };
+  response.json = (data) => { response.setHeader("Content-Type", "application/json; charset=utf-8"); response.end(JSON.stringify(data)); return response; };
+  response.send = (body) => { response.end(body); return response; };
+
+  if (path === "/api/preflight") {
+    request.query = { ...request.query, action: "preflight" };
+    return status(request, response);
   }
-  if(path==='/api/signal'){
-    res.status=code=>{res.statusCode=code;return res};
-    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
-    return signal(req,res);
+  if (path === "/api/strategy") return strategy(request, response);
+  if (path.startsWith("/api/")) {
+    const name = path.slice(5);
+    const handler = !name.includes("/") ? api[name] : null;
+    if (handler) return handler(request, response);
+    return response.status(404).json({ error: "not_found" });
   }
-  if(path==='/api/strategy'){
-    res.setHeader('Content-Type','application/json');
-    try{return res.end(readFileSync(new URL('./research/strategy-report.json',import.meta.url)));}
-    catch{return res.end(JSON.stringify({version:1,status:'Nog geen strategie-run beschikbaar. Draai npm run research.'}));}
+  const asset = path === "/" ? "index.html" : path.slice(1);
+  if (assets.has(asset)) {
+    request.query = { ...request.query, asset };
+    return app(request, response);
   }
-  if(path==='/api/desk'){
-    res.status=code=>{res.statusCode=code;return res};
-    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
-    return desk(req,res);
+  response.statusCode = 404;
+  response.end("Not found");
+}
+
+http.createServer(async (request, response) => {
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  try {
+    await handle(request, response);
+  } catch (error) {
+    console.error("request_failed", error);
+    if (!response.headersSent) response.statusCode = 500;
+    response.end(JSON.stringify({ error: "internal_error" }));
   }
-  if(path==='/api/preflight'){
-    res.status=code=>{res.statusCode=code;return res};
-    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
-    return preflightHandler(req,res);
-  }
-  if(path==='/api/market'){
-    res.status=code=>{res.statusCode=code;return res};
-    res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
-    return market(req,res);
-  }
-  if(!files[path]){res.writeHead(404);return res.end('Not found');}
-  res.setHeader('Content-Type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');
-  res.end(readFileSync(new URL('./public/'+files[path],import.meta.url)));
-}).listen(Number(process.env.PORT || 3000),process.env.HOST||'127.0.0.1',()=>console.log('Crypto dashboard: http://'+(process.env.HOST||'127.0.0.1')+':'+(process.env.PORT||3000)));
+}).listen(Number(process.env.PORT || 3000), process.env.HOST || "127.0.0.1", () => {
+  console.log(`Crypto dashboard: http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3000}`);
+});

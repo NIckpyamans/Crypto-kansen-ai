@@ -35,7 +35,8 @@ const state = { data: null, symbol: initialPrefs.symbol, selectedAgent: initialP
 function savePrefs() {
   const prefs = { symbol: state.symbol, bot: state.agentTouched ? state.selectedAgent : null, tab: state.tab, horizon: state.trackHorizon, log: state.logFilter };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* geen browseropslag */ }
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(location.search);
+  for (const key of ["symbol", "bot", "tab", "horizon", "log"]) params.delete(key);
   if (prefs.symbol) params.set("symbol", prefs.symbol);
   if (prefs.bot) params.set("bot", prefs.bot);
   if (prefs.tab !== "positions") params.set("tab", prefs.tab);
@@ -515,7 +516,8 @@ function renderError() {
     budget_exhausted: "Dagbudget voor opslag bereikt; RISK kan het papierregister tijdelijk niet lezen.",
     journal_write_failed: "Het journaal kon niet worden opgeslagen; de bots blijven wel live werken.",
     track_record_write_failed: "De staat van dienst kon niet worden opgeslagen; de bots en marktdata blijven live werken.",
-    notifications_write_failed: "De meldingen konden niet worden opgeslagen; de bots en marktdata blijven live werken."
+    notifications_write_failed: "De meldingen konden niet worden opgeslagen; de bots en marktdata blijven live werken.",
+    advice_write_failed: "Het handelsadvies kon niet worden opgeslagen; de adviezen en bots blijven live werken."
   };
   const codes = Array.isArray(state.data?.warnings) && state.data.warnings.length
     ? state.data.warnings : state.data?.warning ? [state.data.warning] : [];
@@ -635,7 +637,9 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .notify-item[data-symbol], .bv-symbol[data-symbol]");
   if (!button) return;
   const symbol = button.dataset.symbol;
-  if (!symbol || symbol === state.symbol) return;
+  if (!symbol) return;
+  if (button.matches(".bv-symbol")) window.dispatchEvent(new CustomEvent("desk:view", { detail: "overview" }));
+  if (symbol === state.symbol) return;
   loadDesk({ symbol });
 });
 $("#desk-notify-enable").addEventListener("click", async () => {

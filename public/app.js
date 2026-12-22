@@ -1,4 +1,4 @@
-import "/desk.js";
+import "./desk.js";
 
 const euro = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 4 });
 const pct = new Intl.NumberFormat("nl-NL", { signDisplay: "always", maximumFractionDigits: 2 });
@@ -410,16 +410,39 @@ function renderResearch(research) {
 }
 
 document.querySelectorAll('[data-view]').forEach(button => {
-  button.addEventListener('click', () => {
-    const view = button.dataset.view;
-    document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
-    for (const name of ['overview', 'bots', 'teams', 'advice', 'history', 'research']) {
-      const section = document.querySelector('#view-' + name);
-      if (section) section.hidden = view !== name;
-    }
-    if (['bots', 'teams', 'advice'].includes(view)) window.dispatchEvent(new Event('desk:render'));
-  });
+  button.addEventListener('click', () => showView(button.dataset.view, true));
 });
+const VIEWS = ['overview', 'bots', 'teams', 'advice', 'history', 'research'];
+const VIEW_KEY = 'crypto-kansen-view';
+let activeView = 'overview';
+function saveView() {
+  try { localStorage.setItem(VIEW_KEY, activeView); } catch { /* geen browseropslag */ }
+  try {
+    const params = new URLSearchParams(location.search);
+    if (activeView === 'overview') params.delete('view'); else params.set('view', activeView);
+    const query = params.toString();
+    history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+  } catch { /* geen URL-wijziging */ }
+}
+function showView(view, persist = false) {
+  activeView = VIEWS.includes(view) ? view : 'overview';
+  document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.view === activeView)));
+  for (const name of VIEWS) {
+    const section = document.querySelector('#view-' + name);
+    if (section) section.hidden = activeView !== name;
+  }
+  if (persist) saveView();
+  if (['bots', 'teams', 'advice'].includes(activeView)) window.dispatchEvent(new Event('desk:render'));
+}
+window.addEventListener('desk:view', (event) => showView(event.detail, true));
+window.addEventListener('popstate', () => {
+  const requested = new URLSearchParams(location.search).get('view');
+  showView(requested || 'overview');
+});
+let storedView = null;
+try { storedView = localStorage.getItem(VIEW_KEY); } catch { /* geen browseropslag */ }
+const queryView = new URLSearchParams(location.search).get('view');
+showView(VIEWS.includes(queryView) ? queryView : storedView || 'overview', true);
 
 const strategyReasons = { LOW_TRADE_COUNT: 'te weinig trades', HIGH_DRAWDOWN: 'te grote drawdown', LOW_PROFIT_FACTOR: 'winstfactor te laag', NEGATIVE_EXPECTANCY: 'verwachte opbrengst negatief', LOW_OOS_TRADES: 'te weinig trades buiten de steekproef', WEAK_OOS: 'zwak buiten de steekproef', NEGATIVE_OOS_RETURN: 'negatief buiten de steekproef', HIGH_COST_SENSITIVITY: 'niet bestand tegen hoge kosten', PARAMETER_FRAGILITY: 'gevoelig voor kleine parameterwijzigingen', PARAMETER_SENSITIVITY_UNTESTED: 'parametergevoeligheid niet getest', FRAGILE_UNDER_SLIPPAGE_OR_DELAY: 'breekt bij meer slippage, latere instap of zonder beste 5% trades', NEGATIVE_BOOTSTRAP_P05: 'bootstrap: 5e percentiel onder startkapitaal', HIGH_BOOTSTRAP_DRAWDOWN: 'bootstrap: hoge drawdown in de slechtste 5%', BELOW_LUCK_BAR: 'onder de geluksgrens bij zoveel pogingen', LOOKAHEAD_DETECTED: 'blik-vooruit-bias gevonden', FRAGILE_FILL_JITTER: 'breekt bij kleine verstoring van de vulprijs', RULE_CARD_INVALID: 'regelkaart onvolledig of vaag' };
 const strategyLine = row => {

@@ -2,7 +2,7 @@ import http from 'node:http';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import desk from './api/desk.js';
-import preflight from './api/preflight.js';
+import { preflightHandler } from './lib/preflight-endpoint.js';
 import market from './api/market.js';
 import signal from './api/signal.js';
 import {initialLedger} from './lib/paper.js';
@@ -39,7 +39,7 @@ http.createServer(async(req,res)=>{
   if(path==='/api/preflight'){
     res.status=code=>{res.statusCode=code;return res};
     res.json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
-    return preflight(req,res);
+    return preflightHandler(req,res);
   }
   if(path==='/api/market'){
     res.status=code=>{res.statusCode=code;return res};

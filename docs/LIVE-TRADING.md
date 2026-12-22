@@ -141,15 +141,20 @@ ronde wordt eerst die ene order opgevraagd en afgehandeld:
   `buy_partially_filled` of `sell_partially_filled`;
 - niet gevuld of afgewezen: er wordt niets geboekt en de modus stopt;
 - onzeker (geen order-id) of nog open: de modus stopt en plaatst **geen**
-  tweede order. Controleer dan je Bitvavo-rekening en open orders.
+  tweede order. Zonder order-id zoekt de bot alleen-lezen in open orders,
+  recente trades van dezelfde markt en anders via de saldomomentopname van vóór
+  de order. Alleen als daaruit blijkt dat er niets gevuld is, wordt de wachtrij
+  automatisch gewist; bij twijfel blijft handmatige bevestiging nodig.
 
 In het dashboard staan twee eigenaarsacties naast de schakelaar:
 
 - **Order herstellen** verschijnt bij een openstaande of onzekere order. Met
   order-id vraagt de actie de status bij Bitvavo op en boekt die veilig af.
-  Zonder order-id of bij een onzekere order vraagt de knop eerst bevestiging dat
-  je op Bitvavo hebt gecontroleerd dat er niets is gevuld; daarna wordt alleen de
-  wachtrij gewist. De bot verstuurt nooit zelf een tweede order.
+  Zonder order-id of bij een onzekere order doet de actie dezelfde alleen-lezen
+  lookup en wist de wachtrij automatisch als vaststaat dat er niets is gevuld.
+  Alleen bij onvoldoende uitsluitsel vraagt de knop eerst bevestiging dat je op
+  Bitvavo hebt gecontroleerd dat er niets is gevuld. De bot verstuurt nooit zelf
+  een tweede order.
 - **Nooduitstap** verkoopt uitsluitend de gevolgde live-positie tegen markt,
   annuleert of gebruikt eerst de beschermende stop en zet de livehandel daarna
   uit. Zonder gevolgde live-positie doet de knop niets.
@@ -175,16 +180,30 @@ de browser melden. Zonder instellingen gebeurt er niets.
   minuutcontrole één korte e-mail over de nieuwe urgente meldingen.
 
 Een mislukte verzending wordt in de uitvoeringsstatus gemeld maar blokkeert de
-papiercontrole nooit. Het dagbericht (één per UTC-dag) staat in de meldingenkaart
-en gaat mee in dezelfde uitgaande melding.
+papiercontrole nooit. Elke melding wordt tot drie keer geprobeerd (direct, na
+300 ms en na 900 ms); pas daarna telt hij als mislukt. Definitief mislukte
+meldingen komen in een dead-letteroverzicht (maximaal 10) in de kaart Bewaking.
+Met de knop **Testmelding sturen** of `POST /api/mode` met
+`{"action":"test_alert"}` (alleen eigenaar) test je de ingestelde kanalen;
+zonder kanaal meldt de route `no_channels`. Naast de bestaande soorten gaan ook
+nieuwe uitvoerbare REGIE-adviezen (`advice_action`), geraakte prijstriggers
+(`trigger_hit`) en de testmelding (`test_alert`) direct mee. Het dagbericht (één
+per UTC-dag) staat in de meldingenkaart en gaat mee in dezelfde uitgaande melding.
 
 ## Stoporder, dieptecontrole en proefvarianten
 
 - **Beschermende stoporder**: na een gevulde live koop plaatst de bot één
-  `stopLoss`-verkooporder voor de gekochte munten. Bij een gewone exit wordt die
-  geannuleerd of als al gevulde verkoop gebruikt. De stop is offline getest
-  tegen een nagebootste Bitvavo en nog niet live; controleer de eerste order in
-  Bitvavo. De paperbot-stop blijft leidend.
+  `stopLoss`-verkooporder voor de gekochte munten. Bij elke live ronde controleert
+  de bot de stop bij Bitvavo. Ontbreekt de stop, is de trigger of hoeveelheid
+  afwijkend of is de stop niet leesbaar, dan stopt de livehandel automatisch. Een
+  gevulde stop wordt één keer als verkoop geboekt. Bij een gewone exit wordt die
+  geannuleerd of als al gevulde verkoop gebruikt.
+- **Verzoening met Bitvavo**: bij een open live positie vergelijkt de bot elke
+  ronde het saldo met de gevolgde hoeveelheid munten, de open orders met de stop
+  en legt recente trades naast het live-log. Een ontbrekende munt stopt live
+  (`position_mismatch`); te veel munten, onbekende open orders, niet-gelogde
+  trades of afwijkende kosten zijn waarschuwingen in de uitvoeringsstatus. De
+  controle is alleen-lezen en plaatst nooit een order.
 - **Diepte en slippage**: vóór elke koop loopt de bot het openbare orderboek
   door. Te veel slippage of te weinig diepte blokkeert de koop en stopt de
   livehandel met `slippage_too_high` of `insufficient_depth`. Een exit wordt
@@ -197,6 +216,22 @@ en gaat mee in dezelfde uitgaande melding.
   (`lib/multi-position-trial.js`), maximaal drie posities met 1% risico per
   positie en 2% totaal. De paperbot en de live-laag houden één positie aan. Het
   meetplan en de beslisgrens staan in [MULTI-POSITION.md](MULTI-POSITION.md).
+- **Gespreid winstnemen**: alleen als aparte papieren proefvariant
+  (`lib/scale-out-trial.js`): dezelfde instapregels en kosten, maar bij +2,5%
+  wordt de helft verkocht en gaat de stop naar de instap; de rest loopt tot +5%,
+  trendbreuk of 72 uur. De officiële paperbot en de live-laag verkopen nog steeds
+  in één keer. De variant wordt pas overwogen na minstens 30 afgesloten trades en
+  een 95%-band boven €0 die niet slechter is dan de paperbot.
+- **Adviesniveau-toetsing**: het scorebord meet per advies of eerst het koersdoel
+  of eerst de ongeldigheidsgrens werd geraakt, netto na retourkosten. Alleen
+  adviezen met een geldige stop onder de koers en een doel erboven tellen mee.
+- **Waarde van blokkades**: voor elke geblokkeerde instap legt de papermotor de
+  koers vast en meet na 1, 4 en 24 uur het netto rendement na 0,5% retourkosten.
+  Een daling betekent voorkomen verlies, een stijging gemiste winst. Alleen
+  blokkades waarbij de paperbot vrij kon instappen tellen mee.
+- **Gewogen consensus**: naast het gewone oordeel toont de desk een alleen-lezen
+  gewogen oordeel op 4 uur. Bots met minstens 20 gevallen en een 95%-band boven
+  kans wegen 1–2×; het gewone oordeel, REGIE en de paperbot blijven leidend.
 
 Het standaardtarief voor EUR-markten is 0,25% taker (marktorder) en 0,15% maker
 (limietorder die in het orderboek blijft) per kant. De paperbot rekent met 0,25%

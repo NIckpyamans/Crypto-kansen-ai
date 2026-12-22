@@ -67,7 +67,7 @@ test("a failing webhook never blocks the minute cron and keeps no delivered aler
     assert.equal(result.body.executionOk, true);
     assert.equal(result.body.trusted, true);
     assert.equal(result.body.mode, "paper");
-    assert.equal(hookCalls.length, 1);
+    assert.equal(hookCalls.length, 3, "the webhook is retried twice after the first failure");
     const saved = decodeStoredJson(db.get(STATE_KEY));
     assert.equal(saved.alertState, undefined, "failed delivery is retried instead of being marked as sent");
     assert.ok(saved.cadence.lastAt >= now, "the paper cycle still committed");

@@ -40,3 +40,7 @@ Meerdere posities worden pas overwogen als aan alle voorwaarden is voldaan:
 - de uitvoering en de noodstop voor meerdere posities zijn getest zonder dubbele orders of onbeveiligde posities.
 
 Zolang deze gegevens ontbreken, blijft de paperbot bij één positie. De proefvariant staat in het dashboard onder Inzichten bij de experimentele proefvarianten en wordt bijgewerkt door de minuutcontrole. De REGIE-proefportefeuille (`lib/regie-portfolio.js`) gebruikt dezelfde regels: één positie, 0,25% per kant, stop, doel en 72 uur.
+
+## Gespreid winstnemen als volgende proefvariant
+
+Naast meerdere posities loopt een tweede gescheiden papieren proefvariant voor gespreide winstneming (`lib/scale-out-trial.js`): dezelfde instapregels en kosten als de paperbot, maar bij +2,5% wordt de helft verkocht en verplaatst de stop naar de instap; de rest loopt tot +5%, trendbreuk of 72 uur. De officiële paperbot en de live-laag verkopen nog steeds in één keer. De variant wordt pas overwogen na minstens 30 afgesloten trades, een onderkant van de 95%-band boven €0 en een gemiddeld netto resultaat dat niet slechter is dan de paperbot. Het dashboard toont de variant onder Inzichten bij de proefvarianten.

@@ -651,3 +651,20 @@ label { color: var(--muted); font-size: .85rem; }
 .insight-card h3 { margin: 0 0 8px; font-size: .95rem; }
 .insight-card .bv-tiles { margin: 8px 0; }
 @media (min-width: 900px) { .insight-grid { grid-template-columns: 1fr 1fr; } .insight-card:last-child { grid-column: 1 / -1; } }
+
+/* Delta-briefing, gewogen consensus en meldingstest. */
+.desk-delta-card { margin: 0 0 12px; padding: 12px 14px; }
+#desk-delta .delta-head, .weighted-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; justify-content: space-between; }
+#desk-delta .delta-head small, .weighted-head small { color: var(--muted); font-size: .68rem; }
+.delta-list { margin: 8px 0; padding-left: 18px; color: #b7c3d5; font-size: .76rem; line-height: 1.5; }
+.delta-list li.positive { color: var(--green); }
+.delta-list li.negative, .delta-list li.warning { color: var(--amber); }
+#desk-delta button, #ops-test-alert { margin-top: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.04); color: var(--text); cursor: pointer; font-size: .72rem; }
+.desk-weighted { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.018); }
+.weighted-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+.weighted-chip { display: inline-flex; gap: 4px; align-items: center; padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; font-size: .66rem; color: #b7c3d5; }
+.weighted-chip b { color: var(--text); }
+.weighted-chip.support { border-color: rgba(74, 222, 128, .35); }
+.weighted-chip.block, .weighted-chip.caution { border-color: rgba(251, 113, 133, .35); }
+.weighted-chip.proven { background: rgba(245, 196, 81, .1); border-color: rgba(245, 196, 81, .45); }
+#ops-test-status:empty { display: none; }

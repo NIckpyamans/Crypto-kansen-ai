@@ -178,3 +178,28 @@ test("POST /api/mode recover_order clears an uncertain order only after confirma
     assert.ok(check.stored().live.audit.some((entry) => entry.type === "order-recovery-cleared") === false);
   } finally { check.restore(); }
 });
+
+test("POST /api/mode test_alert reports no_channels or sends one test alert without touching the ledger", async () => {
+  const env = harness(ready(), (method, url) => {
+    if (url === "https://hooks.example.test/test-alert") return json({ ok: true });
+    throw Error("unexpected call " + method + " " + url);
+  });
+  try {
+    const none = await env.call("POST", { action: "test_alert" });
+    assert.equal(none.statusCode, 200);
+    assert.equal(none.body.action.status, "no_channels");
+    assert.deepEqual(none.body.action.channels, { webhook: false, email: false });
+    assert.equal(env.bitvavoCalls.length, 0);
+
+    process.env.ALERT_WEBHOOK_URL = "https://hooks.example.test/test-alert";
+    const sent = await env.call("POST", { action: "test_alert" });
+    assert.equal(sent.statusCode, 200);
+    assert.equal(sent.body.action.status, "sent");
+    assert.equal(sent.body.action.sent[0].channel, "webhook");
+    assert.equal(sent.body.action.sent[0].attempts, 1);
+    const hook = env.bitvavoCalls.find((call) => call.url === process.env.ALERT_WEBHOOK_URL);
+    assert.equal(hook.method, "POST");
+    assert.equal(hook.body.alerts[0].kind, "test_alert");
+    assert.equal(env.stored().live, undefined, "the paper ledger is unchanged");
+  } finally { env.restore(); }
+});

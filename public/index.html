@@ -35,6 +35,7 @@
         <section class="desk" id="desk" aria-label="Live AI-desk">
           <p id="desk-error" class="desk-error" role="alert"></p>
           <p id="desk-warning" class="desk-warning" role="status"></p>
+          <section class="desk-card desk-delta-card" aria-label="Wat is er veranderd"><div id="desk-delta"></div></section>
           <div id="desk-markets" class="desk-markets" aria-label="Live markten"></div>
 
           <div class="desk-main">
@@ -77,6 +78,7 @@
               <p id="desk-spotlight" class="desk-spotlight">Bots starten…</p>
             </div>
             <div id="desk-consensus" class="desk-consensus" aria-live="polite"></div>
+            <div id="desk-weighted-consensus" class="desk-weighted" aria-label="Gewogen consensus"></div>
             <details class="desk-explainer">
               <summary>Hoe werken de bots?</summary>
               <p>Alle tien bots gebruiken vaste, deterministische regels op live openbare Bitvavo-data. Er is geen taalmodel en er zijn geen betaalde AI-aanroepen. Dezelfde invoer geeft dezelfde uitkomst.</p>
@@ -194,9 +196,10 @@
           <p class="notice">Alle onderdelen hieronder zijn alleen-lezen observatie. Ze plaatsen geen order en veranderen het officiële papierregister niet.</p>
           <div class="insight-grid">
             <div class="insight-card"><h3>Paperbot-forensiek · hoogste en laagste koers</h3><div id="paper-forensics"></div></div>
-            <div class="insight-card"><h3>Advies-scorebord · netto en ijking per scoregroep</h3><div id="advice-calibration"></div></div>
+            <div class="insight-card"><h3>Advies-scorebord · netto, ijking en niveaus</h3><div id="advice-calibration"></div></div>
+            <div class="insight-card"><h3>Waarde van blokkades · voorkomen verlies of gemiste winst</h3><div id="blocker-outcomes"></div></div>
             <div class="insight-card"><h3>REGIE versus paperbot · meningsverschillen achteraf</h3><div id="advice-disagreements"></div></div>
-            <div class="insight-card"><h3>Proefvarianten · limietorder en meerdere posities</h3><div id="experimental-trials"></div></div>
+            <div class="insight-card"><h3>Proefvarianten · limietorder, meerposities en gespreid winstnemen</h3><div id="experimental-trials"></div></div>
             <div class="insight-card"><h3>Bewaking · opslagbudget en meldingsfouten</h3><div id="ops-health"></div></div>
           </div>
         </section>

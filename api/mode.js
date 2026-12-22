@@ -3,6 +3,7 @@ import { initialLedger } from "../lib/paper.js";
 import { acquirePaperLock, loadState, releasePaperLock, saveState, storeAvailable } from "../lib/store.js";
 import { LIVE_CONFIRM_PHRASE, livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
 import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js";
+import { alertChannels, deliverAlerts } from "../lib/alert-delivery.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -38,9 +39,21 @@ export default async function handler(request, response) {
   if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
   const body = readBody(request);
   const action = body.action === "emergency_exit" ? "emergency_exit"
-    : body.action === "recover_order" ? "recover_order" : null;
+    : body.action === "recover_order" ? "recover_order"
+    : body.action === "test_alert" ? "test_alert" : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
   if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
+
+  if (action === "test_alert") {
+    const now = Date.now();
+    const channels = alertChannels(process.env);
+    const delivery = await deliverAlerts({ items: [{ id: `test_alert|${now}`, kind: "test_alert", tone: "neutral",
+      title: "Testmelding Crypto Kansen AI", text: `Testmelding via ${[channels.webhook && "webhook", channels.email && "e-mail"].filter(Boolean).join(" en ") || "geen kanaal"}. De paperbot en livehandel veranderen niet.`,
+      symbol: null, at: now }], now });
+    const status = delivery.sent.length ? "sent" : delivery.failed.length ? "failed" : "no_channels";
+    return response.status(status === "failed" ? 502 : 200).json({ action: { type: "test_alert", status,
+      channels: delivery.channels, sent: delivery.sent, failed: delivery.failed } });
+  }
 
   const lock = await acquirePaperLock();
   if (!lock) return response.status(409).json({ error: "paper_cycle_busy", message: "De minuutcontrole houdt het register vast; probeer het zo opnieuw." });

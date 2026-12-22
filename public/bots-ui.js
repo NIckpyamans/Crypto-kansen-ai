@@ -241,9 +241,13 @@ function scoreboardHtml(board) {
   const teamRows = (board.teams || []).map((row) => ({ name: row.name, hint: "ORKEST-team", horizons: row.horizons }));
   const recent = (board.recent || []).slice(0, 8);
   const pending = board.pending ? `Nog ${board.pending} ${board.pending === 1 ? "meting" : "metingen"} in afwachting van uitslag. ` : "";
+  const levels = (board.levels?.advice || []).filter((row) => row.n > 0);
+  const levelsTable = levels.length ? `<div class="bv-table-scroll"><table class="bv-table bv-score-table"><thead><tr><th>Advies</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels.map((row) => `<tr><td><b>${esc(row.key)}</b></td><td>${row.target}×${row.targetRatePct === null ? "" : ` · ${fmtPct(row.targetRatePct)}%`}</td><td>${row.invalidated}×</td><td>${row.unresolved}×</td><td class="${row.avgTargetNetPct > 0 ? "positive" : row.avgTargetNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgTargetNetPct, true)}</td><td class="${row.avgInvalidatedNetPct > 0 ? "positive" : row.avgInvalidatedNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgInvalidatedNetPct, true)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="bv-empty">Nog geen advies met geldige stop en doel gemeten.</p>';
   return `<p class="bv-note">Per advies en per team leggen we de middenprijs van de munt vast en meten daarna de koersbeweging na 15 minuten, 1 uur, 4 uur en 24 uur. “Goed” telt bij koop-, verkoop- en volgadviezen en bij een teamrichting omhoog of omlaag; AANHOUDEN, WACHT en GEBLOKKEERD krijgen alleen een koersuitkomst.</p>
     <div class="bv-grid-two"><div><h4>Adviezen van REGIE</h4>${scoreboardTable(adviceRows, horizons)}</div>
       <div><h4>Teams van ORKEST</h4>${scoreboardTable(teamRows, horizons)}</div></div>
+    <h4>Doel of ongeldigheidsgrens eerst</h4>
+    <p class="bv-note">${esc(board.levels?.note || "")}</p>${levelsTable}
     <p class="bv-note">${pending}${board.updatedAt ? `Bijgewerkt ${esc(fmtShort(board.updatedAt))}.` : "Nog geen metingen vastgelegd."}</p>
     ${recent.length ? `<h4>Laatste adviezen met uitslag</h4><ul class="bv-history">${recent.map((item) => `<li><time>${esc(fmtShort(item.at))}</time><b>${esc(item.label)}</b><span>${esc(item.symbol)}/EUR · ${esc(DIRECTION_TEXT[item.direction] || item.direction)}</span><small>${horizons.map((horizon) => `${esc(horizon.label)} ${fmtPct(item.returns?.[horizon.key], true)}`).join(" · ")}</small></li>`).join("")}</ul>` : ""}`;
 }

@@ -176,6 +176,8 @@ function renderMode(trading) {
     trading.blocked ? `gestopt door ${trading.blocked.reason}; zet eerst fictief en daarna opnieuw actief` : null,
     trading.position ? `echte positie ${trading.position.symbol} · inleg ${euro.format(Number(trading.position.spentEur) || 0)}` : null,
     trading.stopOrder ? `beschermende stop ${trading.stopOrder.symbol} @ ${euro.format(Number(trading.stopOrder.triggerPrice) || 0)} (${trading.stopOrder.status})` : null,
+    trading.stopCheck ? (trading.stopCheck.ok ? `stop gecontroleerd ${dateTime(trading.stopCheck.checkedAt)}` : `STOPCONTROLE: ${trading.stopCheck.problem || "onbekend"}${trading.stopCheck.reason ? ` (${trading.stopCheck.reason})` : ""}`) : null,
+    trading.reconciliation ? (trading.reconciliation.ok ? `rekeningcontrole ok${trading.reconciliation.warnings ? ` · ${trading.reconciliation.warnings} aandachtspunt${trading.reconciliation.warnings === 1 ? "" : "en"}` : ""}` : `REKENINGCONTROLE: ${(trading.reconciliation.issues || []).find((row) => row.severity === "blocker")?.text || "verschil gevonden"}`) : null,
     trading.canaryActive && trading.canaryEur ? `canary eerste order max ${euro.format(Number(trading.canaryEur) || 0)}` : null,
     trading.lastDepth ? `laatste dieptecontrole ${trading.lastDepth.checked ? (trading.lastDepth.ok ? 'ok' : trading.lastDepth.reason || 'geblokkeerd') : 'niet beschikbaar'}${Number.isFinite(trading.lastDepth.slippagePct) ? ' · slippage ' + Number(trading.lastDepth.slippagePct).toFixed(2).replace('.', ',') + '%' : ''}` : null,
     (trading.trades || []).length ? `echte afgeronde trades ${trading.trades.length} · laatste ${euro.format(Number(trading.trades.at(-1).pnlEur) || 0)}` : null

@@ -11,6 +11,7 @@ import { shadowNeedsMarket, shadowTrackedSymbols, updateShadowPortfolios } from 
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
 import { limitTrialNeedsMarket, limitTrialTrackedSymbols, updateLimitOrderTrial } from "../lib/limit-order-trial.js";
 import { multiTrialNeedsMarket, multiTrialTrackedSymbols, updateMultiPositionTrial } from "../lib/multi-position-trial.js";
+import { scaleOutTrialNeedsMarket, scaleOutTrialTrackedSymbols, updateScaleOutTrial } from "../lib/scale-out-trial.js";
 import { recordAlertDelivery } from "../lib/ops-health.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
 import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
@@ -47,8 +48,8 @@ export default async function handler(request, response) {
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
-    const trialSymbols = [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial)];
-    const trialsNeedMarket = limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial);
+    const trialSymbols = [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial), ...scaleOutTrialTrackedSymbols(state.scaleOutTrial)];
+    const trialsNeedMarket = limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial) || scaleOutTrialNeedsMarket(state.scaleOutTrial);
     const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios) && !trialsNeedMarket;
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...shadowSymbols, ...trialSymbols].filter(Boolean),
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
@@ -61,6 +62,7 @@ export default async function handler(request, response) {
     next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
     next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
     next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
+    next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed });
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
     recordCheck(next, market, now, state);

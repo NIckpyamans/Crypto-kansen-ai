@@ -4,6 +4,7 @@
 import { renderShadowPortfolios } from "./shadow-ui.js";
 import { renderBotViews } from "./bots-ui.js";
 import { renderInsights } from "./insights-ui.js";
+import { renderDeskExtras } from "./desk-extra-ui.js";
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctSigned = new Intl.NumberFormat("nl-NL", { signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -302,7 +303,7 @@ function renderResearch(data) {
   }).join("");
 }
 
-const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT" };
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER" };
 function renderNotifications(data) {
   const box = data.notifications || {}, items = box.items || [], target = $("#desk-notifications"), note = $("#desk-notify-note");
   if (!target) return;
@@ -559,6 +560,7 @@ function renderAll() {
   renderSystem(data);
   renderBotViews(data);
   renderInsights(data);
+  renderDeskExtras(data);
   renderScanStatus();
 }
 

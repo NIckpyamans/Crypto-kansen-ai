@@ -123,12 +123,16 @@ test("strong advice and nearby price triggers notify once, and the daily digest 
       { symbol: "SOL", side: "buy", status: "wacht", near: true, distancePct: 0.3, triggerText: "Koop alleen als de koers de koopzone raakt." },
       { symbol: "ETH", side: "buy", status: "wacht", near: false, distancePct: 4, triggerText: "Ver weg" }
     ] } });
-  assert.deepEqual(strong.added.map((item) => item.kind).sort(), ["strong_advice", "trigger_near"]);
-  assert.equal(strong.added.find((item) => item.kind === "strong_advice").symbol, "SOL");
-  assert.match(strong.added.find((item) => item.kind === "strong_advice").title, /KOOP SOL\/EUR/);
+  assert.deepEqual(strong.added.map((item) => item.kind).sort(), ["advice_action", "trigger_near"]);
+  assert.equal(strong.added.find((item) => item.kind === "advice_action").symbol, "SOL");
+  assert.match(strong.added.find((item) => item.kind === "advice_action").title, /KOOP SOL\/EUR/);
   assert.match(strong.added.find((item) => item.kind === "trigger_near").text, /Afstand 0.30%/);
-  const weak = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN, advice: { verdict: "KOOP", score: 60, symbol: "SOL" } });
-  assert.equal(weak.added.length, 0, "only strong advice (score 65+) notifies");
+  const normalBase = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW,
+    advice: { verdict: "KOOP", score: 60, symbol: "SOL" } }).notifications;
+  const weak = updateNotifications(normalBase, { agents: agents(), ledger: empty, now: NOW + MIN, advice: { verdict: "KOOP", score: 60, symbol: "SOL" } });
+  assert.equal(weak.added.length, 0, "unchanged advice does not notify");
+  const upgraded = updateNotifications(normalBase, { agents: agents(), ledger: empty, now: NOW + MIN, advice: { verdict: "KOOP", score: 72, symbol: "SOL" } });
+  assert.deepEqual(upgraded.added.map((item) => item.kind), ["strong_advice"], "strong advice without a verdict flip still notifies");
 
   const baseline = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW, digest: true });
   assert.equal(baseline.added.length, 0);

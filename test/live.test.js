@@ -76,19 +76,20 @@ test('paper mode never touches Bitvavo', async () => {
 
 test('an open paper position buys once, then sells the real units when it closes', async () => {
   const calls = [];
+  let heldBtc = 0;
   const fetcher = async (url, init = {}) => {
     const method = init.method || 'GET';
     calls.push(method + ' ' + url.replace('https://api.bitvavo.com', ''));
-    if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '5', inOrder: '0' }]);
+    if (url.endsWith('/v2/balance')) return json([{ symbol: 'EUR', available: '5', inOrder: '0' }, ...(heldBtc > 0 ? [{ symbol: 'BTC', available: String(heldBtc), inOrder: '0' }] : [])]);
     if (url.endsWith('/v2/ordersOpen')) return json([]);
     if (method === 'GET' && url.includes('/v2/order?')) return json({ orderId: 'stop1', status: 'awaitingTrigger', filledAmount: '0', filledAmountQuote: '0' });
     if (method === 'DELETE') return json({ orderId: 'stop1', status: 'canceled', filledAmount: '0', filledAmountQuote: '0' });
     if (method === 'POST') {
       const body = JSON.parse(init.body);
       if (body.orderType === 'stopLoss') return json({ orderId: 'stop1', status: 'awaitingTrigger', triggerPrice: body.triggerAmount });
-      return json(body.side === 'buy'
-        ? { orderId: 'b1', status: 'filled', filledAmount: '0.0005', filledAmountQuote: '5', feePaid: '0.01', feeCurrency: 'EUR' }
-        : { orderId: 's1', status: 'filled', filledAmount: '0.0004995', filledAmountQuote: '5.2', feePaid: '0.01', feeCurrency: 'EUR' });
+      if (body.side === 'buy') { heldBtc += 0.0005; return json({ orderId: 'b1', status: 'filled', filledAmount: '0.0005', filledAmountQuote: '5', feePaid: '0.01', feeCurrency: 'EUR' }); }
+      heldBtc = 0;
+      return json({ orderId: 's1', status: 'filled', filledAmount: '0.0004995', filledAmountQuote: '5.2', feePaid: '0.01', feeCurrency: 'EUR' });
     }
     throw Error('unexpected ' + url);
   };
@@ -366,15 +367,22 @@ test('restart recovery reconciles a stored buy order once, and an uncertain orde
   assert.equal(state.live.position.orderId, 'b0');
   assert.equal(state.live.trades.length, 0);
 
-  let calls = 0;
+  let calls = 0, lookups = 0;
   const uncertain = { ...readyState(), tradingMode: 'live', cash: 0, position: paperPosition,
     live: { audit: [], position: null, trades: [], blocked: null,
       pendingOrder: { ...pendingOrder, orderId: null, uncertain: true } } };
   const stopped = await syncLive(uncertain, { market: { quotes: { BTC: {} } }, env: ENV, now: T, waitMs: 0,
-    fetcher: async () => { calls += 1; throw Error('must not call the exchange'); } });
+    fetcher: async (url, init = {}) => {
+      if (init.method === 'POST') { calls += 1; throw Error('must not POST'); }
+      lookups += 1;
+      if (url.includes('/v2/trades')) return json([]);
+      if (url.includes('/v2/ordersOpen')) return json([]);
+      return json([{ symbol: 'EUR', available: '1000', inOrder: '0' }]);
+    } });
   assert.equal(stopped.status, 'aborted');
   assert.equal(stopped.reason, 'order_outcome_uncertain');
-  assert.equal(calls, 0);
+  assert.equal(calls, 0, 'the lookup only reads and never resends an order');
+  assert.ok(lookups >= 1);
   assert.equal(uncertain.tradingMode, 'paper');
   assert.equal(uncertain.live.blocked.reason, 'order_outcome_uncertain');
 });

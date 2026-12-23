@@ -65,8 +65,10 @@ test('real Redis: compact scheduler heartbeat updates only its snapshot and reus
       assert.deepEqual(cycle.state,ledger,'the scan reads the full ledger through the existing lock');
       assert.equal(cycle.budget.commands,beforeScanTick+7+8+8,'each tick and scan call reserves its own lane commands');
       const scanned={...ledger,cadence:updated.cadence,awaitingScheduler:false,lastCheck:{checkedAt:now+1000,ok:true}};
-      await commitPaperCycle(scanned,cycle);
+      const scannedSnapshot={...updated,lastCheckAt:now+1000,lastCheckOk:true,awaitingScheduler:false,updatedAt:now+1000};
+      await commitPaperCycle(scanned,cycle,{schedulerSnapshot:scannedSnapshot});
       assert.deepEqual(decodeStoredJson(await redisTestCommand(['GET',key])),scanned);
+      assert.deepEqual(decodeStoredJson(await redisTestCommand(['GET',schedulerKey])),scannedSnapshot,'the scan commits the compact snapshot with the ledger');
       assert.equal(await redisTestCommand(['GET',lockKey]),null,'the scan commit releases the shared lock');
       await assert.rejects(commitSchedulerTick(updated,scanTick.token),/paper_lock_expired/);
       const meter=JSON.parse(await redisTestCommand(['GET',budgetKey()]));

@@ -45,6 +45,50 @@ test('trusted cron commits the existing paper ledger and responds while a source
   });
 });
 
+test('an untrusted fallback call keeps the compact cadence between two trusted minute calls', async () => {
+  const now = Date.now();
+  const schedulerKey = STATE_KEY + ':scheduler';
+  const ledgerCadence = { streak: 4, checks: 100, delayed: 0, maxGapMs: 60000, ready: false, lastAt: now - 240000 };
+  const liveCadence = { streak: 5, checks: 101, delayed: 0, maxGapMs: 60000, ready: false, lastAt: now - 60000 };
+  const ledger = { ...initialLedger(), startedAt: now - 3600000, cadence: ledgerCadence, awaitingScheduler: true,
+    lastCheck: { checkedAt: now - 10000, ok: true } };
+  const snapshot = { version: 1, cadence: liveCadence, awaitingScheduler: true, lastCheckAt: now - 10000,
+    lastCheckOk: true, active: false, updatedAt: now - 60000 };
+  const db = new Map([[STATE_KEY, encodeStoredJson(ledger)], [schedulerKey, encodeStoredJson(snapshot)]]);
+  await withCronFixture({ db }, async ({ run, runFallback, done }) => {
+    const first = await run();
+    await done();
+    assert.equal(first.code, 200);
+    assert.equal(first.body.trusted, true);
+    assert.equal(first.body.skipped, true);
+    assert.equal(first.body.cadence.streak, 6);
+    assert.equal(first.body.cadence.ready, true);
+    const trustedCadence = decodeStoredJson(db.get(schedulerKey)).cadence;
+    assert.equal(trustedCadence.streak, 6);
+    assert.ok(trustedCadence.lastAt >= now - 1000);
+
+    const fallback = await runFallback();
+    await done();
+    assert.equal(fallback.code, 200);
+    assert.equal(fallback.body.trusted, false);
+    assert.equal(fallback.body.skipped, true);
+    const afterFallback = decodeStoredJson(db.get(schedulerKey));
+    assert.equal(afterFallback.cadence.lastAt, trustedCadence.lastAt, 'fallback does not restore the older ledger cadence');
+    assert.equal(afterFallback.cadence.streak, 6);
+    assert.equal(afterFallback.cadence.ready, true);
+    assert.equal(decodeStoredJson(db.get(STATE_KEY)).cadence.lastAt, trustedCadence.lastAt);
+
+    const second = await run();
+    await done();
+    assert.equal(second.code, 200);
+    assert.equal(second.body.trusted, true);
+    assert.equal(second.body.cadence.streak, 6);
+    assert.equal(second.body.cadence.ready, true);
+    assert.equal(decodeStoredJson(db.get(schedulerKey)).cadence.lastAt, trustedCadence.lastAt,
+      'the next trusted minute call keeps the live cadence');
+  });
+});
+
 test('minute calls between scans update only the compact heartbeat snapshot', async () => {
   const now = Date.now();
   const schedulerKey = STATE_KEY + ':scheduler';

@@ -22,9 +22,14 @@ function redisReply(parts, db) {
     return json({ result: JSON.stringify({ value: { raw: db.get(STATE_KEY), token: parts[8] }, budget: { day: "test" } }) });
   }
   if (parts[0] === "EVAL" && parts[1].includes("storage-budget-v1")) return json(budgetMock(parts, db));
-  if (parts[0] === "EVAL" && parts[2] === 2) {
-    const ok = db.get(parts[3]) === parts[5];
-    if (ok) { db.set(parts[4], parts[6]); db.delete(parts[3]); }
+  if (parts[0] === "EVAL" && (parts[2] === 2 || parts[2] === 3)) {
+    const keyCount = parts[2], lockKey = parts[3], stateKey = parts[4], token = parts[3 + keyCount], stateValue = parts[4 + keyCount];
+    const ok = db.get(lockKey) === token;
+    if (ok) {
+      db.set(stateKey, stateValue);
+      if (keyCount === 3) db.set(parts[5], parts[5 + keyCount]);
+      db.delete(lockKey);
+    }
     return json({ result: ok ? 1 : 0 });
   }
   if (parts[0] === "EVAL" && parts[2] === 1) {
@@ -61,7 +66,7 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
   let pending;
   globalThis[REQUEST_CONTEXT] = { get: () => ({ waitUntil: (promise) => { pending = promise; } }) };
   const done = async () => { const current = pending; pending = undefined; await current?.catch(() => {}); };
-  const run = async () => {
+  const request = async (headers) => {
     let code, body;
     const response = {
       status(n) { code = n; return this; },
@@ -69,11 +74,13 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
       setHeader() { return this; },
       end() { return this; }
     };
-    await handler({ method: "GET", headers: { authorization: "Bearer test", "x-paper-scheduler": "1" } }, response);
+    await handler({ method: "GET", headers }, response);
     return { code, body };
   };
+  const run = () => request({ authorization: "Bearer test", "x-paper-scheduler": "1" });
+  const runFallback = () => request({ authorization: "Bearer test" });
   try {
-    return await fn({ run, hookCalls, done, db, hasPending: () => Boolean(pending) });
+    return await fn({ run, runFallback, hookCalls, done, db, hasPending: () => Boolean(pending) });
   } finally {
     await done();
     globalThis.fetch = previous.fetch;

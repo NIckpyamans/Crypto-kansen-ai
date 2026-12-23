@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance } from '../lib/storage-budget.js';
-import { claimSourceRefresh, beginPaperCycle, commitPaperCycle, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
+import { claimSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
 test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
@@ -17,6 +17,67 @@ test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowan
   assert.equal(r[1],otherTime[1],'time-dependent allowances do not generate new Lua scripts');
   assert.throws(()=>parseBudgetResult('{"denied":true}'),/daily_budget_exhausted/);
 });
+
+test('real Redis: compact scheduler heartbeat updates only its snapshot and reuses the lock for a scan',
+  {skip:!process.env.REDIS_TEST_PORT},async()=>{
+    const original=globalThis.fetch,oldUrl=process.env.UPSTASH_REDIS_REST_URL,oldToken=process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL='https://redis.test';process.env.UPSTASH_REDIS_REST_TOKEN='test';
+    globalThis.fetch=async(url,options)=>({ok:true,json:async()=>({result:await redisTestCommand(JSON.parse(options.body))})});
+    const key='crypto-kansen-ai:paper-state:v2',schedulerKey=key+':scheduler',lockKey=key+':lock';
+    try {
+      await redisTestCommand(['FLUSHDB']);
+      const ledger={mode:'paper',initialCash:50,cash:50,position:null,pending:null,events:[],
+        cadence:{lastAt:1000,streak:2,ready:false},awaitingScheduler:true};
+      const snapshot={version:1,cadence:{lastAt:2000,streak:3,ready:false},awaitingScheduler:true,
+        lastCheckAt:1500,lastCheckOk:true,active:false,updatedAt:2000};
+      await redisTestCommand(['SET',key,encodeStoredJson(ledger)]);
+      await redisTestCommand(['SET',schedulerKey,encodeStoredJson(snapshot)]);
+      const ledgerBefore=await redisTestCommand(['GET',key]);
+      const now=Date.now();
+      const tick=await beginSchedulerTick(now);
+      assert.ok(tick,'the first tick obtains the lock');
+      assert.deepEqual(tick.snapshot,snapshot,'the compact snapshot is read from real Redis');
+      assert.equal(tick.token,await redisTestCommand(['GET',lockKey]));
+      assert.ok(await redisTestCommand(['PTTL',lockKey])>0);
+      assert.equal(tick.budget.lane,'paper');
+      assert.equal(tick.budget.commands,7);
+      assert.equal(await beginSchedulerTick(now),null,'a parallel tick cannot take the held lock');
+      await assert.rejects(commitSchedulerTick({...snapshot,cadence:{lastAt:9999}},'wrong-token'),/paper_lock_expired/);
+      assert.deepEqual(decodeStoredJson(await redisTestCommand(['GET',schedulerKey])),snapshot);
+      assert.equal(await redisTestCommand(['GET',lockKey]),tick.token,'a rejected commit keeps the lock');
+      const updated={...snapshot,cadence:{lastAt:3000,streak:4,ready:false},awaitingScheduler:false,updatedAt:3000};
+      assert.deepEqual(await commitSchedulerTick(updated,tick.token),updated);
+      assert.deepEqual(decodeStoredJson(await redisTestCommand(['GET',schedulerKey])),updated);
+      assert.equal(await redisTestCommand(['GET',lockKey]),null,'the commit releases the lock');
+      await assert.rejects(commitSchedulerTick(updated,tick.token),/paper_lock_expired/);
+      assert.equal(await redisTestCommand(['GET',key]),ledgerBefore,'the compact heartbeat leaves the full ledger untouched');
+      const merged=await loadState(()=>{throw Error('missing')});
+      assert.equal(merged.cadence.lastAt,3000,'readers see the compact heartbeat');
+      assert.equal(merged.awaitingScheduler,false);
+
+      const beforeScanTick=JSON.parse(await redisTestCommand(['GET',budgetKey()])).paper.commands;
+      const scanTick=await beginSchedulerTick(now+1000);
+      assert.deepEqual(scanTick.snapshot,updated,'the next tick reads the updated snapshot');
+      assert.equal(await beginPaperCycle(now+1000,{lockToken:'wrong-token'}),null,'a scan must hold the scheduler lock');
+      const cycle=await beginPaperCycle(now+1000,{lockToken:scanTick.token});
+      assert.ok(cycle,'the scan reuses the scheduler lock token');
+      assert.equal(cycle.token,scanTick.token);
+      assert.deepEqual(cycle.state,ledger,'the scan reads the full ledger through the existing lock');
+      assert.equal(cycle.budget.commands,beforeScanTick+7+8+8,'each tick and scan call reserves its own lane commands');
+      const scanned={...ledger,cadence:updated.cadence,awaitingScheduler:false,lastCheck:{checkedAt:now+1000,ok:true}};
+      await commitPaperCycle(scanned,cycle);
+      assert.deepEqual(decodeStoredJson(await redisTestCommand(['GET',key])),scanned);
+      assert.equal(await redisTestCommand(['GET',lockKey]),null,'the scan commit releases the shared lock');
+      await assert.rejects(commitSchedulerTick(updated,scanTick.token),/paper_lock_expired/);
+      const meter=JSON.parse(await redisTestCommand(['GET',budgetKey()]));
+      assert.equal(meter.paper.commands,beforeScanTick+7+8+8);
+      assert.ok(meter.paper.bytes>0);
+    } finally {
+      globalThis.fetch=original;
+      if(oldUrl===undefined)delete process.env.UPSTASH_REDIS_REST_URL;else process.env.UPSTASH_REDIS_REST_URL=oldUrl;
+      if(oldToken===undefined)delete process.env.UPSTASH_REDIS_REST_TOKEN;else process.env.UPSTASH_REDIS_REST_TOKEN=oldToken;
+    }
+  });
 
 test('real Redis: atomic daily budgets, concurrent calls, locked lossless updates and no oversized uploads',
   {skip:!process.env.REDIS_TEST_PORT},async()=>{

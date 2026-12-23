@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialLedger} from '../lib/paper.js';
-import {decodeStoredJson} from '../lib/store.js';
+import {decodeStoredJson, encodeStoredJson, loadState} from '../lib/store.js';
 import {STATE_KEY,withCronFixture} from './cron-harness.js';
 
 test('trusted cron commits the existing paper ledger and responds while a source is still pending', async () => {
@@ -42,5 +42,32 @@ test('trusted cron commits the existing paper ledger and responds while a source
     } finally {
       release();
     }
+  });
+});
+
+test('minute calls between scans update only the compact heartbeat snapshot', async () => {
+  const now = Date.now();
+  const schedulerKey = STATE_KEY + ':scheduler';
+  const db = new Map([[STATE_KEY, encodeStoredJson({ ...initialLedger(), startedAt: now - 3600000 })]]);
+  await withCronFixture({ db }, async ({ run, done }) => {
+    const first = await run();
+    await done();
+    assert.equal(first.code, 200);
+    assert.equal(first.body.mode, 'paper');
+    const ledgerAfterScan = db.get(STATE_KEY);
+    const snapshot = decodeStoredJson(db.get(schedulerKey));
+    assert.ok(snapshot && Number.isFinite(snapshot.lastCheckAt));
+    const earlier = { ...snapshot, cadence: { ...snapshot.cadence, lastAt: Date.now() - 60000 } };
+    db.set(schedulerKey, encodeStoredJson(earlier));
+    const second = await run();
+    assert.equal(second.code, 200);
+    assert.equal(second.body.executionOk, true);
+    assert.equal(second.body.skipped, true);
+    assert.equal(second.body.contextRefresh, 'deferred_to_scan');
+    assert.equal(db.get(STATE_KEY), ledgerAfterScan, 'the full ledger is not rewritten between scans');
+    const updated = decodeStoredJson(db.get(schedulerKey));
+    assert.ok(updated.cadence.lastAt > earlier.cadence.lastAt, 'the compact snapshot records the heartbeat');
+    const merged = await loadState(() => { throw Error('missing'); });
+    assert.equal(merged.cadence.lastAt, updated.cadence.lastAt, 'readers receive the live heartbeat');
   });
 });

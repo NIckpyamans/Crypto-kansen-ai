@@ -11,6 +11,12 @@ const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "ht
 const json = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
 
 function redisReply(parts, db) {
+  if (parts[0] === "EVAL" && parts[1].includes("-- scheduler-tick-v1")) {
+    const schedulerKey = parts[3], lockKey = parts[4], token = parts[6];
+    if (db.has(lockKey)) return json({ result: JSON.stringify({ value: { busy: true }, budget: { day: "test" } }) });
+    db.set(lockKey, token);
+    return json({ result: JSON.stringify({ value: { raw: db.get(schedulerKey) || null, token }, budget: { day: "test" } }) });
+  }
   if (parts[0] === "EVAL" && parts[1].includes("if not prior[1]")) {
     db.set(LOCK_KEY, parts[8]);
     return json({ result: JSON.stringify({ value: { raw: db.get(STATE_KEY), token: parts[8] }, budget: { day: "test" } }) });

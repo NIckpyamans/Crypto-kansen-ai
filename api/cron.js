@@ -26,7 +26,7 @@ import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
 import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
-import { beginPaperCycle, commitPaperCycle, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
+import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, saveSchedulerSnapshot, schedulerSnapshotFor, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
 
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
@@ -44,18 +44,42 @@ export default async function handler(request, response) {
   let lock;
   try {
     const now = Date.now();
-    if (request.headers?.['x-paper-scheduler'] === '1' && !trustedScheduler) {
+    const schedulerRequest = request.headers?.['x-paper-scheduler'] === '1';
+    if (schedulerRequest && !trustedScheduler) {
       console.warn('paper_scheduler_untrusted', JSON.stringify({ at: new Date(now).toISOString(), reason: 'cron_secret_mismatch' }));
     }
-    const cycle = await beginPaperCycle(now);
-    if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
-    lock = cycle.token;
+    let cycle;
+    let snapshot = null;
+    if (schedulerRequest) {
+      const tick = await beginSchedulerTick(now);
+      if (!tick) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
+      lock = tick.token;
+      snapshot = tick.snapshot;
+      const scanDueNow = !snapshot || !Number.isFinite(snapshot.lastCheckAt) || now - snapshot.lastCheckAt >= (snapshot.active ? 60000 : 300000) - 5000;
+      if (!scanDueNow) {
+        // No scan due: update only the compact heartbeat snapshot. The large
+        // paper ledger is not read or written on a plain minute call.
+        const beat = heartbeat({ cadence: snapshot.cadence, awaitingScheduler: snapshot.awaitingScheduler }, now, trustedScheduler);
+        if (trustedScheduler && beat.cadence?.alert?.at === now) console.warn('paper_scheduler_alert', JSON.stringify(beat.cadence.alert));
+        await commitSchedulerTick({ ...snapshot, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), updatedAt: now }, lock);
+        lock = null;
+        return response.status(200).json({ executionOk: true, status: snapshot.lastCheckOk ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true, contextRefresh: {status:'deferred_to_scan'}, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), dataHealthy: snapshot.lastCheckOk });
+      }
+      cycle = await beginPaperCycle(now, { lockToken: lock });
+      if (!cycle) { await releasePaperLock(lock).catch(() => {}); lock = null; return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null}); }
+      if (snapshot?.cadence) cycle.state = mergeSchedulerSnapshot(cycle.state, snapshot);
+    } else {
+      cycle = await beginPaperCycle(now);
+      if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
+      lock = cycle.token;
+    }
     const state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
     state.ruleVersions = updateRuleVersions(state.ruleVersions, now).ruleVersions;
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
     if (!scanDue(state, now)) {
       state.storageBudget = cycle.budget;
       await commitPaperCycle(state, cycle); lock = null;
+      await saveSchedulerSnapshot(schedulerSnapshotFor(state, now)).catch(error => console.warn('paper_scheduler_snapshot_failed', error.message));
       const contextRefresh = {status:'deferred_to_scan'};
       return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
     }
@@ -122,6 +146,7 @@ export default async function handler(request, response) {
     next.alertDelivery = recordAlertDelivery(next.alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
     next.storageBudget = cycle.budget;
     await commitPaperCycle(next, cycle); lock = null;
+    await saveSchedulerSnapshot(schedulerSnapshotFor(next, evaluatedAt)).catch(error => console.warn('paper_scheduler_snapshot_failed', error.message));
     // Prices/positions are evaluated and persisted before any slow context/news work.
     let contextRefresh = {status:'not_due',reason:'cached_attempt_is_recent'};
     if (!market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000) {

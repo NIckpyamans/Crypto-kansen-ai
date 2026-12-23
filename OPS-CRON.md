@@ -42,6 +42,13 @@ Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en w
 
 Bronnen: [cron-job.org FAQ](https://cron-job.org/en/faq/), [REST API-limieten](https://docs.cron-job.org/rest-api.html), [uitvoeringsgeschiedenis van taak 8489616](https://console.cron-job.org/jobs/8489616/history).
 
+## Vastgestelde storing en herstel op 4 december 2026
+
+- De laatste vertrouwde minuutoproep kwam binnen op **4 december 2026 22:59:08 UTC**. Op 4 december om 15:56 UTC had het paperbudget al 141,1 MB van de 200 MB dagruimte gebruikt; het groeide tot de volledige dagruimte rond 23:00 UTC. Elke volgende minuutoproep werd daarom met `persistent_store_daily_budget_exhausted` geweigerd.
+- Vóór de deploy van 8 december gaf `/api/cron` bij zo'n fout HTTP 503. De GitHub-fallback kreeg om 23:54 UTC inderdaad HTTP 503. Na 25 opeenvolgende foutresponsen schakelt cron-job.org taak `8489616` automatisch uit; daarna kwam geen enkele automatische minuutoproep meer binnen. De deploy van 8 december maakt van runtime-fouten HTTP 200 met `executionOk: false`, maar de taak stond toen al uit en is niet opnieuw ingeschakeld.
+- De minuutheartbeat gebruikt nu een kleine aparte sleutel (`paper-state:v2:scheduler`) en schrijft alleen bij een echte scan het volledige register. Zo past een volledige dag minuutoproepen weer binnen het paperbudget. Zie `docs/BANDWIDTH_POLICY.md`.
+- **Herstel:** schakel cron-job.org taak `8489616` opnieuw in via [de taakgeschiedenis](https://console.cron-job.org/jobs/8489616/history) (of activeer eenmalig de Cloudflare Worker volgens `scheduler/cloudflare-worker/README.md`) en laat daarna zes opeenvolgende vertrouwde minuutoproepen en een scan bevestigen. Gebruik er altijd één tegelijk.
+
 ## Herstelvalidatie voor de fictieve bot
 
 - Vertrouwde minuutantwoorden wachten niet meer op trage publieke nieuws- of contextverzoeken in Vercel. `contextRefresh: queued` betekent alleen dat het cachewerk is ingepland. Controleer het resultaat via de beveiligde paper-review of de logregel `paper_context_refresh`.

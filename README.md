@@ -25,7 +25,7 @@ Het dashboard heeft daarnaast drie alleen-lezen tabbladen: **AI-bots** (wat alle
 
 ## Minuutplanner
 
-De papercontrole hangt aan een beveiligde minuutoproep (`GET /api/cron` met `X-Paper-Scheduler: 1`). Twee planners zijn ondersteund: cron-job.org (job `8489616`) en een Cloudflare Worker Cron Trigger in `scheduler/cloudflare-worker`. Gebruik er één tegelijk; elke oproep schrijft het register en telt mee in het dagbudget.
+De papercontrole hangt aan een beveiligde minuutoproep (`GET /api/cron` met `X-Paper-Scheduler: 1`). Twee planners zijn ondersteund: cron-job.org (job `8489616`) en een Cloudflare Worker Cron Trigger in `scheduler/cloudflare-worker`. Gebruik er één tegelijk; elke oproep telt mee in het dagbudget. Een minuutoproep zonder scan schrijft alleen de kleine hartslagsleutel; een echte scan schrijft het volledige paperregister.
 
 Het dashboard toont per dag hoeveel minuutoproepen zijn ontvangen ten opzichte van het verwachte aantal. Normale leveringsjitter van enkele seconden telt niet als gemiste minuut; alleen echt ontbrekende oproepen verlagen de dekking. Loopt de planner achter, dan blijven nieuwe fictieve instappen geblokkeerd tot er weer zes opeenvolgende vertrouwde minuutoproepen zijn.
 

@@ -1,6 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
-import { adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
+import { SCAN_INTERVAL_MS, adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { syncLive, liveCaps, stopLive } from "../lib/live.js";
 import { readOrderBook } from "../lib/bitvavo-order.js";
@@ -55,7 +55,7 @@ export default async function handler(request, response) {
       if (!tick) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
       lock = tick.token;
       snapshot = tick.snapshot;
-      const scanDueNow = !snapshot || !Number.isFinite(snapshot.lastCheckAt) || now - snapshot.lastCheckAt >= (snapshot.active ? 60000 : 300000) - 5000;
+      const scanDueNow = !snapshot || !Number.isFinite(snapshot.lastCheckAt) || now - snapshot.lastCheckAt >= SCAN_INTERVAL_MS - 5000;
       if (!scanDueNow) {
         // No scan due: update only the compact heartbeat snapshot. The large
         // paper ledger is not read or written on a plain minute call.

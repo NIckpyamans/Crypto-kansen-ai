@@ -332,7 +332,7 @@ async function loadStatus() {
   latestLedger = ledger;
   renderMode(data.trading);
   const health = ledger.lastCheck;
-  const overdueMs = ledger.position || ledger.pending ? 75000 : 315000;
+  const overdueMs = 315000;
   const delayed = health && Date.now() - health.checkedAt > overdueMs;
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
     'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');

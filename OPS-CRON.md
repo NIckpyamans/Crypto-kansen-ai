@@ -8,7 +8,7 @@ Gecontroleerd op 26 september 2026. Alleen paper trading; deze taak mag nooit ee
 | --- | --- | --- |
 | cron-job.org job `8489616` | Doet een beveiligde `GET /api/cron` met `Authorization` en `X-Paper-Scheduler: 1` | Elke minuut, maximaal 60 aanroepen per uur (1.440 per dag) |
 | Cloudflare Worker cron (`scheduler/cloudflare-worker`) | Alternatief: dezelfde beveiligde oproep via een 1-minuut Cron Trigger | Elke minuut; gebruik er één tegelijk, zie `scheduler/cloudflare-worker/README.md` |
-| Vercel `/api/cron` | Registreert een vertrouwde heartbeat, voert bij behoefte een paper scan uit en bewaart het register | Elke 5 minuten zonder positie; elke minuut met open positie of koopzone |
+| Vercel `/api/cron` | Registreert elke minuut een vertrouwde heartbeat, voert bij behoefte een paper scan uit en bewaart het register | Hartslag elke minuut; marktcontrole en volledig register elke 5 minuten, ook bij een open positie of koopzone |
 | CoinGecko, Bitvavo en Kraken | CoinGecko geeft marktcontext; Bitvavo levert EUR-koersen en candles; Kraken is een tweede koerscontrole | Context hoogstens eenmaal per uur via gedeelde claim; koersscan alleen als scan verschuldigd is |
 | GitHub Actions paper-bot | Fallback en zichtbare broncontrole; geeft een waarschuwing als data onvolledig zijn | Schema van vijf minuten, maar GitHub garandeert geen nauwkeurige start. Zonder vertrouwde scheduler bouwt dit geen 1-minuut-streak op. |
 | GitHub Actions paper-review | Beveiligde alleen-lezen samenvatting van het papieren register | Op verzoek; geen prijs- of handelsaanroep. |

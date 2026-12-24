@@ -89,6 +89,23 @@ test('an untrusted fallback call keeps the compact cadence between two trusted m
   });
 });
 
+test('an open paper position keeps the minute heartbeat without a full scan', async () => {
+  const now = Date.now();
+  const schedulerKey = STATE_KEY + ':scheduler';
+  const ledgerEncoded = encodeStoredJson({ ...initialLedger(), position: { symbol: 'SOL' }, startedAt: now - 3600000 });
+  const snapshot = { version: 1, cadence: { streak: 6, checks: 6, delayed: 0, maxGapMs: 60000, ready: true, lastAt: now - 60000 },
+    awaitingScheduler: false, lastCheckAt: now - 60000, lastCheckOk: true, active: true, updatedAt: now - 60000 };
+  const db = new Map([[STATE_KEY, ledgerEncoded], [schedulerKey, encodeStoredJson(snapshot)]]);
+  await withCronFixture({ db }, async ({ run, done }) => {
+    const result = await run();
+    await done();
+    assert.equal(result.code, 200);
+    assert.equal(result.body.skipped, true);
+    assert.equal(result.body.cadence.streak, 7);
+    assert.equal(db.get(STATE_KEY), ledgerEncoded, 'the full ledger is not rewritten every minute for an open position');
+  });
+});
+
 test('minute calls between scans update only the compact heartbeat snapshot', async () => {
   const now = Date.now();
   const schedulerKey = STATE_KEY + ':scheduler';

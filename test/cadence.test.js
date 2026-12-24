@@ -42,13 +42,19 @@ test('observed 80s then 40s scheduler jitter keeps six distinct trusted calls; m
   assert.equal(state.cadence.delayed,1);
   assert.equal(state.cadence.recentLongGaps.at(-1).gapMs,120000);
 });
-test('idle scans five minutes; pending and open positions one minute', () => {
+test('all paper states scan five minutes to keep the daily storage budget', () => {
   const state={lastCheck:{checkedAt:1000}};
   assert.equal(scanDue(state,61000),false);
   assert.equal(scanDue(state,301000),true);
-  assert.equal(scanDue({...state,position:{}},61000),true);
-  assert.equal(scanDue({...state,pending:{}},61000),true);
-  assert.equal(scanDue({...state,shadowPortfolios:{items:{early:{position:{symbol:'SOL'}}}}},61000),true);
+  const activeStates=[
+    {...state,position:{}},
+    {...state,pending:{}},
+    {...state,shadowPortfolios:{items:{early:{position:{symbol:'SOL'}}}}}
+  ];
+  for (const active of activeStates) {
+    assert.equal(scanDue(active,61000),false);
+    assert.equal(scanDue(active,301000),true);
+  }
   assert.equal(scanDue({...state,shadowPortfolios:{items:{early:{finishedAt:1}}}},61000),false);
 });
 

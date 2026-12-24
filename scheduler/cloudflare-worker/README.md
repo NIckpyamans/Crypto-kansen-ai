@@ -8,8 +8,8 @@ Alternatief voor cron-job.org. Een Cron Trigger roept elke minuut de beveiligde
 
 cron-job.org schakelt een taak uit na een reeks foutresponsen en toont daarna
 niets meer. Een Cloudflare Cron Trigger heeft dat gedrag niet en is gratis tot
-de Workers-limieten. Gebruik er **één tegelijk**: elke minuutoproep schrijft het
-paperregister en telt mee in het dagelijkse opslagbudget.
+de Workers-limieten. Gebruik er **één tegelijk**: elke minuutoproep telt mee in het
+dagelijkse opslagbudget en een scan schrijft het volledige paperregister.
 
 ## Installeren
 

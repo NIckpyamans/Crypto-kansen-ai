@@ -7,7 +7,8 @@ import { redisTestCommand } from './redis-test-client.js';
 test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
   assert.equal(MAX_31_DAY_BYTES,7750000000);
   assert.equal(Object.values(STORAGE_LIMITS).reduce((n,x)=>n+x.commands,0)*31,496000);
-  assert.ok((1440+24)*8 < STORAGE_LIMITS.paper.commands,'full minute scheduler plus hourly backup fits every day');
+  assert.equal(1440*7 + 288*8 + 24*8,12576,'minute heartbeats, five-minute scans and hourly backups');
+  assert.ok(12576 < STORAGE_LIMITS.paper.commands,'five-minute scans for every paper state fit every day');
   assert.notEqual(budgetKey(Date.parse('2026-11-02T23:59:59Z')),budgetKey(Date.parse('2026-11-03T00:00:00Z')));
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T00:00:00Z')),1000);
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T12:00:00Z')),13000);

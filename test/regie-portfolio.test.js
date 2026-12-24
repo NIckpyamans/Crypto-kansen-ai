@@ -124,6 +124,51 @@ test("successive trades update cash, realized result and win/loss counts", () =>
   assert.ok(closed.realized < 2);
 });
 
+test("REGIE opens up to three positions, holds them and records learning fields when it sells", () => {
+  const multiQuotes = new Map([
+    ["SOL", { symbol: "SOL", bid: 99.9, ask: 100, stale: false }],
+    ["ETH", { symbol: "ETH", bid: 199.8, ask: 200, stale: false }],
+    ["ADA", { symbol: "ADA", bid: 0.499, ask: 0.5, stale: false }],
+    ["LINK", { symbol: "LINK", bid: 9.99, ask: 10, stale: false }]
+  ]);
+  const advice = { verdict: "KOOP", symbol: "SOL", buyAdvices: [
+    { advice: "KOOP", symbol: "SOL", score: 82, levels: { stop: 99, target: 105 } },
+    { advice: "KOOP", symbol: "ETH", score: 70, levels: { stop: 194, target: 210 } },
+    { advice: "KOOP", symbol: "ADA", score: 65, levels: { stop: 0.49, target: 0.54 } },
+    { advice: "KOOP", symbol: "LINK", score: 60, levels: { stop: 9.7, target: 10.7 } }
+  ], sellAdvices: [] };
+  const first = updateRegiePortfolio(null, { advice, quotes: multiQuotes, now: T0 });
+  assert.equal(first.opened, true);
+  assert.equal(first.portfolio.positions.length, 3);
+  assert.deepEqual(first.portfolio.positions.map((position) => position.symbol), ["SOL", "ETH", "ADA"]);
+  assert.equal(first.portfolio.position.symbol, "SOL");
+  assert.equal(first.events.filter((event) => event.type === "opened").length, 3);
+  assert.ok(first.portfolio.positions.every((position) => position.allocation >= 10));
+  assert.ok(first.portfolio.positions.reduce((sum, position) => sum + position.allocation, 0) <= 50 + 1e-6);
+  assert.ok(first.portfolio.positions.every((position) => position.expectedMovePct > 0 && position.plannedRr > 0));
+  assert.equal(first.portfolio.actions.filter((action) => action.type === "buy").length, 3);
+
+  const held = updateRegiePortfolio(first.portfolio, { advice: { buyAdvices: [], sellAdvices: [] }, quotes: multiQuotes, now: T0 + HOUR });
+  assert.equal(held.opened, false);
+  assert.equal(held.closed, false);
+  assert.equal(held.changed, false);
+  assert.equal(held.portfolio.positions.length, 3);
+  const summary = summarizeRegiePortfolio(held.portfolio, { quotes: multiQuotes, now: T0 + HOUR });
+  assert.equal(summary.openPositions, 3);
+  assert.equal(summary.maxPositions, 3);
+  assert.equal(summary.positions.every((position) => position.status === "aanhouden"), true);
+
+  const sold = updateRegiePortfolio(held.portfolio, { advice: { buyAdvices: [], sellAdvices: [{ advice: "VERKOOP", symbol: "SOL" }] },
+    quotes: new Map([...multiQuotes, ["SOL", { symbol: "SOL", bid: 101, ask: 101.1, stale: false }]]), now: T0 + 2 * HOUR });
+  assert.equal(sold.closed, true);
+  assert.equal(sold.portfolio.positions.length, 2);
+  assert.equal(sold.closedTrades.length, 1);
+  assert.equal(sold.closedTrades[0].adviceScore, 82);
+  assert.equal(sold.closedTrades[0].reason, "advies");
+  assert.equal(sold.events.some((event) => event.type === "closed" && event.symbol === "SOL"), true);
+  assert.equal(sold.portfolio.lastAction.type, "sell");
+});
+
 test("normalisation drops malformed positions and trades and bounds the archive", () => {
   const trades = Array.from({ length: REGIE_MAX_TRADES + 5 }, (_, index) => ({
     symbol: "SOL", openedAt: T0 + index, closedAt: T0 + index + 1000, entry: 100, exit: 101, units: 0.4, allocation: 40, net: 0.3, reason: "doel"

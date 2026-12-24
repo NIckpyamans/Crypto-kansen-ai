@@ -15,11 +15,14 @@ const urgent = (kind = "planner_stale", extra = {}) => ({ id: `${kind}|${NOW}`, 
   title: "Minuutplanner staat stil", text: "Laatste oproep is 20 min geleden.", symbol: null, at: NOW, ...extra });
 
 test("channels stay off without configuration and enable only https webhooks and complete e-mail settings", () => {
-  assert.deepEqual(alertChannels({}), { webhook: false, email: false });
+  assert.deepEqual(alertChannels({}), { webhook: false, email: false, ntfy: false });
   assert.equal(alertChannels({ ALERT_WEBHOOK_URL: "http://insecure.example.test" }).webhook, false);
   assert.equal(alertChannels({ ALERT_WEBHOOK_URL: "https://hooks.example.test" }).webhook, true);
-  assert.deepEqual(alertChannels({ RESEND_API_KEY: "k", ALERT_EMAIL_TO: "a@b.c" }), { webhook: false, email: false });
+  assert.deepEqual(alertChannels({ RESEND_API_KEY: "k", ALERT_EMAIL_TO: "a@b.c" }), { webhook: false, email: false, ntfy: false });
   assert.equal(alertChannels(ENV).email, true);
+  assert.equal(alertChannels({ NTFY_TOPIC: "mijn-telefoon" }).ntfy, true);
+  assert.equal(alertChannels({ NTFY_TOPIC: "x" }).ntfy, false, "short ntfy topics are rejected");
+  assert.ok(URGENT_KINDS.includes("regie_buy") && URGENT_KINDS.includes("regie_sell"));
   assert.ok(URGENT_KINDS.includes("live_stopped") && URGENT_KINDS.includes("daily_loss_near") && URGENT_KINDS.includes("strong_advice"));
 });
 
@@ -27,7 +30,7 @@ test("without channels nothing is fetched and quiet notifications are never sent
   let calls = 0;
   const none = await deliverAlerts({ items: [urgent()], env: {}, fetcher: async () => { calls += 1; return json(); }, now: NOW });
   assert.equal(calls, 0);
-  assert.deepEqual(none.channels, { webhook: false, email: false });
+  assert.deepEqual(none.channels, { webhook: false, email: false, ntfy: false });
   assert.equal(none.sent.length, 0);
   assert.equal(none.skipped.length, 1);
 
@@ -61,6 +64,23 @@ test("webhook and e-mail are posted with only the urgent kinds and optional toke
   assert.match(mailBody.text, /planner_stale/);
   assert.deepEqual(result.sent.map((row) => row.channel).sort(), ["email", "webhook"]);
   assert.equal(result.failed.length, 0);
+});
+
+test("ntfy sends a free phone push with high priority for a buy alert", async () => {
+  const calls = [];
+  const env = { NTFY_TOPIC: "mijn-telefoon-123", NTFY_SERVER: "https://ntfy.example.test" };
+  const buy = urgent("regie_buy", { tone: "positive", title: "REGIE kocht fictief SOL/EUR", text: "Instap €100." });
+  const result = await deliverAlerts({ items: [buy], env, now: NOW, fetcher: async (url, init) => {
+    calls.push({ url, init }); return json();
+  } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://ntfy.example.test/mijn-telefoon-123");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.headers.Priority, "high");
+  assert.match(calls[0].init.body, /REGIE kocht fictief SOL\/EUR/);
+  assert.match(calls[0].init.body, /Instap €100/);
+  assert.deepEqual(result.sent.map((row) => row.channel), ["ntfy"]);
+  assert.deepEqual(result.channels, { webhook: false, email: false, ntfy: true });
 });
 
 test("delivery failures are reported, not thrown, and the daily digest is bundled", async () => {

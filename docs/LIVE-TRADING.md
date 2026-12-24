@@ -170,8 +170,9 @@ geeft dezelfde gegevens als JSON. Beide routes zijn alleen voor de eigenaar.
 ## Optionele externe meldingen
 
 De minuutcontrole kan urgente gebeurtenissen (stilstaande planner, open positie
-zonder stop, naderend dagverlies, automatische stop, herstelpauze) ook buiten
-de browser melden. Zonder instellingen gebeurt er niets.
+zonder stop, naderend dagverlies, automatische stop, herstelpauze, koopadvies
+van REGIE en een fictieve REGIE-koop of -verkoop) ook buiten de browser melden.
+Zonder instellingen gebeurt er niets.
 
 - **Webhook**: `ALERT_WEBHOOK_URL` (alleen https) en optioneel
   `ALERT_WEBHOOK_TOKEN` (wordt als `Authorization: Bearer ...` meegestuurd). De
@@ -179,6 +180,12 @@ de browser melden. Zonder instellingen gebeurt er niets.
 - **E-mail via Resend**: `RESEND_API_KEY`, `ALERT_EMAIL_TO` en
   `ALERT_EMAIL_FROM`. Alleen als alle drie zijn ingesteld, verstuurt de
   minuutcontrole één korte e-mail over de nieuwe urgente meldingen.
+- **Telefoonpush via ntfy**: `NTFY_TOPIC` (3–64 tekens: letters, cijfers,
+  `_` of `-`) en optioneel `NTFY_SERVER` (standaard `https://ntfy.sh`). Installeer
+  de gratis ntfy-app op je telefoon, abonneer je op hetzelfde onderwerp en zet
+  `NTFY_TOPIC` in Vercel. De app stuurt dan een pushmelding bij een koopadvies, een fictieve REGIE-koop of -verkoop (ook zonder open dashboard),
+  een fictieve REGIE-koop of -verkoop en andere urgente meldingen. Kies een
+  onderwerp dat niet te raden is, want ntfy.sh is openbaar.
 
 Een mislukte verzending wordt in de uitvoeringsstatus gemeld maar blokkeert de
 papiercontrole nooit. Elke melding wordt tot drie keer geprobeerd (direct, na
@@ -187,8 +194,9 @@ meldingen komen in een dead-letteroverzicht (maximaal 10) in de kaart Bewaking.
 Met de knop **Testmelding sturen** of `POST /api/mode` met
 `{"action":"test_alert"}` (alleen eigenaar) test je de ingestelde kanalen;
 zonder kanaal meldt de route `no_channels`. Naast de bestaande soorten gaan ook
-nieuwe uitvoerbare REGIE-adviezen (`advice_action`), geraakte prijstriggers
-(`trigger_hit`) en de testmelding (`test_alert`) direct mee. Het dagbericht (één
+nieuwe uitvoerbare REGIE-adviezen (`advice_action`), fictieve REGIE-kopen en
+-verkopen (`regie_buy`, `regie_sell`), geraakte prijstriggers (`trigger_hit`) en
+de testmelding (`test_alert`) direct mee. Het dagbericht (één
 per UTC-dag) staat in de meldingenkaart en gaat mee in dezelfde uitgaande melding.
 
 ## Stoporder, dieptecontrole en proefvarianten

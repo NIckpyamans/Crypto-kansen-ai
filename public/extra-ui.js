@@ -9,7 +9,7 @@ const num = (value, digits = 2) => isNum(value) ? new Intl.NumberFormat("nl-NL",
 const eur = (value) => isNum(value) ? new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(value) : "—";
 const pct = (value, digits = 1) => isNum(value) ? `${num(value, digits)}%` : "—";
 const time = (at) => { const n = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(n) ? new Date(n).toLocaleString("nl-NL") : "—"; };
-const KIND_LABEL = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", planner_stale: "PLANNER", open_without_stop: "STOP", daily_loss_near: "RISK", live_stopped: "LIVE", recovery_pause: "LIVE", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
+const KIND_LABEL = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE koop", regie_sell: "REGIE verkoop", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", planner_stale: "PLANNER", open_without_stop: "STOP", daily_loss_near: "RISK", live_stopped: "LIVE", recovery_pause: "LIVE", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
 const LIMIT_FIELDS = [["maxOrderEur", "#limit-maxOrderEur"], ["dailyLossEur", "#limit-dailyLossEur"], ["maxRiskEur", "#limit-maxRiskEur"], ["recoveryPauseHours", "#limit-recoveryPauseHours"]];
 const LOCK_MS = 15 * 60 * 1000;
 let latest = null, shadowResult = null, saving = false, locked = false, idleTimer = null;

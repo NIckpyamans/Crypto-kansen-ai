@@ -8,6 +8,7 @@ import { updateExecutionPolicyTrial } from "../lib/execution-chooser.js";
 import { updateLiveDryRun } from "../lib/live-dry-run.js";
 import { auditOrderJournal } from "../lib/order-journal-audit.js";
 import { deliverCronAlerts } from "../lib/alert-delivery.js";
+import { REGIE_BACKGROUND_INTERVAL_MS, updateBackgroundRegie } from "../lib/regie-background.js";
 import { collectMarket } from "../lib/market.js";
 import { updateVolatilityBrake } from "../lib/volatility-brake.js";
 import { updateDecisionEvidence } from "../lib/decision-evidence.js";
@@ -136,6 +137,23 @@ export default async function handler(request, response) {
     next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
     next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
     next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed });
+    // Fictieve REGIE-oefenportefeuille draait op de achtergrond, ook zonder
+    // open dashboard. Elke 15 minuten houdt de bronnenleesbudget-rem ingebouwd;
+    // een lees- of budgetfout blokkeert de papercyclus nooit.
+    if (!Number.isFinite(next.regieBackgroundAt) || evaluatedAt - next.regieBackgroundAt >= REGIE_BACKGROUND_INTERVAL_MS) {
+      try {
+        const regie = await updateBackgroundRegie({ market, ledger: next, now: evaluatedAt, entryAllowed, env: process.env, fetcher: fetch });
+        next.regieBackgroundAt = evaluatedAt;
+        if (regie.changed || regie.events || regie.added) {
+          console.info("regie_background", JSON.stringify({ at: evaluatedAt, changed: regie.changed,
+            adviceSource: regie.adviceSource || null, opened: regie.opened, closed: regie.closed,
+            events: regie.events, added: regie.added,
+            pushed: regie.delivery?.sent?.map((row) => row.channel) || [] }));
+        }
+      } catch (error) {
+        console.warn("regie_background_failed", JSON.stringify({ at: evaluatedAt, error: String(error?.message || "unknown").slice(0, 120) }));
+      }
+    }
     // Uitvoeringsproef, orderquarantaine en de live-spiegelmodus draaien vóór
     // de echte livehandel. De dry-run verstuurt nooit een order.
     const activeSymbol = next.position?.symbol || next.pending?.symbol || next.live?.position?.symbol || next.executionTrial?.pending?.symbol || null;

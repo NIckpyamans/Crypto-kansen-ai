@@ -236,7 +236,7 @@ test("POST /api/mode test_alert reports no_channels or sends one test alert with
     const none = await env.call("POST", { action: "test_alert" });
     assert.equal(none.statusCode, 200);
     assert.equal(none.body.action.status, "no_channels");
-    assert.deepEqual(none.body.action.channels, { webhook: false, email: false });
+    assert.deepEqual(none.body.action.channels, { webhook: false, email: false, ntfy: false });
     assert.equal(env.bitvavoCalls.length, 0);
 
     process.env.ALERT_WEBHOOK_URL = "https://hooks.example.test/test-alert";

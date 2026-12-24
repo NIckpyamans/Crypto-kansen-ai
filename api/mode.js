@@ -71,7 +71,7 @@ export default async function handler(request, response) {
     const now = Date.now();
     const channels = alertChannels(process.env);
     const delivery = await deliverAlerts({ items: [{ id: `test_alert|${now}`, kind: "test_alert", tone: "neutral",
-      title: "Testmelding Crypto Kansen AI", text: `Testmelding via ${[channels.webhook && "webhook", channels.email && "e-mail"].filter(Boolean).join(" en ") || "geen kanaal"}. De paperbot en livehandel veranderen niet.`,
+      title: "Testmelding Crypto Kansen AI", text: `Testmelding via ${[channels.webhook && "webhook", channels.email && "e-mail", channels.ntfy && "telefoon-push"].filter(Boolean).join(" en ") || "geen kanaal"}. De paperbot en livehandel veranderen niet.`,
       symbol: null, at: now }], now });
     const status = delivery.sent.length ? "sent" : delivery.failed.length ? "failed" : "no_channels";
     return response.status(status === "failed" ? 502 : 200).json({ action: { type: "test_alert", status,

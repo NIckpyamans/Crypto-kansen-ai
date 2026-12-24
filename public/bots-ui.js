@@ -158,6 +158,60 @@ function matrixHtml(matrix) {
     <div class="bv-legend"><span><i style="background:#4ade80"></i>eens</span><span><i style="background:#fb7185"></i>tegen</span><span><i style="background:#475569"></i>geen actieve stem</span></div>`;
 }
 
+const STANCE_FILL = { support: "#4ade80", block: "#fb7185", caution: "#fbbf24", wait: "#64748b" };
+const TEAM_TONE = { positive: "#4ade80", warning: "#fbbf24", negative: "#fb7185", neutral: "#64748b" };
+
+function weightedTrack(rows) {
+  let n = 0, sum = 0;
+  for (const row of rows || []) {
+    const track = row?.track;
+    if (track && isNum(track.n) && track.n > 0 && isNum(track.hitRate)) { n += track.n; sum += track.n * track.hitRate; }
+  }
+  return n ? { n, hitRate: Math.round((sum / n) * 10) / 10 } : null;
+}
+
+function collaborationNetwork(teams, solo, coordinator, totals, agreementPct) {
+  const teamPos = [[140, 100], [380, 60], [620, 100]];
+  const soloPos = [[235, 318], [525, 318]];
+  const hub = [380, 190];
+  const teamLinks = teams.map((team, index) => {
+    const [x, y] = teamPos[index] || [140 + index * 240, 100];
+    return `<line x1="${hub[0]}" y1="${hub[1]}" x2="${x}" y2="${y}" stroke="${TEAM_TONE[team.tone] || "#64748b"}" stroke-width="3" opacity=".65" stroke-linecap="round"/>`;
+  }).join("");
+  const soloLinks = solo.map((bot, index) => {
+    const [x, y] = soloPos[index] || [235 + index * 290, 318];
+    return `<line x1="${hub[0]}" y1="${hub[1]}" x2="${x}" y2="${y}" stroke="#64748b" stroke-width="2" stroke-dasharray="5 6" opacity=".7"/>`;
+  }).join("");
+  const teamNodes = teams.map((team, index) => {
+    const [cx, cy] = teamPos[index] || [140 + index * 240, 100];
+    const x = cx - 90, y = cy - 40, members = team.members || [];
+    const dots = members.map((member, i) => {
+      const dx = cx + (i - (members.length - 1) / 2) * 32;
+      return `<circle cx="${dx}" cy="${cy + 20}" r="10" fill="${STANCE_FILL[member.stance] || STANCE_FILL.wait}" stroke="#0c1424" stroke-width="2"><title>${esc(member.name)}: ${esc(STANCE_TEXT[member.stance] || "wacht")} · ${esc(member.status || "—")}</title></circle><text x="${dx}" y="${cy + 24}" text-anchor="middle" font-size="9" font-weight="700" fill="#08101c">${esc(String(member.name || "?").slice(0, 1))}</text>`;
+    }).join("");
+    return `<g><rect x="${x}" y="${y}" width="180" height="82" rx="14" fill="#0c1424" stroke="${TEAM_TONE[team.tone] || "#64748b"}" stroke-width="1.5"/>
+      <text x="${cx}" y="${cy - 16}" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf7">${esc(team.name)}</text>
+      <text x="${cx}" y="${cy + 2}" text-anchor="middle" font-size="10" fill="#93a4bd">${team.score}/100 · ${team.cohesion === null ? "geen actieve stem" : `${team.cohesion}% eens`}</text>${dots}</g>`;
+  }).join("");
+  const soloNodes = solo.map((bot, index) => {
+    const [cx, cy] = soloPos[index] || [235 + index * 290, 318];
+    const x = cx - 72, y = cy - 30, member = bot.member || {};
+    return `<g><rect x="${x}" y="${y}" width="144" height="58" rx="14" fill="#0c1424" stroke="#475569" stroke-width="1.5"/>
+      <text x="${cx}" y="${cy - 8}" text-anchor="middle" font-size="11" font-weight="700" fill="#cbd5e1">${esc(bot.name)} · los</text>
+      <circle cx="${cx - 34}" cy="${cy + 12}" r="8" fill="${STANCE_FILL[member.stance] || STANCE_FILL.wait}"><title>${esc(STANCE_TEXT[member.stance] || "wacht")}</title></circle>
+      <text x="${cx - 34}" y="${cy + 15.5}" text-anchor="middle" font-size="8" font-weight="700" fill="#08101c">${esc(String(bot.name || "?").slice(0, 1))}</text>
+      <text x="${cx + 8}" y="${cy + 15}" text-anchor="middle" font-size="9.5" fill="#93a4bd">${esc(STANCE_TEXT[member.stance] || "wacht")} · ${esc(bot.score)}/100</text></g>`;
+  }).join("");
+  return `<svg class="bv-network" viewBox="0 0 760 360" role="img" aria-label="Samenwerkingsnetwerk van ORKEST met drie teams en twee losse bots">
+    ${teamLinks}${soloLinks}${teamNodes}${soloNodes}
+    <circle cx="${hub[0]}" cy="${hub[1]}" r="48" fill="#131d30" stroke="${TEAM_TONE[coordinator.tone] || "#e2b714"}" stroke-width="2.5"/>
+    <text x="${hub[0]}" y="${hub[1] - 10}" text-anchor="middle" font-size="12" font-weight="800" fill="#f8fafc">ORKEST</text>
+    <text x="${hub[0]}" y="${hub[1] + 6}" text-anchor="middle" font-size="9" fill="#cbd5e1">${esc(coordinator.verdict || "")}</text>
+    <text x="${hub[0]}" y="${hub[1] + 20}" text-anchor="middle" font-size="8.5" fill="#93a4bd">${agreementPct === null ? "geen actieve stem" : `${agreementPct}% eens`}</text>
+    <text x="380" y="18" text-anchor="middle" font-size="10" fill="#93a4bd">${Number(totals.support) || 0} steun · ${Number(totals.block) || 0} bezwaar · ${Number(totals.caution) || 0} aandacht · ${Number(totals.wait) || 0} wacht</text>
+  </svg>`;
+}
+
 function renderTeams(data) {
   const target = $("#teams-overview");
   if (!target) return;
@@ -191,7 +245,34 @@ function renderTeams(data) {
         const review = row.review ? `steunde ${row.review.supported.right}/${row.review.supported.n} goed · blokkeerde ${row.review.blocked.right}/${row.review.blocked.n} goed` : "—";
         return `<tr><td><b style="color:${esc(row.color)}">${esc(row.name)}</b></td><td>${esc(row.decision)}</td><td>${esc(row.role)}</td><td class="bv-wrap">${esc(row.reason)}</td><td>${esc(STANCE_TEXT[row.stance] || "wacht")}</td><td>${row.activity.total} (${row.activity.recent24h} in 24u)</td><td>${esc(track)}</td><td class="bv-wrap">${esc(review)}</td></tr>`;
       }).join("")}</tbody></table></div></section>`;
-  target.innerHTML = coordinatorCard;
+  const agreement = isNum(collaboration.agreementPct) ? collaboration.agreementPct : null;
+  const activeStems = (Number(totals.support) || 0) + (Number(totals.block) || 0) + (Number(totals.caution) || 0);
+  const groups = charts.groups || [];
+  const strongest = [...groups].sort((a, b) => (b.score || 0) - (a.score || 0))[0] || null;
+  const teamTrack = weightedTrack((research.assignments || []).filter((row) => row.mode === "team"));
+  const soloTrack = weightedTrack((research.assignments || []).filter((row) => row.mode === "solo"));
+  const effectText = teamTrack || soloTrack
+    ? `Over 1 uur: teams ${teamTrack ? `${fmtPct(teamTrack.hitRate)} (${teamTrack.n}×)` : "nog geen data"} · losse bots ${soloTrack ? `${fmtPct(soloTrack.hitRate)} (${soloTrack.n}×)` : "nog geen data"}. Dit is de gemeten waarde van de groepsindeling op de staat van dienst.`
+    : "Nog te weinig afgesloten trades om het effect van de samenwerking te meten. De desk blijft de treffers per team en per losse bot automatisch bijwerken.";
+  const oneGlance = `<section class="bv-hero bv-oneglance">
+    <p class="eyebrow">SAMENWERKING · ORKEST</p><h2>Welke bots werken samen en welke blijven los?</h2>
+    <p class="bv-note">${esc(research.method)}</p>
+    <div class="bv-oneglance-grid">
+      <div class="bv-value-panel">
+        <div class="bv-bot-head">${orb(coordinator.color)}<div><h3>${esc(coordinator.name)} <span class="chip">${esc(coordinator.role)}</span></h3><p class="bv-bot-character">${esc(coordinator.character)}</p></div><span class="bv-status ${toneClass(coordinator.tone)}">${esc(coordinator.status)} · ${esc(coordinator.verdict)}</span></div>
+        <p class="bv-bot-headline">${esc(coordinator.headline)}</p><p class="bv-bot-summary">${esc(coordinator.summary)}</p>
+        <div class="bv-tiles">
+          <div class="bv-tile"><span>Samenwerking</span><strong>${research.counts.teams} teams</strong><small>${research.counts.botsInTeams} bots samen · ${research.counts.solo} los</small></div>
+          <div class="bv-tile"><span>Eens nu</span><strong>${agreement === null ? "—" : `${agreement}%`}</strong><small>${activeStems} actieve stemmen</small></div>
+          <div class="bv-tile"><span>Sterkste groep</span><strong>${esc(strongest?.name || "—")}</strong><small>${strongest ? `${strongest.score}/100 · ${strongest.kind === "team" ? "team" : "losse bot"}` : "geen data"}</small></div>
+          <div class="bv-tile"><span>Steun / rem</span><strong>${Number(totals.support) || 0} / ${(Number(totals.block) || 0) + (Number(totals.caution) || 0)}</strong><small>steun tegenover bezwaar en aandacht</small></div>
+        </div>
+      </div>
+      <div class="bv-network-wrap">${collaborationNetwork(teams, solo, coordinator, totals, agreement)}<p class="bv-network-legend"><span><i style="background:#4ade80"></i>steunt</span><span><i style="background:#fb7185"></i>bezwaar</span><span><i style="background:#fbbf24"></i>let op</span><span><i style="background:#64748b"></i>wacht</span></p></div>
+    </div>
+    <div class="bv-effect-card"><strong>Wat heb je aan deze samenwerking?</strong><p>${esc(effectText)}</p><p>${esc(coordinator.findings?.find((item) => item.key === "agreement")?.value ? `Overeenstemming onder actieve stemmen: ${coordinator.findings.find((item) => item.key === "agreement").value}. ` : "") }${esc(coordinator.headline)}</p></div>
+  </section>`;
+  target.innerHTML = `${oneGlance}<details class="bv-background"><summary>Achtergrondinformatie: alle cijfers, groepen, matrix en onderzoeksuitkomst</summary>${coordinatorCard}</details>`;
 }
 
 function levelList(levels) {
@@ -252,22 +333,28 @@ function scoreboardHtml(board) {
     ${recent.length ? `<h4>Laatste adviezen met uitslag</h4><ul class="bv-history">${recent.map((item) => `<li><time>${esc(fmtShort(item.at))}</time><b>${esc(item.label)}</b><span>${esc(item.symbol)}/EUR · ${esc(DIRECTION_TEXT[item.direction] || item.direction)}</span><small>${horizons.map((horizon) => `${esc(horizon.label)} ${fmtPct(item.returns?.[horizon.key], true)}`).join(" · ")}</small></li>`).join("")}</ul>` : ""}`;
 }
 
+const REGIE_ACTION_LABEL = { buy: "gekocht", sell: "verkocht", hold: "aanhouden" };
+const REGIE_REASON_LABEL = { advies: "VERKOOP-advies", stop: "stop geraakt", doel: "doel bereikt", "72u": "72 uur", "KOOP-advies": "KOOP-advies" };
+
 function regieHtml(regie) {
   if (!regie) return '<p class="bv-empty">REGIE-proefportefeuille is niet beschikbaar.</p>';
-  const position = regie.position;
+  const positions = Array.isArray(regie.positions) ? regie.positions : regie.position ? [regie.position] : [];
   const paper = regie.benchmark?.paperbot || null;
+  const last = regie.lastAction;
   const row = (name, pnl, roi, extra) => `<tr><td><b>${esc(name)}</b></td><td class="${isNum(pnl) ? pnl > 0 ? "positive" : pnl < 0 ? "negative" : "" : ""}">${fmtEur(pnl)}</td><td>${isNum(roi) ? fmtPct(roi, true) : "—"}</td><td>${esc(extra || "—")}</td></tr>`;
-  return `<p class="bv-note">${esc(regie.rule || "")} Alleen fictief: dit leest of wijzigt het papierregister niet en plaatst nooit een order${regie.persistent === false ? ". Zonder blijvende opslag wordt deze proef niet bewaard." : "."}</p>
+  return `<p class="bv-note">${esc(regie.rule || "")} Alleen fictief: REGIE oefent met papieren orders in een eigen proefportefeuille. Het officiële papierregister en echte handel blijven ongewijzigd${regie.persistent === false ? ". Zonder blijvende opslag wordt deze proef niet bewaard." : "."}</p>
     <div class="bv-tiles"><div class="bv-tile"><span>Waarde</span><strong>${fmtEur(regie.equity)}</strong><small>start ${fmtEur(regie.initialCash)} · cash ${fmtEur(regie.cash)}</small></div>
       <div class="bv-tile"><span>Netto resultaat</span><strong class="${isNum(regie.netPnl) ? regie.netPnl > 0 ? "positive" : regie.netPnl < 0 ? "negative" : "" : ""}">${fmtEur(regie.netPnl)}</strong><small>${fmtPct(regie.roiPct, true)} rendement</small></div>
-      <div class="bv-tile"><span>Afgeronde trades</span><strong>${regie.closedTrades || 0}</strong><small>${regie.wins || 0} winst · ${regie.losses || 0} verlies</small></div>
-      <div class="bv-tile"><span>Open positie</span><strong>${position ? `${esc(position.symbol)}/EUR` : "geen"}</strong><small>${position ? `instap ${fmtPrice(position.entry)} · resultaat ${fmtPct(position.openPnlPct, true)}` : "wacht op een KOOP-advies"}</small></div></div>
+      <div class="bv-tile"><span>Afgeronde trades</span><strong>${regie.closedTrades || 0}</strong><small>${regie.wins || 0} winst · ${regie.losses || 0} verlies${isNum(regie.winRatePct) ? ` · ${fmtPct(regie.winRatePct)} treffers` : ""}</small></div>
+      <div class="bv-tile"><span>Open posities</span><strong>${positions.length}/${regie.maxPositions || 3}</strong><small>${positions.length ? positions.map((position) => `${position.symbol}/EUR aanhouden`).join(" · ") : "Geen open positie; wacht op een KOOP-advies"}</small></div></div>
+    ${positions.length ? `<div class="bv-regie-positions">${positions.map((position) => `<article class="bv-regie-position"><header><b>${esc(position.symbol)}/EUR</b><span class="chip positive">aanhouden</span></header><p>Instap ${fmtPrice(position.entry)} · stop ${fmtPrice(position.stop)} · doel ${fmtPrice(position.target)}</p><small>Inzet ${fmtEur(position.allocation)} · resultaat <b class="${isNum(position.openPnl) ? position.openPnl > 0 ? "positive" : position.openPnl < 0 ? "negative" : "" : ""}">${fmtPct(position.openPnlPct, true)}</b>${isNum(position.expectedMovePct) ? ` · verwacht ${fmtPct(position.expectedMovePct, true)}` : ""}</small></article>`).join("")}</div>` : ""}
     <div class="bv-table-scroll"><table class="bv-table bv-score-table"><thead><tr><th>Portefeuille</th><th>Netto</th><th>Rendement</th><th>Afgeronde trades</th></tr></thead><tbody>
-      ${row("REGIE-proef", regie.netPnl, regie.roiPct, `${regie.closedTrades || 0} trades`)}
+      ${row("REGIE-proef", regie.netPnl, regie.roiPct, `${regie.closedTrades || 0} trades${isNum(regie.avgNetEur) ? ` · gem. ${fmtEur(regie.avgNetEur)}` : ""}`)}
       ${row("Paperbot", paper?.netPnl ?? null, paper?.roiPct ?? null, paper ? `${paper.closedTrades ?? "—"} trades` : "—")}
       ${row("Contant", 0, 0, "geen trades")}</tbody></table></div>
+    ${last ? `<p class="bv-note">Laatste REGIE-actie: <b>${esc(REGIE_ACTION_LABEL[last.type] || last.type)} ${esc(last.symbol)}/EUR</b>${isNum(last.price) ? ` tegen ${fmtPrice(last.price)}` : ""}${last.reason ? ` · ${esc(REGIE_REASON_LABEL[last.reason] || last.reason)}` : ""} · ${esc(fmtShort(last.at))}.</p>` : ""}
     ${regie.lastSkip ? `<p class="bv-note">Laatste overgeslagen KOOP-advies: ${esc(regie.lastSkip.symbol || "—")}/EUR · ${esc(regie.lastSkip.reason || "")} · ${esc(fmtShort(regie.lastSkip.at))}.</p>` : ""}
-    ${(regie.trades || []).length ? `<h4>Laatste REGIE-trades</h4><ul class="bv-history">${regie.trades.slice(0, 5).map((trade) => `<li><time>${esc(fmtShort(trade.closedAt))}</time><b>${esc(trade.symbol)}/EUR</b><span>${fmtPrice(trade.entry)} → ${fmtPrice(trade.exit)} · ${esc(trade.reason)}</span><small class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEur(trade.net)}</small></li>`).join("")}</ul>` : ""}`;
+    ${(regie.trades || []).length ? `<h4>Laatste REGIE-trades</h4><ul class="bv-history">${regie.trades.slice(0, 8).map((trade) => `<li><time>${esc(fmtShort(trade.closedAt))}</time><b>${esc(trade.symbol)}/EUR</b><span>${fmtPrice(trade.entry)} → ${fmtPrice(trade.exit)} · ${esc(REGIE_REASON_LABEL[trade.reason] || trade.reason)}</span><small class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEur(trade.net)}</small></li>`).join("")}</ul>` : ""}`;
 }
 
 function renderAdvice(data) {
@@ -287,7 +374,7 @@ function renderAdvice(data) {
       <p class="bv-bot-headline">${esc(advice.headline)}</p><p class="bv-bot-summary">${esc(advice.summary)}</p>
       <div class="bv-score-row"><div class="bv-score-bar"><span>Advieskracht</span><div><i style="width:${clamp(advice.score, 0, 100)}%"></i></div><b>${advice.score}/100</b></div>
         <div class="bv-score-bar"><span>Overeenstemming</span><div><i style="width:${clamp(advice.confidence, 0, 100)}%;background:#38bdf8"></i></div><b>${advice.confidence}%</b></div>
-        <div class="bv-readonly"><b>Alleen advies</b><span>REGIE plaatst geen order. De paperbot beslist.</span></div></div>
+        <div class="bv-readonly"><b>Fictieve REGIE-orders</b><span>REGIE koopt, houdt aan en verkoopt in een eigen proefportefeuille. Echte orders staan uit.</span></div></div>
       <p class="bv-next"><b>Eerst nodig:</b> ${esc(advice.nextStep)}</p>
       ${advice.blocker ? `<p class="bv-blocker"><b>Belangrijkste blokkade: ${esc(advice.blocker.label)}</b> ${esc(advice.blocker.detail)}<span>Wat moet er veranderen: ${esc(advice.blocker.fix)}</span></p>` : ""}
       ${(advice.disagreements || []).length ? `<div class="bv-disagree"><b>REGIE en paperbot verschillen:</b><ul>${advice.disagreements.map((item) => `<li>${esc(item.symbol)}/EUR · REGIE ${esc(item.advice)} · paperbot: ${esc(item.paperbot)} — ${esc(item.text || "")}</li>`).join("")}</ul></div>` : ""}</div></section>
@@ -295,7 +382,7 @@ function renderAdvice(data) {
       <p class="bv-note">Elk punt is een vastgelegd advies met de advieskracht (0–100). Groen = koop, rood = verkoop, amber = geblokkeerd, blauw = wachten of kans.${advice.historyUpdatedAt ? ` Bijgewerkt ${esc(fmtShort(advice.historyUpdatedAt))}.` : ""}</p></article>
       <article class="bv-card"><h3>Laatste adviezen</h3>${history.length ? `<ul class="bv-history">${history.slice(-12).reverse().map((point) => `<li><time>${esc(fmtShort(point.at))}</time><b>${esc(point.verdict)}</b>${point.symbol ? `<span>${esc(point.symbol)}/EUR</span>` : ""}<small>score ${point.score ?? "—"} · ${point.confidence ?? "—"}%</small></li>`).join("")}</ul>` : '<p class="bv-empty">Nog geen adviezen vastgelegd.</p>'}</article></section>
     <section class="bv-card"><h3>Scorebord · koers na het advies</h3>${scoreboardHtml(data.scoreboard)}</section>
-    <section class="bv-card"><h3>REGIE-proefportefeuille · alleen op adviezen</h3>${regieHtml(data.regiePortfolio)}</section>
+    <section class="bv-card"><h3>REGIE-proefportefeuille · koopt, houdt aan en verkoopt</h3>${regieHtml(data.regiePortfolio)}</section>
     <section class="bv-grid-two"><article class="bv-card"><h3>Koopadviezen</h3>${buys.length ? buys.map((row) => adviceCard(row, triggerFor(row))).join("") : '<p class="bv-empty">Geen koopadvies nu.</p>'}</article>
       <article class="bv-card"><h3>Verkoopadviezen</h3>${sells.length ? sells.map((row) => adviceCard(row, triggerFor(row))).join("") : `<p class="bv-empty">${esc(advice.sellNote || "Geen verkoopadvies nu.")}</p>`}
         ${sells.length ? `<p class="bv-note">${esc(advice.sellNote)}</p>` : ""}</article></section>

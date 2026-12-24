@@ -39,7 +39,7 @@ Meerdere posities worden pas overwogen als aan alle voorwaarden is voldaan:
 - de grootste daling is niet groter dan die van de paperbot;
 - de uitvoering en de noodstop voor meerdere posities zijn getest zonder dubbele orders of onbeveiligde posities.
 
-Zolang deze gegevens ontbreken, blijft de paperbot bij één positie. De proefvariant staat in het dashboard onder Inzichten bij de experimentele proefvarianten en wordt bijgewerkt door de minuutcontrole. De REGIE-proefportefeuille (`lib/regie-portfolio.js`) gebruikt dezelfde regels: één positie, 0,25% per kant, stop, doel en 72 uur.
+Zolang deze gegevens ontbreken, blijft de paperbot bij één positie. De proefvariant staat in het dashboard onder Inzichten bij de experimentele proefvarianten en wordt bijgewerkt door de minuutcontrole. De REGIE-proefportefeuille (`lib/regie-portfolio.js`) is een aparte fictieve oefenportefeuille met maximaal drie posities, 0,25% per kant, stop, doel en 72 uur. Hij staat los van het officiële papierregister.
 
 ## Gespreid winstnemen als volgende proefvariant
 

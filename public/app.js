@@ -532,7 +532,7 @@ function renderResearch(research) {
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => showView(button.dataset.view, true));
 });
-const VIEWS = ['overview', 'bots', 'teams', 'advice', 'history', 'research'];
+const VIEWS = ['overview', 'bots', 'teams', 'advice', 'history'];
 const VIEW_KEY = 'crypto-kansen-view';
 let activeView = 'overview';
 function saveView() {

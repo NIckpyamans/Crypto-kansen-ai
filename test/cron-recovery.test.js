@@ -132,3 +132,29 @@ test('minute calls between scans update only the compact heartbeat snapshot', as
     assert.equal(merged.cadence.lastAt, updated.cadence.lastAt, 'readers receive the live heartbeat');
   });
 });
+
+test('a minute stop hit from the light watch forces the full scan to close the paper position', async () => {
+  const now = Date.now();
+  const schedulerKey = STATE_KEY + ':scheduler';
+  const position = { symbol: 'BTC', entry: 100, stop: 99, target: 105, allocation: 50, units: 0.5,
+    openedAt: now - 300000, publishedAt: now - 600000 };
+  const ledger = { ...initialLedger(), startedAt: now - 3600000, cash: 0, position,
+    cadence: { streak: 6, checks: 6, delayed: 0, maxGapMs: 60000, ready: true, lastAt: now - 60000 },
+    lastCheck: { checkedAt: now - 60000, ok: true, entryReady: true } };
+  const snapshot = { version: 1, cadence: ledger.cadence, awaitingScheduler: false,
+    lastCheckAt: now - 60000, lastCheckOk: true, active: true,
+    watch: { paper: { symbol: 'BTC', stop: 99, target: 105, openedAt: position.openedAt }, pending: null, liveOpen: false },
+    stopOk: true, updatedAt: now - 60000 };
+  const db = new Map([[STATE_KEY, encodeStoredJson(ledger)], [schedulerKey, encodeStoredJson(snapshot)]]);
+  await withCronFixture({ db, ticker: [{ market: 'BTC-EUR', bid: '98', ask: '98.1', timestamp: now }] }, async ({ run, done }) => {
+    const result = await run();
+    await done();
+    assert.equal(result.code, 200);
+    assert.equal(result.body.skipped, false, 'the full scan runs instead of a plain heartbeat');
+    assert.equal(result.body.minuteCheck.trigger, 'stop');
+    assert.ok(result.body.minuteCheck.status === 'triggered' || result.body.minuteCheck.status === 'trigger');
+    const saved = decodeStoredJson(db.get(STATE_KEY));
+    assert.equal(saved.position, null, 'the full scan closes the paper position');
+    assert.ok(saved.events.some((event) => event.type === 'closed' && event.reason === 'stop'));
+  });
+});

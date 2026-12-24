@@ -201,7 +201,7 @@ test("POST /api/mode live_limits requires the typed phrase, applies bounded limi
     const reset = await env.call("POST", { action: "live_limits", phrase: "GRENZEN WIJZIGEN", reset: true });
     assert.equal(reset.statusCode, 200);
     assert.equal(reset.body.action.changed, true);
-    assert.equal(reset.body.caps.maxOrderEur, null);
+    assert.equal(reset.body.caps.maxOrderEur, 25);
     assert.equal(env.stored().live.limitOverride, undefined);
   } finally { env.restore(); }
 });

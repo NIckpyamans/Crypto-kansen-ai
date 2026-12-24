@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildLiveRehearsal } from "../lib/live-rehearsal.js";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
-const ENV = { LIVE_TRADING_ENABLED: "1" };
+const ENV = { LIVE_TRADING_ENABLED: "1", LIVE_MAX_ORDER_EUR: "100", LIVE_CANARY_EUR: "0" };
 const bookAt = (price) => ({
   symbol: "BTC",
   book: {

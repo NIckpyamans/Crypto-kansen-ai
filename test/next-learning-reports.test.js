@@ -24,9 +24,9 @@ test("benchmark returns use buy-and-hold from the start date and equal-weight ba
 });
 
 test("leaderboard ranks strategies by net return and compares them with BTC, basket and cash", () => {
-  const paperTrades = Array.from({ length: 12 }, (_, i) => ({ net: i % 3 === 0 ? -0.2 : 0.4, fees: 0.05 }));
+  const paperTrades = Array.from({ length: 30 }, (_, i) => ({ net: i % 3 === 0 ? -0.2 : 0.4, fees: 0.05 }));
   const leaderboard = buildStrategyLeaderboard({
-    paper: { initialCash: 50, equity: 53, netPnl: 3, roiPct: 6, closedTrades: 12, wins: 8, losses: 4,
+    paper: { initialCash: 50, equity: 53, netPnl: 3, roiPct: 6, closedTrades: 30, wins: 8, losses: 4,
       trades: paperTrades, feesPaid: 0.6, curve: [{ value: 50 }, { value: 52 }, { value: 51 }, { value: 53 }] },
     regie: { initialCash: 50, equity: 48, netPnl: -2, roiPct: -4, closedTrades: 11, wins: 4, losses: 7,
       trades: Array.from({ length: 11 }, () => ({ net: -0.2 })) },
@@ -45,8 +45,8 @@ test("leaderboard ranks strategies by net return and compares them with BTC, bas
   assert.equal(leaderboard.items.some((item) => item.id === "cash" && item.kind === "benchmark"), true);
   assert.equal(leaderboard.items.some((item) => item.id === "btc" && item.roiPct === 3), true);
   assert.equal(leaderboard.items.find((item) => item.id === "live").trades, 1);
-  const verdicts = buildStrategyLeaderboard({ paper: { initialCash: 50, netPnl: 2, roiPct: 4, closedTrades: 12,
-    trades: Array.from({ length: 12 }, () => ({ net: 0.4 })), curve: [{ value: 50 }, { value: 52 }] }, now: NOW });
+  const verdicts = buildStrategyLeaderboard({ paper: { initialCash: 50, netPnl: 2, roiPct: 4, closedTrades: 30,
+    trades: Array.from({ length: 30 }, () => ({ net: 0.4 })), curve: [{ value: 50 }, { value: 52 }] }, now: NOW });
   assert.equal(verdicts.ranking[0].verdict, "beter na kosten");
   assert.ok(verdicts.ranking[0].ciLow > 0);
 });

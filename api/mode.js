@@ -2,6 +2,7 @@ import { requireOwner, verifyOwnerPassword } from "../lib/security.js";
 import { initialLedger } from "../lib/paper.js";
 import { acquirePaperLock, loadState, releasePaperLock, saveState, storeAvailable } from "../lib/store.js";
 import { livePreflight, liveSummary, preflightBlockers, readinessBlockers, startLive, stopLive, tradingMode } from "../lib/live.js";
+import { benchmarkBlockers } from "../lib/benchmark-hurdle.js";
 import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js";
 import { alertChannels, deliverAlerts } from "../lib/alert-delivery.js";
 import { normalizeAlertPreferences, summarizeAlertPreferences, updateAlertPreferences } from "../lib/alert-preferences.js";
@@ -9,7 +10,7 @@ import { recordAlertFeedback, summarizeAlertQuality } from "../lib/alert-quality
 import { checkStepUp, liveLimitsFromBody, originFromRequest, recordOwnerAction, summarizeOwnerActions } from "../lib/owner-actions.js";
 import { paperProtectStop } from "../lib/recovery-wizard.js";
 import { startPromotionPlan } from "../lib/trial-promotion-plan.js";
-import { buildTrialPromotion } from "../lib/trial-promotion.js";
+import { buildTrialPromotion, paperBaselineFor } from "../lib/trial-promotion.js";
 import { summarizeShadowPortfolios } from "../lib/shadow-portfolios.js";
 import { summarizeLimitOrderTrial } from "../lib/limit-order-trial.js";
 import { summarizeMultiPositionTrial } from "../lib/multi-position-trial.js";
@@ -152,7 +153,7 @@ export default async function handler(request, response) {
 
     if (action === "promote_trial") {
       const trialPromotion = buildTrialPromotion({ shadowPortfolios: summarizeShadowPortfolios(state.shadowPortfolios),
-        shadowRaw: state.shadowPortfolios, now, experimentalTrials: [
+        shadowRaw: state.shadowPortfolios, now, paperBaseline: paperBaselineFor(state), experimentalTrials: [
           summarizeLimitOrderTrial(state.limitOrderTrial, { now }), summarizeMultiPositionTrial(state.multiPositionTrial, { now }),
           summarizeScaleOutTrial(state.scaleOutTrial, { now })
         ].filter(Boolean) });
@@ -214,10 +215,11 @@ export default async function handler(request, response) {
 
     const stepUp = checkStepUp("live_start", body);
     if (!stepUp.ok) return response.status(400).json({ error: "confirmation_required", phrase: stepUp.expected });
-    const blockers = readinessBlockers({ state });
-    const preflight = await livePreflight();
+    const blockers = readinessBlockers({ state, now });
+    const [preflight, benchmark] = await Promise.all([livePreflight({ now }), benchmarkBlockers({ state, now })]);
     blockers.push(...preflightBlockers(preflight));
-    if (blockers.length) return response.status(409).json({ error: "not_ready", blockers, preflight });
+    blockers.push(...benchmark.blockers);
+    if (blockers.length) return response.status(409).json({ error: "not_ready", blockers, preflight, benchmark: benchmark.hurdle });
     startLive(state, now);
     recordOwnerAction(state, { action: "mode_live", ok: true, detail: "handel naar live", origin }, now);
     await saveState(state, lock);

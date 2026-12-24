@@ -19,7 +19,7 @@ function verdictText(item) {
   const ev = item.evaluation || {};
   if (ev.status === "nulmeting") return "Nulmeting";
   const base = VERDICTS[ev.verdict || "onbeslist"] || "Onbeslist";
-  if (ev.status === "te weinig trades") return ev.finished ? `${base} · te weinig trades` : `${base} · ${ev.n || 0}/${ev.minTrades || 10} trades`;
+  if (ev.status === "te weinig trades") return ev.finished ? `${base} · te weinig trades` : `${base} · ${ev.n || 0}/${ev.minTrades || 30} trades`;
   return base;
 }
 function verdictClass(item) {

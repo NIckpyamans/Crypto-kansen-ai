@@ -11,8 +11,10 @@ const json = data => ({ ok: true, json: async () => data });
 
 test('the mode route needs the phrase, refuses while gates fail and stops with one click', async () => {
   const original = { fetch: globalThis.fetch, env: { ...process.env } };
-  const evidence = Array.from({ length: 10 }, (_, i) => ({ type: 'closed', at: 1000 + i, symbol: 'BTC', net: 0.1 + i * 0.01 }));
-  const db = new Map([[key, encodeStoredJson({ ...initialLedger(), events: evidence, realized: 1.45, wins: 10, losses: 0, cadence: { ready: true }, lastCheck: { entryReady: true } })]]);
+  const DAY = 86400000, HOUR = 3600000, NOW = Date.now();
+  const startedAt = NOW - 8 * DAY;
+  const evidence = Array.from({ length: 30 }, (_, i) => ({ type: 'closed', at: startedAt + i * 6 * HOUR, symbol: 'BTC', net: 0.1 + i * 0.01 }));
+  const db = new Map([[key, encodeStoredJson({ ...initialLedger(), startedAt, events: evidence, realized: 7.35, wins: 30, losses: 0, cadence: { ready: true }, lastCheck: { entryReady: true } })]]);
   const requests = [];
   Object.assign(process.env, {
     UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'test',
@@ -44,6 +46,7 @@ test('the mode route needs the phrase, refuses while gates fail and stops with o
     }
     if (url === 'https://api.bitvavo.com/v2/balance') return json([{ symbol: 'EUR', available: '5', inOrder: '0' }]);
     if (url === 'https://api.bitvavo.com/v2/ordersOpen') return json([]);
+    if (url.includes('/candles?interval=1d')) return json(Array.from({ length: 9 }, (_, i) => [startedAt + i * DAY, '100', '101', '99', '101', '10']));
     throw Error('unexpected network ' + url);
   };
   const auth = 'Basic ' + Buffer.from('nick:test').toString('base64');

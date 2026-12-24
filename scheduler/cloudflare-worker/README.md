@@ -18,9 +18,28 @@ dagelijkse opslagbudget en een scan schrijft het volledige paperregister.
 3. `npx wrangler login` (opent een browser; niet mogelijk in de cloud-chat).
 4. `npx wrangler secret put CRON_SECRET` — plak dezelfde waarde als in Vercel.
 5. `APP_URL` in `wrangler.toml` controleren.
-6. `npx wrangler deploy`
-7. Cloudflare-dashboard → Workers → `crypto-kansen-ai-scheduler` → Triggers:
+6. Optioneel een meldingskanaal instellen: `npx wrangler secret put ALERT_WEBHOOK_URL`
+   (en eventueel `ALERT_WEBHOOK_TOKEN`). Zonder webhook logt de Worker alleen;
+   hij meldt dan niet extern. Het webhookadres moet https zijn.
+7. `npx wrangler deploy`
+8. Cloudflare-dashboard → Workers → `crypto-kansen-ai-scheduler` → Triggers:
    de cron `* * * * *` moet actief staan.
+
+## Onafhankelijke bewaking
+
+De Worker kijkt na elke oproep naar de compacte cronrespons en waarschuwt via
+de webhook bij:
+
+- een oude of ontbrekende hartslag (`heartbeat_stale`);
+- een ongeldig geheim of niet-vertrouwde planner (`untrusted`);
+- `executionOk:false`, cronfout of status `error`/`unconfigured`;
+- een ontbrekende paperstop of beschermende live stop (`stop_missing`);
+- een paperbudget van 80% of meer (`budget_warning` / `budget_critical`) of
+  een scan die op de budgetreserve wacht (`budget_guard`).
+
+Dezelfde issues blijven met een korte cooldown (standaard 15 minuten,
+`ALERT_COOLDOWN_SECONDS`) binnen, zodat één storing niet elke minuut een
+nieuwe melding geeft.
 
 ## Controleren
 
@@ -28,6 +47,13 @@ dagelijkse opslagbudget en een scan schrijft het volledige paperregister.
   **Minuutplanner** als `laatste oproep 0 min geleden` en `op schema`.
 - `x van y verwachte minuutoproepen vandaag (…)` moet richting 100% gaan.
 - Live meekijken: `npx wrangler tail`.
+
+## Testen
+
+- `npm test` controleert de Worker-logica zonder Cloudflare-account.
+- Gebruik in het dashboard de bestaande **testmelding** om het gekozen
+  webhook- of e-mailkanaal te testen. De Worker gebruikt `ALERT_WEBHOOK_URL`;
+  de app gebruikt dezelfde webhook of e-mailinstellingen uit `docs/LIVE-TRADING.md`.
 
 ## Uitval of wisselen
 

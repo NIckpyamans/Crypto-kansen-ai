@@ -57,8 +57,8 @@ test("action center flags quarantine, expired pending zone and low remaining los
 });
 
 const paperPositionState = () => ({
-  mode: "paper", tradingMode: "paper", cadence: { ready: true }, lastCheck: { entryReady: true }, cash: 0,
-  events: Array.from({ length: 12 }, (_, i) => ({ type: "closed", at: NOW - (i + 1) * 3600000, net: 0.4 })),
+  mode: "paper", tradingMode: "paper", startedAt: NOW - 8 * 86400000, cadence: { ready: true }, lastCheck: { entryReady: true }, cash: 0,
+  events: Array.from({ length: 30 }, (_, i) => ({ type: "closed", at: NOW - 8 * 86400000 + i * 6 * 3600000, net: 0.4 })),
   position: { symbol: "BTC", entry: 100, stop: 99, target: 105, allocation: 50, units: 0.49, publishedAt: NOW - 600000, openedAt: NOW - 300000 },
   pending: null, live: { audit: [], trades: [], blocked: null }
 });

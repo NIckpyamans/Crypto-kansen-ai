@@ -81,10 +81,10 @@ test("empty portfolio and a live position without stop stay safe", () => {
   assert.ok(missingStop.warnings.some((line) => line.includes("geen geldige stop")));
 });
 
-const goodTrades = Array.from({ length: 12 }, (_, i) => ({ net: i % 3 === 0 ? -0.1 : 0.4, netStressFee: 0.2, regime: "risk-on" }));
+const goodTrades = Array.from({ length: 30 }, (_, i) => ({ net: i % 3 === 0 ? -0.1 : 0.4, netStressFee: 0.2, regime: "risk-on" }));
 const goodRow = (overrides = {}) => ({
-  id: "control", name: "Zelfde als paperbot", tradesCount: 12, netPnl: 3.1, roiPct: 6.2, drawdownPct: 4.5,
-  evaluation: { n: 12, mean: 0.25, lower: 0.11, upper: 0.39, verdict: "beter" },
+  id: "control", name: "Zelfde als paperbot", tradesCount: 30, netPnl: 3.1, roiPct: 6.2, drawdownPct: 4.5,
+  evaluation: { n: 30, mean: 0.25, lower: 0.11, upper: 0.39, verdict: "beter" },
   regimes: { "risk-on": { n: 10, wins: 8, net: 3.2 }, neutral: { n: 2, wins: 1, net: -0.1 } },
   ...overrides
 });
@@ -92,7 +92,7 @@ const goodRow = (overrides = {}) => ({
 test("trial promotion marks a proven variant as candidate without automatic changes", () => {
   const promoted = evaluateTrialCandidate(goodRow(), { raw: { trades: goodTrades }, now: NOW });
   assert.equal(promoted.verdict, "promoot_kandidaat");
-  assert.equal(promoted.stressNetPnl, 2.4);
+  assert.equal(promoted.stressNetPnl, 6);
   assert.ok(promoted.criteria.every((criterion) => criterion.status !== "fail"));
   const result = buildTrialPromotion({ shadowPortfolios: { items: [goodRow()] }, shadowRaw: { items: { control: { trades: goodTrades } } }, now: NOW });
   assert.equal(result.readOnly, true);
@@ -103,9 +103,9 @@ test("trial promotion marks a proven variant as candidate without automatic chan
 });
 
 test("too few trades needs more data and negative edges or drawdown stop a variant", () => {
-  const few = evaluateTrialCandidate(goodRow({ tradesCount: PROMOTION_MIN_TRADES - 1, evaluation: { n: 9, lower: 0.05, upper: 0.3 } }), { now: NOW });
+  const few = evaluateTrialCandidate(goodRow({ tradesCount: PROMOTION_MIN_TRADES - 1, evaluation: { n: 29, lower: 0.05, upper: 0.3 } }), { now: NOW });
   assert.equal(few.verdict, "meer_meten");
-  const negative = evaluateTrialCandidate(goodRow({ evaluation: { n: 12, lower: -0.2, upper: -0.02, verdict: "slechter" } }), { raw: { trades: goodTrades }, now: NOW });
+  const negative = evaluateTrialCandidate(goodRow({ evaluation: { n: 30, lower: -0.2, upper: -0.02, verdict: "slechter" } }), { raw: { trades: goodTrades }, now: NOW });
   assert.equal(negative.verdict, "stop");
   const drawdown = evaluateTrialCandidate(goodRow({ drawdownPct: 21 }), { raw: { trades: goodTrades }, now: NOW });
   assert.equal(drawdown.verdict, "stop");
@@ -120,9 +120,17 @@ test("two negative regimes block promotion and experimental trials are included"
   assert.ok(blocked.reasons.some((reason) => reason.includes("2 regimes")));
   const result = buildTrialPromotion({
     shadowPortfolios: { items: [goodRow()] }, shadowRaw: { items: { control: { trades: goodTrades } } },
-    experimentalTrials: [{ id: "limit-order", name: "Limietorder in koopzone", tradesCount: 11, netPnl: 1, roiPct: 2, drawdownPct: 3,
-      evaluation: { n: 11, mean: 0.1, lower: 0.02, upper: 0.2, verdict: "beter" }, trades: goodTrades }], now: NOW
+    experimentalTrials: [{ id: "limit-order", name: "Limietorder in koopzone", tradesCount: 30, netPnl: 1, roiPct: 2, drawdownPct: 3,
+      evaluation: { n: 30, mean: 0.35, lower: 0.02, upper: 0.2, verdict: "beter" }, trades: goodTrades }], now: NOW
   });
   assert.equal(result.items.length, 2);
   assert.ok(result.items.some((item) => item.id === "limit-order" && item.verdict === "promoot_kandidaat"));
+});
+
+test("a variant must beat the paperbot average before promotion", () => {
+  const weak = evaluateTrialCandidate(goodRow({ id: "variant", name: "Zwakker", evaluation: { n: 30, mean: 0.2, lower: 0.05, upper: 0.35, verdict: "beter" } }),
+    { raw: { trades: goodTrades }, baseline: { evaluation: { mean: 0.25 } }, now: NOW });
+  assert.equal(weak.verdict, "meer_meten");
+  assert.ok(weak.criteria.some((criterion) => criterion.key === "baseline" && criterion.status === "fail"));
+  assert.ok(weak.reasons.some((reason) => reason.includes("paperbot")));
 });

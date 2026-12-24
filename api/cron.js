@@ -26,7 +26,9 @@ import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
 import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
-import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, schedulerSnapshotFor, storeAvailable, releasePaperLock, storedPayloadBytes } from "../lib/store.js";
+import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes } from "../lib/store.js";
+import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
+import { runMinuteWatch } from "../lib/minute-check.js";
 
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
@@ -39,7 +41,7 @@ export default async function handler(request, response) {
   // trusted:false in the body instead of a healthy-looking 200 with no heartbeat.
   const trustedScheduler = isTrustedScheduler(request.headers);
   response.json = body => send(request.headers['x-paper-scheduler'] === '1' && !body.error
-    ? {mode:'paper',trusted:trustedScheduler,liveTrading:body.liveTrading === true,tradingMode:body.tradingMode || 'paper',executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,contextRefresh:body.contextRefresh?.status}
+    ? {mode:'paper',trusted:trustedScheduler,liveTrading:body.liveTrading === true,tradingMode:body.tradingMode || 'paper',executionOk:body.executionOk ?? true,status:body.status,skipped:Boolean(body.skipped),dataHealthy:body.dataHealthy ?? null,at:body.at,cadence:body.cadence,awaitingScheduler:body.awaitingScheduler,budget:body.budget ?? null,minuteCheck:body.minuteCheck ?? null,stopOk:body.stopOk ?? null,contextRefresh:body.contextRefresh?.status}
     : body);
   let lock;
   try {
@@ -50,20 +52,45 @@ export default async function handler(request, response) {
     }
     let cycle;
     let snapshot = null;
+    let tickBudget = null;
+    let minuteCheck = null;
+    let minuteTrigger = null;
     if (schedulerRequest) {
       const tick = await beginSchedulerTick(now);
       if (!tick) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
       lock = tick.token;
       snapshot = tick.snapshot;
+      tickBudget = tick.budget;
       const scanDueNow = !snapshot || !Number.isFinite(snapshot.lastCheckAt) || now - snapshot.lastCheckAt >= SCAN_INTERVAL_MS - 5000;
       if (!scanDueNow) {
-        // No scan due: update only the compact heartbeat snapshot. The large
-        // paper ledger is not read or written on a plain minute call.
-        const beat = heartbeat({ cadence: snapshot.cadence, awaitingScheduler: snapshot.awaitingScheduler }, now, trustedScheduler);
-        if (trustedScheduler && beat.cadence?.alert?.at === now) console.warn('paper_scheduler_alert', JSON.stringify(beat.cadence.alert));
-        await commitSchedulerTick({ ...snapshot, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), updatedAt: now }, lock);
+        // Lichte minuutcontrole: alleen de koers van een open positie of
+        // koopzone plus de compacte hartslag. Een geraakte grens draait de
+        // volledige scan alsnog; anders blijft het grote register ongemoeid.
+        const minute = await runMinuteWatch({ watch: snapshot.watch || null, now, fetcher: fetch });
+        minuteCheck = minute.check;
+        if (!minute.trigger) {
+          const beat = heartbeat({ cadence: snapshot.cadence, awaitingScheduler: snapshot.awaitingScheduler }, now, trustedScheduler);
+          if (trustedScheduler && beat.cadence?.alert?.at === now) console.warn('paper_scheduler_alert', JSON.stringify(beat.cadence.alert));
+          const budget = paperBudgetStatus(tickBudget, now);
+          if (trustedScheduler && budget?.nearLimit) console.warn('paper_budget_warning', JSON.stringify(budget));
+          await commitSchedulerTick({ ...snapshot, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), watch: snapshot.watch || null, minuteCheck, stopOk: snapshot.stopOk ?? null, updatedAt: now }, lock);
+          lock = null;
+          return response.status(200).json({ executionOk: true, status: snapshot.lastCheckOk ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true, contextRefresh: {status:'deferred_to_scan'}, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), dataHealthy: snapshot.lastCheckOk, budget, minuteCheck, stopOk: snapshot.stopOk ?? null });
+        }
+        minuteTrigger = { at: now, trigger: minute.trigger, symbol: minute.symbol || null, reason: minute.reason || null };
+        console.info('paper_minute_watch_trigger', JSON.stringify(minuteTrigger));
+      }
+      // Bewaak de reserve voor minuut-hartslagen en een nooduitstap. Een
+      // gewone scan wacht bij een bijna vol budget; een grens uit de
+      // minuutcontrole mag de reserve gebruiken tot de harde daglimiet.
+      const decision = scanBudgetDecision({ budget: tickBudget, now, urgent: Boolean(minuteTrigger) });
+      if (!decision.ok) {
+        const beat = heartbeat({ cadence: snapshot?.cadence, awaitingScheduler: snapshot?.awaitingScheduler }, now, trustedScheduler);
+        const guardCheck = { ...(minuteCheck || {}), at: now, status: 'budget_guard', reason: decision.reason };
+        await commitSchedulerTick({ ...snapshot, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), watch: snapshot?.watch || null, minuteCheck: guardCheck, stopOk: snapshot?.stopOk ?? null, updatedAt: now }, lock);
         lock = null;
-        return response.status(200).json({ executionOk: true, status: snapshot.lastCheckOk ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true, contextRefresh: {status:'deferred_to_scan'}, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), dataHealthy: snapshot.lastCheckOk });
+        console.warn('paper_budget_guard', JSON.stringify({ at: now, reason: decision.reason, budget: decision.status }));
+        return response.status(200).json({ executionOk: true, status: 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true, contextRefresh: {status:'deferred_to_budget_guard'}, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), dataHealthy: snapshot?.lastCheckOk ?? null, budget: decision.status, minuteCheck: guardCheck, stopOk: snapshot?.stopOk ?? null, budgetGuard: decision.reason });
       }
       cycle = await beginPaperCycle(now, { lockToken: lock });
       if (!cycle) { await releasePaperLock(lock).catch(() => {}); lock = null; return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null}); }
@@ -77,11 +104,11 @@ export default async function handler(request, response) {
     const state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
     state.ruleVersions = updateRuleVersions(state.ruleVersions, now).ruleVersions;
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
-    if (!scanDue(state, now)) {
+    if (!minuteTrigger && !scanDue(state, now)) {
       state.storageBudget = cycle.budget;
-      await commitPaperCycle(state, cycle, { schedulerSnapshot: schedulerSnapshotFor(state, now) }); lock = null;
+      await commitPaperCycle(state, cycle, { schedulerSnapshot: schedulerSnapshotFor(state, now, { minuteCheck }) }); lock = null;
       const contextRefresh = {status:'deferred_to_scan'};
-      return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok });
+      return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok, budget: paperBudgetStatus(cycle.budget, now), minuteCheck, stopOk: stopOkFor(state) });
     }
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
@@ -145,7 +172,11 @@ export default async function handler(request, response) {
     if (alerted.state.weeklyReportAt) next.weeklyReportAt = alerted.state.weeklyReportAt;
     next.alertDelivery = recordAlertDelivery(next.alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
     next.storageBudget = cycle.budget;
-    await commitPaperCycle(next, cycle, { schedulerSnapshot: schedulerSnapshotFor(next, evaluatedAt) }); lock = null;
+    const finalMinuteCheck = minuteTrigger
+      ? { ...(minuteCheck || { at: now, symbols: [], checked: 0 }), at: evaluatedAt, status: 'triggered', trigger: minuteTrigger.trigger, symbol: minuteTrigger.symbol, reason: minuteTrigger.reason }
+      : (minuteCheck || snapshot?.minuteCheck || null);
+    if (finalMinuteCheck) next.minuteCheck = finalMinuteCheck;
+    await commitPaperCycle(next, cycle, { schedulerSnapshot: schedulerSnapshotFor(next, evaluatedAt, { minuteCheck: finalMinuteCheck }) }); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.
     let contextRefresh = {status:'not_due',reason:'cached_attempt_is_recent'};
     if (!market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000) {
@@ -176,7 +207,7 @@ export default async function handler(request, response) {
       failedSources,sourceContextError:market.health.fetchErrors.context||null,ledgerWireBytes:storedPayloadBytes(next),storageBudget:cycle.budget,failedFrameCount:market.health.failedFrames.length,
       failedFrames:market.health.failedFrames.slice(0,30),durationMs:evaluatedAt-now
     }));
-    return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", trusted: trustedScheduler, liveTrading: next.tradingMode === "live", tradingMode: next.tradingMode === "live" ? "live" : "paper", liveStatus: live.status, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt) });
+    return response.status(200).json({ executionOk: true, status: market.health.ok ? "healthy" : "degraded", contextRefresh, ok: market.health.ok, mode: "paper", trusted: trustedScheduler, liveTrading: next.tradingMode === "live", tradingMode: next.tradingMode === "live" ? "live" : "paper", liveStatus: live.status, at: new Date(now).toISOString(), cadence: next.cadence, awaitingScheduler: Boolean(next.awaitingScheduler), dataHealthy: market.health.ok, health: market.health, startedAt: next.startedAt, endsAt: next.endsAt, pending: next.pending?.symbol || null, position: next.position?.symbol || null, reviewed: Boolean(next.reviewedAt), budget: paperBudgetStatus(cycle.budget, evaluatedAt), minuteCheck: finalMinuteCheck, stopOk: stopOkFor(next) });
   } catch (error) {
     console.error("paper_cron_failed", error);
     // Answer the minute scheduler with HTTP 200 even when this run failed.

@@ -7,16 +7,16 @@ const NOW = Date.parse("2026-12-22T12:00:00Z");
 const book = () => ({ day: { day: liveDayKey(NOW), baseEur: 50 }, week: { week: liveWeekKey(NOW), baseEur: 50 }, total: { baseEur: 50 }, trades: [] });
 const plan = (stop = 99.1) => ({ cash: 0, position: { allocation: 50, entry: 100, stop, target: 105 } });
 
-test("an all-in order with a tight stop is allowed; the stop-loss risk and the remaining budgets are shown", () => {
+test("the default safe limits cap the order at 25 euro and 50% of the free balance", () => {
   const preview = riskPreview({ state: { ...plan(99.1), live: book() }, caps: liveCaps({}), now: NOW, eurAvailable: 50 });
   assert.equal(preview.ok, true);
-  assert.equal(preview.orderEur, 49.87);
-  assert.equal(preview.feeEur, 0.12);
+  assert.equal(preview.orderEur, 25);
+  assert.equal(preview.feeEur, 0.06);
   assert.ok(preview.stopLossEur > 0 && preview.stopLossEur < 1);
   assert.ok(preview.stopLossPctVanSaldo > 0 && preview.stopLossPctVanSaldo < 2);
-  assert.equal(preview.inzetPctVanSaldo, 99.74);
+  assert.equal(preview.inzetPctVanSaldo, 50);
   assert.equal(preview.limits.riskPerTradeEur, 1);
-  assert.equal(preview.limits.exposureEur, 50);
+  assert.equal(preview.limits.exposureEur, 25);
   assert.deepEqual(preview.remaining, { dailyEur: 5, weeklyEur: 10, totalEur: 15 });
   assert.ok(preview.warnings.some(item => item.code === "large_order_warning"));
   assert.equal(preview.blockers.some(item => item.code === "risk_per_trade_exceeded"), false);
@@ -31,7 +31,7 @@ test("a wide stop, a strict own risk cap and a lower total exposure cap block th
   const strict = riskPreview({ state: { ...plan(99.1), live: book() }, caps: liveCaps({ LIVE_MAX_RISK_EUR: "0.3" }), now: NOW, eurAvailable: 50 });
   assert.ok(strict.blockers.some(item => item.code === "risk_per_trade_exceeded"));
 
-  const capped = riskPreview({ state: { ...plan(99.1), live: book() }, caps: liveCaps({ LIVE_MAX_EXPOSURE_PCT: "50" }), now: NOW, eurAvailable: 50 });
+  const capped = riskPreview({ state: { ...plan(99.1), live: book() }, caps: liveCaps({ LIVE_MAX_EXPOSURE_PCT: "50", LIVE_MAX_ORDER_EUR: "100" }), now: NOW, eurAvailable: 50, orderEur: 30 });
   assert.ok(capped.blockers.some(item => item.code === "exposure_exceeded"));
   assert.equal(capped.limits.exposureEur, 25);
 });

@@ -4,16 +4,21 @@ import { runExecutionPreflight } from "../lib/execution-preflight.js";
 import { initialLedger } from "../lib/paper.js";
 
 const NOW = Date.parse("2026-12-21T12:00:00Z");
+const DAY = 86400000;
+const HOUR = 3600000;
 const response = (body) => ({ ok: true, status: 200, json: async () => body });
-const readyState = () => ({ ...initialLedger(), tradingMode: "paper",
-  events: Array.from({ length: 10 }, (_, i) => ({ type: "closed", at: NOW - 10000 + i, symbol: "SOL", net: 0.1 + i * 0.01 })),
-  realized: 1.45, wins: 10, losses: 0,
+const dailyCandles = () => Array.from({ length: 9 }, (_, i) => [NOW - 8 * DAY + i * DAY, "100", "101", "99", "101", "10"]);
+const readyState = () => ({ ...initialLedger(), tradingMode: "paper", startedAt: NOW - 8 * DAY,
+  events: Array.from({ length: 30 }, (_, i) => ({ type: "closed", at: NOW - 8 * DAY + i * 6 * HOUR, symbol: "SOL", net: 0.1 + i * 0.01 })),
+  realized: 7.35, wins: 30, losses: 0,
   cadence: { ready: true, streak: 8, lastAt: NOW }, lastCheck: { ok: true, entryReady: true, checkedAt: NOW } });
 
 function fakeBitvavo(url, options = {}) {
   assert.equal(options.method, "GET", "preflight must never send a non-GET request");
   if (url.endsWith("/markets")) return response([{ market: "SOL-EUR", status: "trading", minOrderInQuoteAsset: "1", minOrderInBaseAsset: "0.01" }]);
   if (url.includes("/ticker/book?market=SOL-EUR")) return response({ bid: "100", ask: "100.2" });
+  if (url.includes("/candles?interval=1d")) return response(dailyCandles());
+  if (url.includes("/SOL-EUR/book?depth=25")) return response({ bids: [["99.9", "1000"]], asks: [["100.2", "1000"]] });
   if (url.endsWith("/time")) return response({ time: NOW - 250 });
   if (url.endsWith("/balance")) return response([{ symbol: "EUR", available: "5", inOrder: "0" }]);
   if (url.endsWith("/ordersOpen")) return response([]);
@@ -76,9 +81,9 @@ test("preflight reports a ready account and blocks too-small live orders or a sk
     env: { LIVE_TRADING_ENABLED: "1", BITVAVO_API_KEY: "k", BITVAVO_API_SECRET: "s" },
     now: NOW, storageConfigured: true, fetcher: fakeBitvavo });
   assert.equal(uncapped.realExecution.ready, true, JSON.stringify(uncapped.realExecution.blockers));
-  assert.equal(uncapped.realExecution.caps.maxOrderEur, null);
-  assert.equal(uncapped.realExecution.fees.maxOrderFeeEur, 0.0125);
-  assert.ok(uncapped.realExecution.checks.some((check) => check.code === "fees" && /vrije EUR-saldo/.test(check.detail)));
+  assert.equal(uncapped.realExecution.caps.maxOrderEur, 25);
+  assert.equal(uncapped.realExecution.fees.maxOrderFeeEur, 0.0625);
+  assert.ok(uncapped.realExecution.checks.some((check) => check.code === "fees" && /maximum/.test(check.detail)));
 
   const smallCap = await runExecutionPreflight({ state: readyState(), symbol: "SOL", env: { ...env, LIVE_MAX_ORDER_EUR: "0.5" },
     now: NOW, storageConfigured: true, fetcher: fakeBitvavo });

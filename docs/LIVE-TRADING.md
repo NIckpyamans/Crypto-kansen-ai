@@ -26,12 +26,13 @@ echte marktverkoop:
 2. Zodra het register een positie heeft, plaatst de live-laag één marktkoop met
    `amountQuote` = het aandeel van de papierinleg in het papiersaldo, toegepast
    op je vrije EUR-saldo min een kleine kostenmarge (0,25%). Zet de paperbot
-   alles in, dan gebruikt de live-order dus bijna je hele vrije saldo. Zet de
-   paperbot 80% in, dan gebruikt de live-order 80% van je vrije saldo. De
-   papierbot rekent met maximaal 2% risico per trade en een harde stop. De order
-   is daarnaast begrensd door `LIVE_MAX_ORDER_EUR` als je die instelt. Er is
-   geen vast plafond van €5. Heeft de papieren positie geen geldige stop onder
-   de instap, dan plaatst de live-laag geen koop.
+   alles in, dan gebruikt de live-order dus bijna je hele vrije saldo, maar
+   altijd binnen de standaardgrenzen van €25 per order en 50% totale inzet. Zet
+   de paperbot 80% in, dan gebruikt de live-order 80% van je vrije saldo binnen
+   die grenzen. De papierbot rekent met maximaal 2% risico per trade en een
+   harde stop. De eerste order is standaard begrensd tot €10 (`LIVE_CANARY_EUR`).
+   Heeft de papieren positie geen geldige stop onder de instap, dan plaatst de
+   live-laag geen koop.
 3. De werkelijke vulling (aantal, bedrag, kosten, order-id) staat in het
    live-log en in `state.live`. De paperposities en het paperregister worden
    **niet** herschreven; die blijven het beslissingsregister.
@@ -62,17 +63,16 @@ missen.
 | Minuutplanner | `cadence.ready: true` (zes opeenvolgende vertrouwde oproepen) |
 | Marktdata | laatste controle `entryReady: true` |
 | Proef | niet gepauzeerd, paperregister herkend |
-| Bewijs van winst | minstens 10 afgesloten papertrades in het huidige register én de onderkant van de 95%-band van het gemiddelde netto resultaat per trade ligt boven €0 (`profit_evidence_missing`) |
+| Bewijs van winst | minstens 30 afgesloten papertrades over minimaal 7 dagen in het huidige register, de onderkant van de 95%-band van het gemiddelde netto resultaat per trade ligt boven €0 en het paperrendement na kosten verslaat contant (0%), BTC en het mandje (`profit_evidence_missing`, `benchmark_unavailable`, `underperforms_cash`, `underperforms_btc`, `underperforms_basket`) |
 | Spread | hoogstens 0,3% op de gekozen markt |
 | Vorige stop | geen openstaande automatische stop (`manual_rearm_required`) |
 | Bitvavo-rekening | vrij EUR-saldo, geen open orders, en geen munten van dezelfde munt die de bot niet zelf kocht |
 | Bevestiging | de zin `ACTIEF HANDELEN` in het dashboard |
 
-Limieten (alle optioneel; standaard volgt de inzet de papierbot en je saldo):
+Limieten (veilige standaardwaarden staan in code; met een eigen variabele kun je ze aanpassen):
 
-- `LIVE_MAX_ORDER_EUR` — eigen maximum per marktkoop. Standaard niet ingesteld:
-  dan mag één order je hele vrije EUR-saldo gebruiken, min 0,25% kostenmarge.
-  Zet deze variabele alleen als je zelf een lager plafond wilt.
+- `LIVE_MAX_ORDER_EUR` — hard maximum per marktkoop, standaard €25. Een
+  ongeldige of lege waarde valt terug op €25.
 - `LIVE_DAILY_LOSS_EUR` — dagverliesplafond in euro op afgeronde live-trades.
   Standaard niet ingesteld; dan geldt `LIVE_DAILY_LOSS_PCT`.
 - `LIVE_DAILY_LOSS_PCT` — dagverliesplafond als percentage van je vrije
@@ -86,18 +86,19 @@ Limieten (alle optioneel; standaard volgt de inzet de papierbot en je saldo):
   bij de stop per trade, standaard 2% van je saldo (en optioneel een eigen
   bedrag). Een order die meer risico zou lopen wordt vóór verzending gestopt.
 - `LIVE_MAX_EXPOSURE_PCT` en `LIVE_MAX_EXPOSURE_EUR` — totale inzetgrens,
-  standaard 100% van je saldo (en optioneel een eigen bedrag).
+  standaard 50% van je vrije saldo (en optioneel een eigen bedrag).
 - `LIVE_MAX_CONSECUTIVE_LOSSES` — aantal verliezen op rij waarna een
   herstelpauze ingaat, standaard 3; `0` zet de reekspauze uit.
-- `LIVE_CANARY_EUR` — optionele kleine eerste order (in euro) zolang er nog
-  geen enkele live trade is afgesloten. Daarna vervalt de grens en geldt weer de
-  normale inzet. Zonder deze variabele is er geen canary-grens.
+- `LIVE_CANARY_EUR` — kleine eerste order in euro zolang er nog geen enkele
+  live trade is afgesloten, standaard €10. Zet `LIVE_CANARY_EUR=0` om de canary
+  bewust uit te schakelen; daarna geldt weer de normale inzet binnen de harde
+  grenzen.
 - `LIVE_MAX_SLIPPAGE_PCT` — maximaal toegestane slippage in het orderboek bij
   een koop, standaard 1%. Te weinig diepte of te veel slippage blokkeert de koop
   vóór verzending; een exit wordt nooit door deze controle geblokkeerd.
-- `LIVE_DEPTH_REQUIRED=1` — blokkeert een koop ook als het orderboek niet
-  leesbaar is. Zonder deze variabele gaat een koop bij een leesfout door en
-  staat de reden in het live-logboek.
+- `LIVE_DEPTH_REQUIRED` — staat standaard aan en blokkeert een koop als het
+  orderboek niet leesbaar is. Alleen `LIVE_DEPTH_REQUIRED=0` maakt ontbrekende
+  diepte optioneel; de reden staat dan in het live-logboek.
 
 ## Risico vooraf, meerlaags verliesplafond en herstelpauze
 
@@ -298,21 +299,23 @@ De orderlaag is offline getest tegen een nagebootste Bitvavo, nooit tegen de
 echte API. Doe de eerste keer dit:
 
 1. Zet een klein bedrag in EUR op Bitvavo (bijvoorbeeld €50) en ruim open orders op.
-2. Overweeg `LIVE_CANARY_EUR` naar een klein bedrag te zetten voor de eerste
-   echte order. Zet Actief aan en wacht op de eerste `live-buy` in het live-log.
-   Controleer in Bitvavo of de koop en de beschermende stoporder bestaan en of
-   de bedragen kloppen.
+2. De eerste echte order is standaard begrensd tot €10 (`LIVE_CANARY_EUR`) en
+   €25 per order (`LIVE_MAX_ORDER_EUR`). Zet Actief aan en wacht op de eerste
+   `live-buy` in het live-log. Controleer in Bitvavo of de koop en de
+   beschermende stoporder bestaan en of de bedragen kloppen. Houd de canary
+   aan tot minstens één volledige koop- en verkoopcyclus is afgesloten en
+   gecontroleerd.
 3. Controleer bij het sluiten de `live-sell`, de geannuleerde stop en het
    werkelijke resultaat.
 4. Stel daarna pas je eigen inzet in: standaard volgt de order de papierbot en
-   je vrije EUR-saldo. Met `LIVE_MAX_ORDER_EUR` kun je een lager plafond zetten
-   of het tijdelijk terugzetten.
+   je vrije EUR-saldo binnen €25 per order en 50% totale inzet. Met
+   `LIVE_MAX_ORDER_EUR` en `LIVE_MAX_EXPOSURE_PCT` kun je die grenzen aanpassen.
 
 ## Wat het bewust niet doet
 
 - Geen opnames, geen overdrachten, geen opzeggen van jouw orders.
 - Geen hefboom, margin, short of opties.
-- Geen echte handel zonder `LIVE_TRADING_ENABLED=1`, bewezen paperwinst (minstens 10 trades en 95%-band boven €0), spread onder 0,3% én de bevestigingszin.
+- Geen echte handel zonder `LIVE_TRADING_ENABLED=1`, bewezen paperwinst (minstens 30 trades over 7 dagen, 95%-band boven €0 en beter dan contant, BTC en het mandje), spread onder 0,3% én de bevestigingszin.
 - Geen meerdere liveposities. Limietorders bestaan alleen als papieren
   proefvariant en als kleine live proef met `LIVE_LIMIT_ENTRY=1`; de officiële
   paperbot en de standaard live-laag gebruiken marktorders.

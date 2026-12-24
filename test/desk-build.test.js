@@ -93,7 +93,7 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.live.caps.dailyLossPct, 0.1);
     assert.equal(desk.live.caps.weeklyLossPct, 0.2);
     assert.equal(desk.live.caps.totalLossPct, 0.3);
-    assert.equal(desk.live.caps.maxOrderEur, null);
+    assert.equal(desk.live.caps.maxOrderEur, 25);
     assert.equal(desk.live.budget.day.remainingEur, null);
     assert.equal(typeof desk.advice.blocker?.label, "string");
     assert.equal(typeof desk.advice.blocker?.fix, "string");

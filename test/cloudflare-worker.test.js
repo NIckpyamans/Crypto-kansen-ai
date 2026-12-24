@@ -51,6 +51,23 @@ test("the Worker alert posts the issue list to the configured webhook and stays 
   assert.equal(none.reason, "alert_channel_not_configured");
 });
 
+test("the Worker reports a scheduler conflict and can send alerts through ntfy", async () => {
+  const conflict = await runCheck(env, { now: NOW, fetcher: async () => response({ status: "scheduler_conflict", executionOk: true, trusted: true }) });
+  assert.ok(conflict.issues.some((issue) => issue.code === "scheduler_conflict"));
+  let posted = null;
+  const fetcher = async (url, init) => {
+    posted = { url, init };
+    return { ok: true, status: 200 };
+  };
+  const result = await runCheck(env, { now: NOW, fetcher: async () => response(healthy({ budget: { percent: 85, level: "warn" } })) });
+  const sent = await sendAlert({ NTFY_TOPIC: "test-topic" }, result, { now: NOW, fetcher });
+  assert.equal(sent.sent, true);
+  assert.deepEqual(sent.channels, ["ntfy"]);
+  assert.equal(posted.url, "https://ntfy.sh/test-topic");
+  assert.match(String(posted.init.body), /80%|85%|budget/i);
+  assert.equal(posted.init.headers.Priority, "high");
+});
+
 test("missing Worker configuration is an explicit issue instead of a silent success", async () => {
   const result = await runCheck({}, { now: NOW, fetcher: async () => { throw Error("no network expected"); } });
   assert.equal(result.ok, false);

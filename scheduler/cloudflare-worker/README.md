@@ -1,8 +1,9 @@
 # Minuutplanner via Cloudflare Workers
 
-Alternatief voor cron-job.org. Een Cron Trigger roept elke minuut de beveiligde
-`GET /api/cron` aan met `Authorization: Bearer <CRON_SECRET>` en
-`X-Paper-Scheduler: 1`. De Worker bewaart niets en kan geen orders plaatsen.
+De actieve minuutplanner. Een Cron Trigger roept elke minuut de beveiligde
+`GET /api/cron` aan met `Authorization: Bearer <CRON_SECRET>`,
+`X-Paper-Scheduler: 1` en `X-Paper-Scheduler-Id: cloudflare-worker`. De Worker
+bewaart niets en kan geen orders plaatsen.
 
 ## Waarom
 
@@ -18,9 +19,10 @@ dagelijkse opslagbudget en een scan schrijft het volledige paperregister.
 3. `npx wrangler login` (opent een browser; niet mogelijk in de cloud-chat).
 4. `npx wrangler secret put CRON_SECRET` — plak dezelfde waarde als in Vercel.
 5. `APP_URL` in `wrangler.toml` controleren.
-6. Optioneel een meldingskanaal instellen: `npx wrangler secret put ALERT_WEBHOOK_URL`
-   (en eventueel `ALERT_WEBHOOK_TOKEN`). Zonder webhook logt de Worker alleen;
-   hij meldt dan niet extern. Het webhookadres moet https zijn.
+6. Stel een meldingskanaal in voor planner en budget: `npx wrangler secret put NTFY_TOPIC`
+   (gratis telefoonpush via ntfy; optioneel `NTFY_SERVER`) of
+   `npx wrangler secret put ALERT_WEBHOOK_URL` (en eventueel `ALERT_WEBHOOK_TOKEN`).
+   Zonder kanaal logt de Worker alleen en meldt hij niet extern.
 7. `npx wrangler deploy`
 8. Cloudflare-dashboard → Workers → `crypto-kansen-ai-scheduler` → Triggers:
    de cron `* * * * *` moet actief staan.
@@ -35,7 +37,8 @@ de webhook bij:
 - `executionOk:false`, cronfout of status `error`/`unconfigured`;
 - een ontbrekende paperstop of beschermende live stop (`stop_missing`);
 - een paperbudget van 80% of meer (`budget_warning` / `budget_critical`) of
-  een scan die op de budgetreserve wacht (`budget_guard`).
+  een scan die op de budgetreserve wacht (`budget_guard`);
+- een tweede planner die de cron probeert aan te sturen (`scheduler_conflict`).
 
 Dezelfde issues blijven met een korte cooldown (standaard 15 minuten,
 `ALERT_COOLDOWN_SECONDS`) binnen, zodat één storing niet elke minuut een
@@ -52,13 +55,25 @@ nieuwe melding geeft.
 
 - `npm test` controleert de Worker-logica zonder Cloudflare-account.
 - Gebruik in het dashboard de bestaande **testmelding** om het gekozen
-  webhook- of e-mailkanaal te testen. De Worker gebruikt `ALERT_WEBHOOK_URL`;
-  de app gebruikt dezelfde webhook of e-mailinstellingen uit `docs/LIVE-TRADING.md`.
+  webhook-, e-mail- of ntfy-kanaal te testen. De Worker gebruikt
+  `ALERT_WEBHOOK_URL` en/of `NTFY_TOPIC`; de app gebruikt dezelfde instellingen
+  uit `docs/LIVE-TRADING.md`. Test ook één kunstmatige storing, bijvoorbeeld een
+  tijdelijk verkeerd `CRON_SECRET` in de Worker, en bevestig dat de melding
+  aankomt.
 
 ## Uitval of wisselen
 
-Zet de cron-job.org-taak uit voordat je deze Worker activeert, en omgekeerd.
-Beide tegelijk laat het aantal minuutoproepen verdubbelen en dat past niet in
-het dagelijkse opslagbudget van het paperregister. Na een wissel bouwt de app
-opnieuw zes opeenvolgende vertrouwde minuutoproepen op voordat nieuwe fictieve
-instappen zijn toegestaan.
+De app accepteert standaard alleen `X-Paper-Scheduler-Id: cloudflare-worker`.
+Een oproep van cron-job.org zonder die header krijgt `scheduler_conflict` en
+schrijft geen hartslag. Zo kan er maar één planner actief zijn.
+
+Wil je toch naar cron-job.org wisselen:
+
+1. Zet de Worker-cron in Cloudflare uit.
+2. Zet in Vercel `PAPER_SCHEDULER_ID` op `cron-job.org`.
+3. Voeg in cron-job.org de header `X-Paper-Scheduler-Id: cron-job.org` toe
+   naast `Authorization` en `X-Paper-Scheduler: 1`.
+4. Controleer zes opeenvolgende vertrouwde minuutoproepen en één scan.
+
+Na een wissel bouwt de app opnieuw zes opeenvolgende vertrouwde minuutoproepen
+op voordat nieuwe fictieve instappen zijn toegestaan.

@@ -2,7 +2,8 @@
 // check. Runs in the owner's own Cloudflare account as a Cron Trigger. It only
 // calls the secured owner endpoint and, when configured, an alert webhook; it
 // holds no ledger, no order access and no market data.
-// Secrets: CRON_SECRET, optional ALERT_WEBHOOK_URL / ALERT_WEBHOOK_TOKEN.
+// Secrets: CRON_SECRET, optional ALERT_WEBHOOK_URL / ALERT_WEBHOOK_TOKEN or
+// NTFY_TOPIC (optional NTFY_SERVER).
 // Vars: APP_URL, optional ALERT_COOLDOWN_SECONDS.
 
 const HEARTBEAT_STALE_MS = 3 * 60 * 1000;
@@ -24,6 +25,7 @@ async function runCheck(env, { fetcher = fetch, now = Date.now() } = {}) {
       headers: {
         Authorization: "Bearer " + env.CRON_SECRET,
         "X-Paper-Scheduler": "1",
+        "X-Paper-Scheduler-Id": "cloudflare-worker",
         Accept: "application/json"
       },
       signal: controller.signal,
@@ -39,6 +41,7 @@ async function runCheck(env, { fetcher = fetch, now = Date.now() } = {}) {
     if (body?.error) issues.push({ code: "cron_error", message: `Cronfout: ${String(body.error)}${body.message ? " — " + String(body.message).slice(0, 180) : ""}.` });
     if (body && body.trusted === false) issues.push({ code: "untrusted", message: "De planner gebruikt een ongeldig CRON_SECRET; de hartslag wordt niet bijgewerkt." });
     if (body && body.executionOk === false) issues.push({ code: "execution_failed", message: "De croncontrole meldt executionOk:false." });
+    if (body && body.status === "scheduler_conflict") issues.push({ code: "scheduler_conflict", message: "Een andere minuutplanner probeert de cron aan te sturen; deze oproep is geweigerd." });
     if (body && (body.status === "error" || body.status === "unconfigured")) issues.push({ code: `status_${body.status}`, message: `Cronstatus is ${body.status}.` });
     if (body && body.stopOk === false) issues.push({ code: "stop_missing", message: "Een open positie mist een geldige paperstop of beschermende live stop." });
     const lastAt = Number(body?.cadence?.lastAt);
@@ -83,27 +86,60 @@ async function claimCooldown(env, key, now, cooldownSeconds) {
   }
 }
 
+function cleanNtfyTopic(value) {
+  const topic = String(value || "").trim();
+  return /^[A-Za-z0-9_-]{3,64}$/.test(topic) ? topic : "";
+}
+
+function cleanNtfyServer(value) {
+  const server = String(value || "").trim().replace(/\/+$/, "");
+  return /^https:\/\//i.test(server) ? server : "https://ntfy.sh";
+}
+
 export async function sendAlert(env, result, { fetcher = fetch, now = Date.now() } = {}) {
   if (!result?.issues?.length) return { sent: false, reason: "no_issues" };
-  if (!env.ALERT_WEBHOOK_URL) return { sent: false, reason: "alert_channel_not_configured" };
+  const webhook = /^https:\/\//i.test(String(env.ALERT_WEBHOOK_URL || "").trim()) ? String(env.ALERT_WEBHOOK_URL).trim() : "";
+  const ntfyTopic = cleanNtfyTopic(env.NTFY_TOPIC);
+  if (!webhook && !ntfyTopic) return { sent: false, reason: "alert_channel_not_configured" };
   const cooldown = Math.max(60, Math.floor(Number(env.ALERT_COOLDOWN_SECONDS) || DEFAULT_COOLDOWN_SECONDS));
   if (!(await claimCooldown(env, issueKey(result.issues), now, cooldown))) return { sent: false, reason: "deduplicated" };
-  const headers = { "Content-Type": "application/json", Accept: "application/json" };
-  if (env.ALERT_WEBHOOK_TOKEN) headers.Authorization = "Bearer " + env.ALERT_WEBHOOK_TOKEN;
+  const text = `Crypto Kansen AI waarschuwing: ${result.issues.map((issue) => issue.message || issue.code).join(" | ")}`;
   const payload = {
     source: "crypto-kansen-ai-worker", at: new Date(now).toISOString(),
     issues: result.issues, executionOk: result.executionOk ?? null, trusted: result.trusted ?? null,
     cronStatus: result.cronStatus ?? null, budget: result.budget ?? null, stopOk: result.stopOk ?? null,
     cadence: result.cadence ? { lastAt: result.cadence.lastAt ?? null, ready: Boolean(result.cadence.ready) } : null,
-    text: `Crypto Kansen AI waarschuwing: ${result.issues.map((issue) => issue.message || issue.code).join(" | ")}`
+    text
   };
-  try {
-    const response = await fetcher(env.ALERT_WEBHOOK_URL, { method: "POST", headers, body: JSON.stringify(payload) });
-    if (!response?.ok) return { sent: false, reason: `webhook_http_${response?.status || "unknown"}` };
-    return { sent: true, at: now };
-  } catch (error) {
-    return { sent: false, reason: `webhook_failed:${String(error?.message || error).slice(0, 120)}` };
+  const channels = [];
+  const failed = [];
+  if (webhook) {
+    try {
+      const headers = { "Content-Type": "application/json", Accept: "application/json" };
+      if (env.ALERT_WEBHOOK_TOKEN) headers.Authorization = "Bearer " + env.ALERT_WEBHOOK_TOKEN;
+      const response = await fetcher(webhook, { method: "POST", headers, body: JSON.stringify(payload) });
+      if (response?.ok) channels.push("webhook");
+      else failed.push(`webhook_http_${response?.status || "unknown"}`);
+    } catch (error) {
+      failed.push(`webhook_failed:${String(error?.message || error).slice(0, 120)}`);
+    }
   }
+  if (ntfyTopic) {
+    try {
+      const response = await fetcher(`${cleanNtfyServer(env.NTFY_SERVER)}/${encodeURIComponent(ntfyTopic)}`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Title": "Crypto Kansen AI",
+          "Priority": "high", "Tags": "bell" },
+        body: `${text}\n\n${new Date(now).toISOString()}`
+      });
+      if (response?.ok) channels.push("ntfy");
+      else failed.push(`ntfy_http_${response?.status || "unknown"}`);
+    } catch (error) {
+      failed.push(`ntfy_failed:${String(error?.message || error).slice(0, 120)}`);
+    }
+  }
+  if (channels.length) return { sent: true, at: now, channels };
+  return { sent: false, reason: failed[0] || "alert_failed" };
 }
 
 export default {

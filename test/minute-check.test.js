@@ -33,6 +33,18 @@ test("a minute watch triggers only on stop, target, timeout, pending boundary or
   assert.equal(evaluateMinuteWatch({ watch: liveOnly, quotes: {}, now: NOW }).trigger, "live_exit_pending");
 });
 
+test("the minute watch includes open REGIE positions and triggers on their stop, target or 72 hours", () => {
+  const regie = [{ symbol: "ADA", stop: 0.45, target: 0.55, openedAt: NOW - 1000 }];
+  const watch = buildWatch({ regieWatch: regie });
+  assert.equal(watch.regie.length, 1);
+  assert.deepEqual(watchSymbols(watch), ["ADA"]);
+  const stopped = evaluateMinuteWatch({ watch, quotes: { ADA: { bid: 0.44, ask: 0.445 } }, now: NOW });
+  assert.equal(stopped.trigger, "regie_stop");
+  assert.equal(stopped.scope, "regie");
+  assert.equal(evaluateMinuteWatch({ watch, quotes: { ADA: { bid: 0.56, ask: 0.565 } }, now: NOW }).trigger, "regie_target");
+  assert.equal(evaluateMinuteWatch({ watch, quotes: { ADA: { bid: 0.5, ask: 0.505 } }, now: NOW + 73 * 3600000 }).trigger, "regie_timeout");
+});
+
 test("the minute watch reads one public ticker list and returns a compact check result", async () => {
   let calls = 0;
   const fetcher = async (url, init) => {

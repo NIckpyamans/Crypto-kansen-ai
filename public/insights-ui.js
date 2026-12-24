@@ -124,25 +124,33 @@ function trialsHtml(data) {
 
 function opsHtml(ops) {
   if (!ops) return '<p class="shadow-note">Bewaking nog niet beschikbaar.</p>';
-  const storage = ops.storage || {}, alerts = ops.alerts || {};
+  const storage = ops.storage || {}, alerts = ops.alerts || {}, background = ops.background || null;
+  const forecast = storage.forecast || null;
   const budgetRows = (storage.rows || []).map((row) => `<p class="shadow-note"><b>${esc(row.label)}</b> · ${pctFmt(row.percentBytes)} bytes (${Math.round(row.usedBytes / 1024)} kB van ${Math.round(row.limitBytes / 1024)} kB)${Number.isFinite(row.percentCommands) ? ` · ${pctFmt(row.percentCommands)} opdrachten` : ""} · status ${esc(row.status)}</p>`).join("");
   const retention = (storage.retention || []).map((row) => `${row.key}: ${row.fields.map((field) => `${field.field} ≤ ${field.max}`).join(", ")}`).join(" · ");
   const history = (alerts.history || []).map((row) => `<p class="shadow-note">${when(row.at)} · ${row.sent} verzonden · ${row.failed} mislukt · ${row.items} meldingen${row.error ? ` · ${esc(row.error)}` : ""}</p>`).join("");
   const dead = (alerts.deadLetters || []).map((row) => `<p class="shadow-note negative">${when(row.at)} · ${esc(row.channel || "kanaal")} · ${row.attempts || 0} pogingen · ${row.count || 0} meldingen${row.items?.[0]?.title ? ` · ${esc(row.items[0].title)}` : ""}${row.error ? ` · ${esc(row.error)}` : ""}</p>`).join("");
+  const backgroundHtml = background ? `<p class="shadow-note ${background.ok && !background.failed && !background.pending ? "" : "negative"}">Laatste ronde ${when(background.at)} · ${background.ok ? "gelukt" : "mislukt"}${background.ageMs !== null && background.ageMs !== undefined ? ` · ${Math.round(background.ageMs / 60000)} min geleden` : ""}${background.adviceSource ? ` · advies: ${esc(background.adviceSource)}` : ""}</p>
+    <p class="shadow-note">${background.opened} gekocht · ${background.closed} verkocht · ${background.added} nieuw gemeld · ${background.pending || 0} wacht op verzending${background.pushed?.length ? ` · verzonden via ${esc(background.pushed.join(", "))}` : ""}${background.failed ? ` · ${background.failed} kanaal${background.failed === 1 ? "" : "en"} mislukt` : ""}</p>
+    ${background.error ? `<p class="shadow-note negative">Fout: ${esc(background.error)}</p>` : ""}`
+    : '<p class="shadow-note">Nog geen achtergrondronde vastgelegd.</p>';
   return `<div class="shadow-exec-grid">
     <div class="shadow-panel"><div class="shadow-panel-head"><strong>Opslagbudget</strong><small>${esc(storage.status || "onbekend")}</small></div>
       ${budgetRows || '<p class="shadow-note">Nog geen budgetmeting.</p>'}
+      ${forecast ? `<p class="shadow-note">Verwacht einde dag ${forecast.projectedPercent === null ? "onbekend" : `${esc(forecast.projectedPercent)}%`} op basis van ${esc(forecast.basis || "huidig verbruik")}${forecast.projectedExhaustedAt ? ` · grens verwacht rond ${when(forecast.projectedExhaustedAt)}` : ""}.</p>` : ""}
       <p class="shadow-note">${esc(storage.note || "")}</p>
       <p class="shadow-note">Automatische grenzen — ${esc(retention || "geen")}</p></div>
     <div class="shadow-panel"><div class="shadow-panel-head"><strong>Meldingsaflevering</strong><small>${esc(alerts.status || "onbekend")}</small></div>
       <p class="shadow-note">${esc(alerts.note || "")}</p>
-      <p class="shadow-note">Kanalen: webhook ${alerts.channels?.webhook ? "aan" : "uit"} · e-mail ${alerts.channels?.email ? "aan" : "uit"} · laatste succes ${when(alerts.lastSuccessAt)} · opeenvolgende fouten ${alerts.consecutiveFailures || 0}</p>
+      <p class="shadow-note">Kanalen: webhook ${alerts.channels?.webhook ? "aan" : "uit"} · e-mail ${alerts.channels?.email ? "aan" : "uit"} · telefoon-push ${alerts.channels?.ntfy ? "aan" : "uit"} · laatste succes ${when(alerts.lastSuccessAt)} · opeenvolgende fouten ${alerts.consecutiveFailures || 0}</p>
       ${alerts.lastFailure ? `<p class="shadow-note negative">Laatste fout ${when(alerts.lastFailure.at)} · ${esc(alerts.lastFailure.channel || "")}: ${esc(alerts.lastFailure.error || "")}</p>` : ""}
       <button type="button" id="ops-test-alert"${opsTest.busy ? " disabled" : ""}>${opsTest.busy ? "Test loopt…" : "Testmelding sturen"}</button>
       <p id="ops-test-status" class="shadow-note ${opsTest.tone}" role="status">${esc(opsTest.text)}</p>
       <h4>Definitief mislukte meldingen</h4>
       ${dead || '<p class="shadow-note">Geen definitief mislukte meldingen.</p>'}
       ${history || '<p class="shadow-note">Nog geen afleverpogingen vastgelegd.</p>'}</div>
+    <div class="shadow-panel"><div class="shadow-panel-head"><strong>Achtergrond-REGIE</strong><small>${background ? background.ok && !background.failed && !background.pending ? "gezond" : "aandacht" : "onbekend"}</small></div>
+      ${backgroundHtml}</div>
   </div>`;
 }
 
@@ -169,8 +177,8 @@ document.addEventListener("click", async (event) => {
       body: JSON.stringify({ action: "test_alert" }) });
     const data = await response.json().catch(() => ({}));
     const status = data?.action?.status;
-    if (status === "sent") { opsTest.text = "Testmelding verzonden."; opsTest.tone = "positive"; }
-    else if (status === "no_channels") { opsTest.text = "Geen webhook of e-mail ingesteld; er is niets verstuurd."; opsTest.tone = "warning"; }
+    if (status === "sent") { opsTest.text = data?.action?.sent?.length ? "Testmelding verzonden via " + data.action.sent.map((row) => row.channel).join(", ") + "." : "Testmelding verzonden."; opsTest.tone = "positive"; }
+    else if (status === "no_channels") { opsTest.text = "Geen webhook, e-mail of telefoon-push ingesteld; er is niets verstuurd."; opsTest.tone = "warning"; }
     else { opsTest.text = "Testmelding mislukt" + (data?.action?.failed?.[0]?.error ? `: ${data.action.failed[0].error}` : "."); opsTest.tone = "negative"; }
   } catch (error) { opsTest.text = "Testmelding mislukt: " + (error?.message || "onbekende fout"); opsTest.tone = "negative"; }
   opsTest.busy = false;

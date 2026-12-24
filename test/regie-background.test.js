@@ -83,7 +83,8 @@ test("background REGIE buys and sells with the exact desk advice and pushes both
   assert.equal(opened.delivery.sent[0].channel, "ntfy");
   assert.equal(opened.portfolio.positions.length, 1);
   assert.equal(opened.portfolio.positions[0].symbol, "SOL", "the desk advice is used, not the confirmed ADA candidate");
-  assert.deepEqual(store.writes, ["regie-portfolio", "agent-notifications"]);
+  assert.deepEqual(store.writes, ["regie-portfolio", "agent-notifications", "regie-portfolio"]);
+  assert.equal(opened.pending, 0, "a delivered alert leaves no pending queue");
   assert.equal(pushes.length, 1);
   assert.match(pushes[0].url, /\/regie-test-topic$/);
   assert.match(String(pushes[0].init.body), /REGIE kocht fictief SOL\/EUR/);
@@ -177,6 +178,39 @@ test("background REGIE keeps the paperbot state and advance when a source read f
     read: async () => { throw Error("persistent_store_daily_budget_exhausted"); },
     write: async () => {}, deliver: async () => ({ sent: [], failed: [], channels: {} })
   }), /persistent_store_daily_budget_exhausted/);
+});
+
+test("a failed REGIE push stays in the durable queue and retries without duplicating the archive", async () => {
+  const seeded = updateNotifications(null, { ledger: { events: [] }, now: NOW - 60000 }).notifications;
+  const store = memoryStore({
+    "agent-notifications": seeded,
+    "agent-advice": deskAdviceLog({ at: NOW - 60000, selected: "SOL", verdict: "KOOP", symbol: "SOL",
+      buyAdvices: [{ symbol: "SOL", advice: "KOOP", score: 72, levels: { stop: 99.1, target: 105 } }], sellAdvices: [] })
+  });
+  let calls = 0;
+  const fetcher = async () => { calls += 1; return { ok: calls > 1, status: calls > 1 ? 200 : 503 }; };
+  const market = { candidates: [], quotes: { SOL: { bid: 99.8, ask: 99.9 } } };
+  const run = (now) => updateBackgroundRegie({
+    market, ledger: readyLedger(), now, entryAllowed: true,
+    env: { NTFY_TOPIC: "regie-test-topic" }, fetcher,
+    readMany: store.readMany, write: store.write, retryDelaysMs: [0]
+  });
+  const failed = await run(NOW);
+  assert.equal(failed.added, 1);
+  assert.equal(failed.pending, 1);
+  assert.equal(failed.delivery.failed.length, 1);
+  assert.equal(failed.portfolio.pendingAlerts.length, 1);
+  assert.equal(store.db.get("agent-notifications").items.filter((item) => item.kind === "regie_buy").length, 1);
+
+  const retried = await run(NOW + 30000);
+  assert.equal(retried.changed, false, "the retry does not create a new trade");
+  assert.equal(retried.added, 0, "the archive already contains the alert");
+  assert.equal(retried.delivered, 1);
+  assert.equal(retried.delivery.sent[0].channel, "ntfy");
+  assert.equal(retried.pending, 0);
+  assert.equal(retried.portfolio.pendingAlerts.length, 0);
+  assert.equal(calls, 2, "the failed push is sent again on the next background run");
+  assert.equal(store.db.get("agent-notifications").items.filter((item) => item.kind === "regie_buy").length, 1);
 });
 
 test("regieOnly notifications leave other desk signatures and baselines untouched", () => {

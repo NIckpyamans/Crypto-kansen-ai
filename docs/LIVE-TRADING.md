@@ -189,8 +189,13 @@ Zonder instellingen gebeurt er niets.
 
 Een mislukte verzending wordt in de uitvoeringsstatus gemeld maar blokkeert de
 papiercontrole nooit. Elke melding wordt tot drie keer geprobeerd (direct, na
-300 ms en na 900 ms); pas daarna telt hij als mislukt. Definitief mislukte
-meldingen komen in een dead-letteroverzicht (maximaal 10) in de kaart Bewaking.
+300 ms en na 900 ms); pas daarna telt hij als mislukt. REGIE-meldingen blijven
+in een kleine wachtrij in de proefportefeuille staan en worden bij de volgende
+achtergrondronde opnieuw verstuurd zonder dubbele melding in het archief.
+Definitief mislukte meldingen komen in een dead-letteroverzicht (maximaal 10)
+in de kaart Bewaking. De kaart toont ook de laatste achtergrondronde van REGIE,
+het aantal wachtende meldingen en een schatting van het budget aan het einde van
+de dag.
 Met de knop **Testmelding sturen** of `POST /api/mode` met
 `{"action":"test_alert"}` (alleen eigenaar) test je de ingestelde kanalen;
 zonder kanaal meldt de route `no_channels`. Naast de bestaande soorten gaan ook

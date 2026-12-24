@@ -6,7 +6,7 @@ import { budgetMock } from "./budget-mock.js";
 export const STATE_KEY = "crypto-kansen-ai:paper-state:v2";
 const LOCK_KEY = STATE_KEY + ":lock";
 const REQUEST_CONTEXT = Symbol.for("@vercel/request-context");
-const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "test" };
+const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "test", PAPER_SCHEDULER_ID: "cloudflare-worker" };
 
 const json = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
 
@@ -78,10 +78,12 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
     await handler({ method: "GET", headers }, response);
     return { code, body };
   };
-  const run = () => request({ authorization: "Bearer test", "x-paper-scheduler": "1" });
+  const run = () => request({ authorization: "Bearer test", "x-paper-scheduler": "1",
+    "x-paper-scheduler-id": "cloudflare-worker" });
+  const runWith = (headers = {}) => request({ authorization: "Bearer test", "x-paper-scheduler": "1", ...headers });
   const runFallback = () => request({ authorization: "Bearer test" });
   try {
-    return await fn({ run, runFallback, hookCalls, done, db, hasPending: () => Boolean(pending) });
+    return await fn({ run, runWith, runFallback, hookCalls, done, db, hasPending: () => Boolean(pending) });
   } finally {
     await done();
     globalThis.fetch = previous.fetch;

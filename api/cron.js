@@ -9,6 +9,7 @@ import { updateLiveDryRun } from "../lib/live-dry-run.js";
 import { auditOrderJournal } from "../lib/order-journal-audit.js";
 import { deliverCronAlerts } from "../lib/alert-delivery.js";
 import { REGIE_BACKGROUND_INTERVAL_MS, updateBackgroundRegie } from "../lib/regie-background.js";
+import { normalizeRegiePortfolio } from "../lib/regie-portfolio.js";
 import { collectMarket } from "../lib/market.js";
 import { updateVolatilityBrake } from "../lib/volatility-brake.js";
 import { updateDecisionEvidence } from "../lib/decision-evidence.js";
@@ -27,9 +28,14 @@ import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
 import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
-import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes } from "../lib/store.js";
+import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, readSource, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes } from "../lib/store.js";
 import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
-import { runMinuteWatch } from "../lib/minute-check.js";
+import { regieWatchFor, runMinuteWatch } from "../lib/minute-check.js";
+
+const cleanSchedulerId = (value) => {
+  const id = String(value || "").trim().toLowerCase();
+  return /^[a-z0-9._-]{2,40}$/.test(id) ? id : "unknown";
+};
 
 export default async function handler(request, response) {
   if (!requirePaperCheck(request, response)) return;
@@ -50,6 +56,17 @@ export default async function handler(request, response) {
     const schedulerRequest = request.headers?.['x-paper-scheduler'] === '1';
     if (schedulerRequest && !trustedScheduler) {
       console.warn('paper_scheduler_untrusted', JSON.stringify({ at: new Date(now).toISOString(), reason: 'cron_secret_mismatch' }));
+    }
+    if (schedulerRequest && trustedScheduler) {
+      const expectedScheduler = cleanSchedulerId(process.env.PAPER_SCHEDULER_ID || "cloudflare-worker");
+      const receivedScheduler = cleanSchedulerId(request.headers?.['x-paper-scheduler-id']);
+      if (receivedScheduler !== expectedScheduler) {
+        console.warn('paper_scheduler_conflict', JSON.stringify({ at: new Date(now).toISOString(),
+          expected: expectedScheduler, received: receivedScheduler }));
+        return response.status(200).json({ executionOk: true, status: 'scheduler_conflict', mode: 'paper',
+          trusted: true, liveTrading: false, skipped: true, at: new Date(now).toISOString(),
+          error: 'scheduler_conflict', message: `Alleen ${expectedScheduler} mag de minuutplanner aansturen.` });
+      }
     }
     let cycle;
     let snapshot = null;
@@ -78,7 +95,8 @@ export default async function handler(request, response) {
           lock = null;
           return response.status(200).json({ executionOk: true, status: snapshot.lastCheckOk ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true, contextRefresh: {status:'deferred_to_scan'}, cadence: beat.cadence, awaitingScheduler: Boolean(beat.awaitingScheduler), dataHealthy: snapshot.lastCheckOk, budget, minuteCheck, stopOk: snapshot.stopOk ?? null });
         }
-        minuteTrigger = { at: now, trigger: minute.trigger, symbol: minute.symbol || null, reason: minute.reason || null };
+        minuteTrigger = { at: now, trigger: minute.trigger, symbol: minute.symbol || null, reason: minute.reason || null,
+          regie: minute.scope === "regie" || String(minute.trigger || "").startsWith("regie_") };
         console.info('paper_minute_watch_trigger', JSON.stringify(minuteTrigger));
       }
       // Bewaak de reserve voor minuut-hartslagen en een nooduitstap. Een
@@ -114,9 +132,10 @@ export default async function handler(request, response) {
     const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
     const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
     const trialSymbols = [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial), ...scaleOutTrialTrackedSymbols(state.scaleOutTrial)];
+    const regieSymbols = (Array.isArray(state.regieWatch) ? state.regieWatch : []).map((row) => row?.symbol).filter(Boolean);
     const trialsNeedMarket = limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial) || scaleOutTrialNeedsMarket(state.scaleOutTrial);
     const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios) && !trialsNeedMarket;
-    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...shadowSymbols, ...trialSymbols].filter(Boolean),
+    const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...regieSymbols, ...shadowSymbols, ...trialSymbols].filter(Boolean),
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
@@ -139,20 +158,42 @@ export default async function handler(request, response) {
     next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed });
     // Fictieve REGIE-oefenportefeuille draait op de achtergrond, ook zonder
     // open dashboard. Elke 15 minuten houdt de bronnenleesbudget-rem ingebouwd;
-    // een lees- of budgetfout blokkeert de papercyclus nooit.
-    if (!Number.isFinite(next.regieBackgroundAt) || evaluatedAt - next.regieBackgroundAt >= REGIE_BACKGROUND_INTERVAL_MS) {
+    // een grens uit de minuutcontrole forceert meteen een uitstapcontrole.
+    let regieAlertRecord = null;
+    const regieUrgent = minuteTrigger?.regie === true;
+    if (regieUrgent || !Number.isFinite(next.regieBackgroundAt) || evaluatedAt - next.regieBackgroundAt >= REGIE_BACKGROUND_INTERVAL_MS) {
       try {
-        const regie = await updateBackgroundRegie({ market, ledger: next, now: evaluatedAt, entryAllowed, env: process.env, fetcher: fetch });
+        const regie = await updateBackgroundRegie({ market, ledger: next, now: evaluatedAt,
+          entryAllowed: entryAllowed && !regieUrgent, env: process.env, fetcher: fetch });
         next.regieBackgroundAt = evaluatedAt;
-        if (regie.changed || regie.events || regie.added) {
+        next.regieWatch = regieWatchFor(regie.portfolio?.positions || []);
+        next.regieBackground = { at: evaluatedAt, ok: true,
+          adviceSource: regie.adviceSource || null, adviceVerdict: regie.adviceVerdict || null,
+          changed: Boolean(regie.changed), opened: regie.openedCount ?? (regie.opened ? 1 : 0),
+          closed: regie.closedCount ?? (regie.closed ? 1 : 0),
+          events: regie.events || 0, added: regie.added || 0, pending: regie.pending || 0,
+          failed: regie.delivery?.failed?.length || 0,
+          pushed: regie.delivery?.sent?.map((row) => row.channel) || [] };
+        if (regie.delivery) regieAlertRecord = { delivery: regie.delivery, items: regie.deliveredItems || regie.addedItems || [] };
+        if (regie.changed || regie.events || regie.added || regie.delivery?.failed?.length) {
           console.info("regie_background", JSON.stringify({ at: evaluatedAt, changed: regie.changed,
             adviceSource: regie.adviceSource || null, opened: regie.opened, closed: regie.closed,
-            events: regie.events, added: regie.added,
-            pushed: regie.delivery?.sent?.map((row) => row.channel) || [] }));
+            events: regie.events, added: regie.added, pending: regie.pending || 0,
+            pushed: regie.delivery?.sent?.map((row) => row.channel) || [],
+            failed: regie.delivery?.failed?.length || 0 }));
         }
       } catch (error) {
+        next.regieBackground = { at: evaluatedAt, ok: false, error: String(error?.message || "unknown").slice(0, 120) };
         console.warn("regie_background_failed", JSON.stringify({ at: evaluatedAt, error: String(error?.message || "unknown").slice(0, 120) }));
       }
+    } else {
+      // De dashboarddesk kan intussen een REGIE-trade hebben gedaan. Lees de
+      // actuele portefeuille daarom bij elke volledige scan, ook als de
+      // achtergrondronde nog niet aan de beurt is.
+      try {
+        const currentRegie = normalizeRegiePortfolio(await readSource("regie-portfolio"));
+        next.regieWatch = regieWatchFor(currentRegie.positions);
+      } catch { /* behoud de laatst bekende compacte watch */ }
     }
     // Uitvoeringsproef, orderquarantaine en de live-spiegelmodus draaien vóór
     // de echte livehandel. De dry-run verstuurt nooit een order.
@@ -185,11 +226,15 @@ export default async function handler(request, response) {
     }
     // Optional external delivery (webhook or e-mail) for urgent live events.
     // Never throws and never blocks the paper cycle; alertState rides along.
+    next.storageBudget = cycle.budget;
     const alerted = await deliverCronAlerts(next, { now: evaluatedAt });
     next.alertState = alerted.state.alertState;
     if (alerted.state.weeklyReportAt) next.weeklyReportAt = alerted.state.weeklyReportAt;
-    next.alertDelivery = recordAlertDelivery(next.alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
-    next.storageBudget = cycle.budget;
+    let alertDelivery = next.alertDelivery;
+    if (regieAlertRecord?.delivery) {
+      alertDelivery = recordAlertDelivery(alertDelivery, regieAlertRecord.delivery, regieAlertRecord.items, evaluatedAt);
+    }
+    next.alertDelivery = recordAlertDelivery(alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
     const finalMinuteCheck = minuteTrigger
       ? { ...(minuteCheck || { at: now, symbols: [], checked: 0 }), at: evaluatedAt, status: 'triggered', trigger: minuteTrigger.trigger, symbol: minuteTrigger.symbol, reason: minuteTrigger.reason }
       : (minuteCheck || snapshot?.minuteCheck || null);

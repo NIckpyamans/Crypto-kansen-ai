@@ -277,9 +277,11 @@ export default async function handler(request, response) {
       alertDelivery = recordAlertDelivery(alertDelivery, regieAlertRecord.delivery, regieAlertRecord.items, evaluatedAt);
     }
     next.alertDelivery = recordAlertDelivery(alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
-    // Dagelijkse reservekopie van het papierregister en de REGIE-portefeuille in
-    // de aparte bronlaag. De terugzetproef draait vóór de schrijfactie; een
-    // mislukking blokkeert de handelscyclus nooit en probeert het later opnieuw.
+    // Dagelijkse reservekopie van het papierregister en de REGIE-portefeuille.
+    // De kopie valt onder de papierlaag, zodat de bronlaag-tempogrens de
+    // reservekopie nooit kan blokkeren. De terugzetproef draait vóór de
+    // schrijfactie; een mislukking blokkeert de cyclus nooit en probeert het
+    // later opnieuw.
     const backupDay = new Date(evaluatedAt).toISOString().slice(0, 10);
     const lastBackupAttempt = Number(next.backup?.lastAttemptAt || 0);
     // Een mislukte kopie probeert het na 15 minuten opnieuw in plaats van een
@@ -290,7 +292,7 @@ export default async function handler(request, response) {
         const copy = buildBackup({ ledger: next, regiePortfolio: regieForBackup, now: evaluatedAt });
         const proof = verifyBackup(copy, { now: evaluatedAt });
         if (proof.ok) {
-          await writeSource("backup-daily", copy);
+          await writeSource("backup-daily", copy, { lane: "paper" });
           next.backup = { day: backupDay, at: evaluatedAt, ok: true, digest: copy.digest,
             ledgerCash: proof.summary?.ledger?.cash ?? null, ledgerEvents: proof.summary?.ledger?.events ?? 0,
             regiePositions: proof.summary?.regie?.positions?.length ?? 0, regieTrades: proof.summary?.regie?.trades ?? 0 };

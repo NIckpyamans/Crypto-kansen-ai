@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance } from '../lib/storage-budget.js';
+import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE } from '../lib/storage-budget.js';
 import { claimSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
@@ -18,6 +18,45 @@ test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowan
   assert.equal(r[1],otherTime[1],'time-dependent allowances do not generate new Lua scripts');
   assert.throws(()=>parseBudgetResult('{"denied":true}'),/daily_budget_exhausted/);
 });
+
+test('hourly source refresh keeps its own command reserve inside the unchanged daily limit',()=>{
+  assert.equal(STORAGE_LIMITS.sources.commands,2000,'the source daily limit stays unchanged');
+  const at=Date.parse('2026-11-02T12:00:00Z');
+  const full=availableDailyAllowance(STORAGE_LIMITS.sources.commands,at);
+  const normal=budgetRequest('return true',[],[],{lane:'sources',commands:4,now:at});
+  const refresh=budgetRequest('return true',[],[],{lane:'sources',commands:4,reserve:true,now:at});
+  assert.equal(Number(refresh.at(-2)),full);
+  assert.equal(Number(normal.at(-2)),full-SOURCE_REFRESH_COMMAND_RESERVE);
+  assert.ok(SOURCE_REFRESH_COMMAND_RESERVE>=16&&SOURCE_REFRESH_COMMAND_RESERVE<STORAGE_LIMITS.sources.commands);
+  const paper=budgetRequest('return true',[],[],{lane:'paper',commands:4,now:at});
+  assert.equal(Number(paper.at(-2)),availableDailyAllowance(STORAGE_LIMITS.paper.commands,at),'other lanes keep their full allowance');
+});
+
+test('real Redis: source refresh still runs when ordinary source reads have reached their reserve threshold',
+  {skip:!process.env.REDIS_TEST_PORT},async()=>{
+    const original=globalThis.fetch,oldUrl=process.env.UPSTASH_REDIS_REST_URL,oldToken=process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL='https://redis.test';process.env.UPSTASH_REDIS_REST_TOKEN='test';
+    globalThis.fetch=async(url,options)=>({ok:true,json:async()=>({result:await redisTestCommand(JSON.parse(options.body))})});
+    try {
+      await redisTestCommand(['FLUSHDB']);
+      const now=Date.now(),dayKey=budgetKey(now);
+      const full=availableDailyAllowance(STORAGE_LIMITS.sources.commands,now);
+      await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:Math.max(0,full-SOURCE_REFRESH_COMMAND_RESERVE)}})]);
+      await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'ordinary reads stop below the reserve');
+      assert.equal(await claimSourceRefresh('context',3600),true,'the refresh claim can use the reserve');
+      await writeSource('context',{data:'fresh'},{reserve:true});
+      assert.deepEqual(await readSources(['context'],{reserve:true}),[{data:'fresh'}]);
+      const meter=JSON.parse(await redisTestCommand(['GET',dayKey]));
+      assert.ok(meter.sources.commands<=full,'refresh stays under the paced daily allowance');
+      const unchanged=JSON.stringify({sources:{bytes:0,commands:full-SOURCE_REFRESH_COMMAND_RESERVE}});
+      await redisTestCommand(['SET',dayKey,unchanged]);
+      await assert.rejects(readSources(['context']),/daily_budget_exhausted/);
+    } finally {
+      globalThis.fetch=original;
+      if(oldUrl===undefined)delete process.env.UPSTASH_REDIS_REST_URL;else process.env.UPSTASH_REDIS_REST_URL=oldUrl;
+      if(oldToken===undefined)delete process.env.UPSTASH_REDIS_REST_TOKEN;else process.env.UPSTASH_REDIS_REST_TOKEN=oldToken;
+    }
+  });
 
 test('real Redis: compact scheduler heartbeat updates only its snapshot and reuses the lock for a scan',
   {skip:!process.env.REDIS_TEST_PORT},async()=>{

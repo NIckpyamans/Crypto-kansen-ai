@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE } from '../lib/storage-budget.js';
-import { claimSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
+import { claimSourceRefresh, releaseSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
 test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
@@ -44,6 +44,8 @@ test('real Redis: source refresh still runs when ordinary source reads have reac
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:Math.max(0,full-SOURCE_REFRESH_COMMAND_RESERVE)}})]);
       await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'ordinary reads stop below the reserve');
       assert.equal(await claimSourceRefresh('context',3600),true,'the refresh claim can use the reserve');
+      await releaseSourceRefresh('context');
+      assert.equal(await claimSourceRefresh('context',3600),true,'a released claim can be taken again on the next scan');
       await writeSource('context',{data:'fresh'},{reserve:true});
       assert.deepEqual(await readSources(['context'],{reserve:true}),[{data:'fresh'}]);
       const meter=JSON.parse(await redisTestCommand(['GET',dayKey]));

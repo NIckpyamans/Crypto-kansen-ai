@@ -6,6 +6,7 @@ import { requireOwner } from "../lib/security.js";
 import { loadState, storeAvailable } from "../lib/store.js";
 import { researchSummary } from "../lib/research.js";
 import { preflightHandler } from "../lib/preflight-endpoint.js";
+import { backupHandler } from "../lib/backup-endpoint.js";
 import { watchdogHandler } from "../lib/watchdog-endpoint.js";
 import { runShadowFaultScenarios } from "../lib/shadow-exchange.js";
 
@@ -13,6 +14,7 @@ export default async function handler(request, response) {
   const action = request.query?.action || new URL(request.url || "/", "https://local.invalid").searchParams.get("action");
   if (action === "preflight") return preflightHandler(request, response);
   if (action === "watchdog") return watchdogHandler(request, response);
+  if (action === "backup") return backupHandler(request, response);
   if (!requireOwner(request, response)) return;
   if (request.method !== "GET") return response.status(405).json({ error: "method_not_allowed" });
   response.setHeader("Cache-Control", "no-store");

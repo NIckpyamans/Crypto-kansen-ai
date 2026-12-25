@@ -33,6 +33,13 @@ Het gratis cron-job.org-account ondersteunt eenmaal per minuut en toont de laats
 
 Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en werkelijke tijd, vertraging), niet als permanent register: maximaal de laatste 50. Haal die geschiedenis niet elke minuut op. Het duurzame handelsregister staat in Redis; lees de beveiligde paper-review alleen op aanvraag of eenmaal daags. Na een herstart verifieer zes opeenvolgende minuutaanroepen, verse context en minstens één daadwerkelijke vijfminutenscan voordat de proef als operationeel wordt aangeduid. Geen fictieve trade wordt achteraf toegevoegd.
 
+## Uitstapbevestiging, spaarmodus en reservekopie
+
+- **Stop en doel bevestigen:** een minuuttrigger voor stop of doel closeert pas na een bevestigende Kraken-koers of na een tweede opeenvolgende Bitvavo-meting. De eerste meting staat als `confirming` in `minuteWatch` en in de compacte watch; de bevestiging verdwijnt bij herstel van de koers. De volledige vijfminutenscan blijft de paper- en REGIE-positie sluiten.
+- **Selectieve spaarmodus:** bij matige opslagdruk (`budgetMode: "sparse"`) draait de scan compact zonder nieuwe instappen, onderzoek of proefvarianten; uitstappen, live-sync en de dagelijkse kopie blijven werken. De harde budgetgrens en de reserve voor de rest van de dag blijven leidend.
+- **Dagelijkse reservekopie:** de eerste scan van een UTC-dag schrijft register en REGIE met digest naar `backup-daily` en controleert de terugzetproef in het geheugen. `GET /api/status?action=backup` geeft de kopie; de workflow `backup.yml` bewaart die als GitHub-artifact en draait `node scripts/verify-backup.mjs`. Een mislukte kopie verschijnt als waarschuwing in de bedrijfsgezondheid.
+- **Alarmketen:** de Worker draait naast `* * * * *` ook `0 8 * * 1` en stuurt dan een ntfy-bericht "alles gezond". De GitHub-workflow `watchdog.yml` gebruikt `?action=watchdog&brief=1`, meldt storingen via ntfy en geeft wekelijks een gezondheidsmelding. `NTFY_TOPIC` moet in Vercel, de Worker en GitHub Secrets staan; anders blijft de externe melding uit.
+
 ## Vastgestelde storing en herstel op 26 september 2026
 
 - De minuutjob was door cron-job.org uitgeschakeld na een eerdere reeks van 27 HTTP 503-antwoorden op 23 september. De oude Vercel-runtime registreerde ook lock-release-fouten; de bewaarde logs bewijzen niet dat dit iedere afzonderlijke 503 veroorzaakte.

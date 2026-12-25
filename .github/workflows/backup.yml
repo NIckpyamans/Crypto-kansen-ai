@@ -1,0 +1,43 @@
+name: Daily paper backup and restore proof
+
+on:
+  schedule:
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Download the secured backup
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          code=$(curl --silent --output backup.json --max-time 30 --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            'https://crypto-kansen-ai.vercel.app/api/status?action=backup') || true
+          echo "Backup HTTP status: $code"
+          test "$code" = "200"
+          test -s backup.json
+      - name: Keep the backup as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-backup-${{ github.run_id }}
+          path: backup.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Restore proof in memory
+        run: node scripts/verify-backup.mjs backup.json

@@ -146,12 +146,15 @@ test('a minute stop hit from the light watch forces the full scan to close the p
     watch: { paper: { symbol: 'BTC', stop: 99, target: 105, openedAt: position.openedAt }, pending: null, liveOpen: false },
     stopOk: true, updatedAt: now - 60000 };
   const db = new Map([[STATE_KEY, encodeStoredJson(ledger)], [schedulerKey, encodeStoredJson(snapshot)]]);
-  await withCronFixture({ db, ticker: [{ market: 'BTC-EUR', bid: '98', ask: '98.1', timestamp: now }] }, async ({ run, done }) => {
+  const kraken = { pairs: { XXBTZEUR: { wsname: 'XBT/EUR', altname: 'XBTEUR', status: 'online' } },
+    tickers: { XXBTZEUR: { b: ['98'], a: ['98.1'] } } };
+  await withCronFixture({ db, ticker: [{ market: 'BTC-EUR', bid: '98', ask: '98.1', timestamp: now }], kraken }, async ({ run, done }) => {
     const result = await run();
     await done();
     assert.equal(result.code, 200);
     assert.equal(result.body.skipped, false, 'the full scan runs instead of a plain heartbeat');
     assert.equal(result.body.minuteCheck.trigger, 'stop');
+    assert.equal(result.body.minuteCheck.confirmedBy, 'kraken');
     assert.ok(result.body.minuteCheck.status === 'triggered' || result.body.minuteCheck.status === 'trigger');
     const saved = decodeStoredJson(db.get(STATE_KEY));
     assert.equal(saved.position, null, 'the full scan closes the paper position');
@@ -242,13 +245,16 @@ test('a REGIE stop hit from the minute watch forces the background exit', async 
     ['crypto-kansen-ai:sources:v1:regie-portfolio', encodeStoredJson(portfolio)],
     ['crypto-kansen-ai:sources:v1:agent-notifications', encodeStoredJson(notifications)]
   ]);
+  const kraken = { pairs: { ADAEUR: { wsname: 'ADA/EUR', altname: 'ADAEUR', status: 'online' } },
+    tickers: { ADAEUR: { b: ['0.44'], a: ['0.445'] } } };
   await withCronFixture({ db, clearEnv: ['NTFY_TOPIC', 'ALERT_WEBHOOK_URL', 'RESEND_API_KEY'],
-    ticker: [{ market: 'ADA-EUR', bid: '0.44', ask: '0.445', timestamp: now }] }, async ({ run, done }) => {
+    ticker: [{ market: 'ADA-EUR', bid: '0.44', ask: '0.445', timestamp: now }], kraken }, async ({ run, done }) => {
     const result = await run();
     await done();
     assert.equal(result.code, 200);
     assert.equal(result.body.skipped, false);
     assert.equal(result.body.minuteCheck.trigger, 'regie_stop');
+    assert.equal(result.body.minuteCheck.confirmedBy, 'kraken');
     const saved = decodeStoredJson(db.get(STATE_KEY));
     assert.equal(saved.regieBackground.ok, true);
     assert.equal(saved.regieBackground.closed, 1);

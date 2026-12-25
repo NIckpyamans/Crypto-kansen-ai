@@ -25,7 +25,8 @@ dagelijkse opslagbudget en een scan schrijft het volledige paperregister.
    Zonder kanaal logt de Worker alleen en meldt hij niet extern.
 7. `npx wrangler deploy`
 8. Cloudflare-dashboard → Workers → `crypto-kansen-ai-scheduler` → Triggers:
-   de cron `* * * * *` moet actief staan.
+   de crons `* * * * *` (minuutcontrole) en `0 8 * * 1` (wekelijkse
+   "alles gezond"-push via ntfy) moeten actief staan.
 
 ## Onafhankelijke bewaking
 
@@ -42,7 +43,9 @@ de webhook bij:
 
 Dezelfde issues blijven met een korte cooldown (standaard 15 minuten,
 `ALERT_COOLDOWN_SECONDS`) binnen, zodat één storing niet elke minuut een
-nieuwe melding geeft.
+nieuwe melding geeft. De wekelijkse cron `0 8 * * 1` stuurt één ntfy-bericht
+"alles gezond" als de compacte controle gezond is, zodat een stille
+alarmketen zelf ook wordt getest. Zonder `NTFY_TOPIC` wordt niets verstuurd.
 
 ## Controleren
 

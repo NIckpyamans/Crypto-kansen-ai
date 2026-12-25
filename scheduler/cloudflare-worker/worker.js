@@ -8,6 +8,7 @@
 
 const HEARTBEAT_STALE_MS = 3 * 60 * 1000;
 const DEFAULT_COOLDOWN_SECONDS = 15 * 60;
+export const WEEKLY_HEALTH_CRON = "0 8 * * 1";
 
 export function issueKey(issues) {
   return (Array.isArray(issues) ? issues : []).map((issue) => String(issue.code || "unknown")).sort().join(",");
@@ -142,8 +143,50 @@ export async function sendAlert(env, result, { fetcher = fetch, now = Date.now()
   return { sent: false, reason: failed[0] || "alert_failed" };
 }
 
+// Wekelijkse "alles gezond"-melding via dezelfde kanalen. Zo weet de eigenaar
+// dat de alarmketen leeft ook als er weken geen storing is. De cron draait
+// eenmaal per week; een cooldown van zes dagen voorkomt dubbele pushes.
+export async function sendHealthy(env, result, { fetcher = fetch, now = Date.now() } = {}) {
+  const webhook = /^https:\/\//i.test(String(env.ALERT_WEBHOOK_URL || "").trim()) ? String(env.ALERT_WEBHOOK_URL).trim() : "";
+  const ntfyTopic = cleanNtfyTopic(env.NTFY_TOPIC);
+  if (!webhook && !ntfyTopic) return { sent: false, reason: "alert_channel_not_configured" };
+  const cooldown = Math.max(60, Math.floor(Number(env.HEALTHY_COOLDOWN_SECONDS) || 6 * 24 * 3600));
+  if (!(await claimCooldown(env, "weekly_healthy", now, cooldown))) return { sent: false, reason: "deduplicated" };
+  const lastAt = Number(result?.cadence?.lastAt);
+  const age = Number.isFinite(lastAt) ? Math.max(0, Math.round((now - lastAt) / 1000)) : null;
+  const percent = Number(result?.budget?.percent);
+  const text = `Crypto Kansen AI: alles gezond. Planner ${age === null ? "onbekend" : age + " s geleden"}, ` +
+    `budget ${Number.isFinite(percent) ? percent + "%" : "onbekend"}, stop ${result?.stopOk === false ? "ontbreekt" : "in orde"}.`;
+  const payload = { source: "crypto-kansen-ai-worker", at: new Date(now).toISOString(), healthy: true,
+    executionOk: result?.executionOk ?? null, cronStatus: result?.cronStatus ?? null, budget: result?.budget ?? null,
+    stopOk: result?.stopOk ?? null, cadence: result?.cadence ? { lastAt: result.cadence.lastAt ?? null, ready: Boolean(result.cadence.ready) } : null, text };
+  const channels = [];
+  const failed = [];
+  if (webhook) {
+    try {
+      const headers = { "Content-Type": "application/json", Accept: "application/json" };
+      if (env.ALERT_WEBHOOK_TOKEN) headers.Authorization = "Bearer " + env.ALERT_WEBHOOK_TOKEN;
+      const response = await fetcher(webhook, { method: "POST", headers, body: JSON.stringify(payload) });
+      if (response?.ok) channels.push("webhook"); else failed.push(`webhook_http_${response?.status || "unknown"}`);
+    } catch (error) { failed.push(`webhook_failed:${String(error?.message || error).slice(0, 120)}`); }
+  }
+  if (ntfyTopic) {
+    try {
+      const response = await fetcher(`${cleanNtfyServer(env.NTFY_SERVER)}/${encodeURIComponent(ntfyTopic)}`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Title": "Crypto Kansen AI · alles gezond",
+          "Priority": "default", "Tags": "white_check_mark" },
+        body: `${text}\n\n${new Date(now).toISOString()}`
+      });
+      if (response?.ok) channels.push("ntfy"); else failed.push(`ntfy_http_${response?.status || "unknown"}`);
+    } catch (error) { failed.push(`ntfy_failed:${String(error?.message || error).slice(0, 120)}`); }
+  }
+  if (channels.length) return { sent: true, at: now, channels };
+  return { sent: false, reason: failed[0] || "alert_failed" };
+}
+
 export default {
-  async scheduled(_event, env, ctx) {
+  async scheduled(event, env, ctx) {
     const result = await runCheck(env);
     if (result.issues?.length) {
       console.error("paper_minute_check_issue", JSON.stringify({ at: result.at, status: result.status, issues: result.issues }));
@@ -152,6 +195,10 @@ export default {
       else await alert;
     } else if (!result.ok) {
       console.error("paper_minute_check_failed", JSON.stringify({ at: result.at, error: result.error }));
+    } else if (event?.cron === WEEKLY_HEALTH_CRON) {
+      const healthy = sendHealthy(env, result, { now: result.at });
+      if (ctx?.waitUntil) ctx.waitUntil(healthy);
+      else await healthy;
     }
   },
   // Nothing to trigger by hand: the Cron Trigger is the only caller.

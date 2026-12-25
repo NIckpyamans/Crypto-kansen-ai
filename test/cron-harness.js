@@ -41,7 +41,7 @@ function redisReply(parts, db) {
   throw Error(`unexpected redis command: ${parts[0]}`);
 }
 
-export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStatus = 200, markets = null, ticker = null }, fn) {
+export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStatus = 200, markets = null, ticker = null, kraken = null }, fn) {
   const hookUrl = env.ALERT_WEBHOOK_URL;
   const hookCalls = [];
   const keys = [...new Set([...Object.keys(BASE_ENV), ...Object.keys(env), ...clearEnv])];
@@ -59,7 +59,10 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
       return json(typeof markets === "function" ? await markets() : markets || [{ market: "BTC-EUR", base: "BTC", quote: "EUR", status: "trading" }]);
     }
     if (url === "https://api.bitvavo.com/v2/assets") return json([{ symbol: "BTC", name: "Bitcoin" }]);
-    if (url.includes("api.kraken.com")) return json({ error: [], result: {} });
+    if (url.includes("api.kraken.com")) {
+      if (url.includes("/AssetPairs")) return json({ error: [], result: kraken?.pairs || {} });
+      return json({ error: [], result: kraken?.tickers || {} });
+    }
     if (url.endsWith("/ticker/24h")) return json(typeof ticker === "function" ? await ticker() : ticker || []);
     if (url.includes("/candles")) return json([]);
     throw Error(`provider unavailable in fixture: ${url}`);

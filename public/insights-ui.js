@@ -65,15 +65,27 @@ function calibrationHtml(scoreboard) {
     ${levels ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Advies</th><th>Metingen</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Uitkomst</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels}</tbody></table></div>` : '<p class="shadow-note">Nog geen advies met geldige stop en doel gemeten.</p>'}`;
 }
 
+function blockerPathCell(cell) {
+  const path = cell?.path;
+  if (!path) return "—";
+  if (!path.n) return path.missing ? `<small>${path.missing} zonder padmeting</small>` : "—";
+  const hits = [path.targetFirst ? `doel eerst ${path.targetFirst}×` : null, path.stopFirst ? `stop eerst ${path.stopFirst}×` : null,
+    path.bothFirst ? `beide in dezelfde kaars ${path.bothFirst}×` : null, path.noHit ? `geen van beide ${path.noHit}×` : null]
+    .filter(Boolean).join(" · ");
+  return `hoogste ${pctFmt(path.avgMaxRisePct, true)} · grootste daling ${pctFmt(path.avgMaxDropPct, true)}<br>
+    <small>${pctFmt(path.targetFirstPct)} doel eerst · ${pctFmt(path.stopFirstPct)} stop eerst<br>${esc(hits)}${path.missing ? ` · ${path.missing} zonder pad` : ""}</small>`;
+}
+
 function blockerOutcomesHtml(outcomes) {
   if (!outcomes) return '<p class="shadow-note">Blokkade-waarde nog niet beschikbaar.</p>';
   const horizons = outcomes.horizons || [];
   const rows = (outcomes.items || []).map((item) => `<tr><td><b>${esc(item.label)}</b></td>
     ${horizons.map((horizon) => { const cell = item.horizons?.[horizon.key];
       return `<td>${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)}<br><small>${cell.avoided} voorkomen · ${cell.missed} gemist</small>` : "—"}</td>`; }).join("")}
+    <td>${blockerPathCell(item.horizons?.["24h"])}</td>
     <td class="${item.meanNetPct < 0 ? "positive" : item.meanNetPct > 0 ? "negative" : ""}">${esc(item.verdict)}<br><small>${item.meanNetPct === null ? "—" : pctFmt(item.meanNetPct, true)}</small></td></tr>`).join("");
   return `<p class="bv-note">${esc(outcomes.note || "")}</p>
-    ${rows ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Blokkade</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}<th>Oordeel</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="shadow-note">Nog ${outcomes.pending || 0} geblokkeerde instappen in afwachting van de eerste koersmeting.</p>`}`;
+    ${rows ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Blokkade</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}<th>24u pad (5m-kaarsen)</th><th>Oordeel</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="shadow-note">Nog ${outcomes.pending || 0} geblokkeerde instappen in afwachting van de eerste koersmeting.</p>`}`;
 }
 
 function disagreementsHtml(disagreements) {

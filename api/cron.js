@@ -2,6 +2,7 @@ import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { SCAN_INTERVAL_MS, adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
+import { blockerOutcomeCandleSymbols, fetchBlockerOutcomeCandles } from "../lib/blocker-outcomes.js";
 import { syncLive, liveCaps, stopLive } from "../lib/live.js";
 import { readOrderBook } from "../lib/bitvavo-order.js";
 import { updateExecutionPolicyTrial } from "../lib/execution-chooser.js";
@@ -149,7 +150,9 @@ export default async function handler(request, response) {
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
-    const next = advancePaperTrial(state, market, evaluatedAt);
+    const blockerSymbols = blockerOutcomeCandleSymbols(state.blockerOutcomes, evaluatedAt);
+    const blockerCandles = blockerSymbols.length ? await fetchBlockerOutcomeCandles(blockerSymbols) : null;
+    const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles });
     // Selectieve spaarmodus slaat alleen optionele research, proefvarianten en
     // nieuwe instappen over. Bestaande posities, stops en live-afwikkeling
     // blijven actief; de paperkern hierboven beslist dus nog steeds over uitstap.

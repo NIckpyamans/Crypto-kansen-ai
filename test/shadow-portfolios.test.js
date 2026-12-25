@@ -10,7 +10,19 @@ const NOW = Date.parse("2026-12-21T12:00:00Z");
 const MIN = 60000, HOUR = 3600000, BAR = 5 * MIN, DAY = 24 * HOUR;
 const frame = { available: true, close: 101, ema20: 100, ema50: 99, bullish: true, rsi: 58, volumeRatio: 2 };
 const technical = { available: true, aligned: true, structure: true, volumeConfirmed: true, fiveMinute: frame, fifteenMinute: frame, oneHour: frame, fourHour: frame, oneDay: frame };
+const strongFrame = { ...frame, breakout: true };
+const weakFrame = { ...frame, close: 95, ema20: 100, ema50: 101, bullish: false, breakout: false };
+const variantTechnical = (overrides = {}) => ({
+  available: true, aligned: true, structure: true, volumeConfirmed: true,
+  fiveMinute: strongFrame, fifteenMinute: strongFrame, oneHour: frame, fourHour: frame, oneDay: frame,
+  ...overrides
+});
 const candles = Array.from({ length: 30 }, (_, i) => ({ timestamp: NOW - (30 - i) * BAR, open: 99, high: 100.5, low: 98.5, close: 100, volume: 20 }));
+const breakoutCandles = (lastVolume = 40) => Array.from({ length: 30 }, (_, i) => (
+  i === 29
+    ? { timestamp: NOW - (30 - i) * BAR, open: 100.2, high: 102, low: 100.1, close: 101.5, volume: lastVolume }
+    : { timestamp: NOW - (30 - i) * BAR, open: 99, high: 100, low: 98.5, close: 99.5, volume: 20 }
+));
 const quote = (bid, ask, at = NOW, symbol = "SOL") => ({ symbol, bid, ask, at });
 const waitRule = { action: "wait", reason: "too-far-from-level", level: 99, closedAt: NOW - BAR, relativeVolume: 2 };
 const allowRule = { action: "allow", reason: "volume-breakout", level: 99, closedAt: NOW - BAR, relativeVolume: 2 };
@@ -20,10 +32,10 @@ const candidate = (overrides = {}) => ({
   quote: quote(99.9, 100), ...overrides
 });
 const defaultTracked = (overrides = {}) => ({ SOL: { symbol: "SOL", technical, candles, externalCheck: { status: "ok" }, eligible: true, ...overrides } });
-function mkMarket({ regime = "risk-on", q = quote(99.9, 100), cand, candidates, quotes, tracked, health = { entryReady: true }, entryPolicyVersion = ENTRY_RULE_VERSION } = {}) {
+function mkMarket({ regime = "risk-on", q = quote(99.9, 100), cand, candidates, candidatePool, quotes, tracked, health = { entryReady: true }, entryPolicyVersion = ENTRY_RULE_VERSION } = {}) {
   const chosen = cand || candidate({ quote: q });
-  return { regime, health, entryPolicyVersion, candidates: candidates || [chosen], quotes: quotes || { SOL: q },
-    tracked: tracked || defaultTracked(), universe: { decisions: [{ symbol: "SOL", reasons: [] }] } };
+  return { regime, health, entryPolicyVersion, candidates: candidates || [chosen], candidatePool: candidatePool || [],
+    quotes: quotes || { SOL: q }, tracked: tracked || defaultTracked(), universe: { decisions: [{ symbol: "SOL", reasons: [] }] } };
 }
 const scan = (state, market, now = NOW, options = { entryAllowed: true }) => updateShadowPortfolios(state, market, now, options);
 const item = (state, id) => state.items[id];
@@ -37,9 +49,9 @@ function stateWith(id, trades, extra = {}) {
   return base;
 }
 
-test("eight proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
-  assert.equal(SHADOW_PORTFOLIOS.length, 8);
-  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop", "trend-hold"]);
+test("eleven proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
+  assert.equal(SHADOW_PORTFOLIOS.length, 11);
+  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop", "trend-hold", "no-slow-trend", "no-hour-filter", "low-volume"]);
   const old = { version: 1, since: 111, items: { early: { trades: [trade(0.2, 0)] } } };
   const migrated = normalizeShadowPortfolios(old);
   assert.equal(migrated.version, SHADOW_STATE_VERSION);
@@ -59,7 +71,7 @@ test("eight proefportfolios start at €50, add a cash benchmark and reset old v
   for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 50);
   const summary = summarizeShadowPortfolios(state, new Map(), NOW + MIN);
   assert.equal(summary.version, 3);
-  assert.equal(summary.items.length, 8);
+  assert.equal(summary.items.length, 11);
   assert.equal(summary.benchmark.id, "cash");
   assert.equal(summary.benchmark.netPnl, 0);
   assert.equal(summary.benchmark.curve.length, 2);
@@ -300,6 +312,46 @@ test("trend-hold postpones only the trend-break exit for 15 minutes", () => {
   assert.equal(item(later, "trend-hold").trades[0].reason, "trend-break");
   const summary = summarizeShadowPortfolios(later, new Map(), laterAt);
   assert.equal(summary.items.find((row) => row.id === "trend-hold").trendBreakMinHoldMin, 15);
+});
+
+test("relaxed entry variants each drop one filter on the full candidate pool and still fill after confirmation", () => {
+  const run = (tech, lastVolume = 40) => {
+    const q = quote(100.6, 100.8, NOW);
+    const pool = candidate({ quote: q, technical: tech, confirmed: false, baselineConfirmed: false, entryRule: waitRule });
+    const tracked = defaultTracked({ technical: tech, candles: breakoutCandles(lastVolume) });
+    return scan(null, mkMarket({ regime: "neutral", q, candidates: [], candidatePool: [pool], tracked }), NOW);
+  };
+  const ids = ["no-slow-trend", "no-hour-filter", "low-volume"];
+  const pendingOf = (state) => ids.filter((id) => item(state, id).pending?.symbol === "SOL");
+
+  const slowOff = variantTechnical({ aligned: false, fourHour: weakFrame, oneDay: weakFrame });
+  const slowState = run(slowOff);
+  assert.deepEqual(pendingOf(slowState), ["no-slow-trend"], "only the variant without the 4h/1d filter enters");
+  assert.equal(item(slowState, "control").pending, null, "the official controls do not enter");
+  assert.equal(item(slowState, "early").pending, null);
+
+  const hourOff = variantTechnical({ aligned: false, oneHour: weakFrame });
+  const hourState = run(hourOff);
+  assert.deepEqual(pendingOf(hourState), ["no-hour-filter"], "only the variant without the 1h filter enters");
+  assert.equal(item(hourState, "control").pending, null);
+
+  const lowVolumeTech = variantTechnical({ volumeConfirmed: false,
+    fiveMinute: { ...strongFrame, volumeRatio: 1.2 }, fifteenMinute: { ...strongFrame, volumeRatio: 1.2 } });
+  const lowState = run(lowVolumeTech, 24);
+  assert.deepEqual(pendingOf(lowState), ["low-volume"], "only the lower-volume variant enters at 1.2× average");
+  assert.equal(item(lowState, "control").pending, null);
+
+  const belowOne = variantTechnical({ volumeConfirmed: false,
+    fiveMinute: { ...strongFrame, volumeRatio: 0.9 }, fifteenMinute: { ...strongFrame, volumeRatio: 0.9 } });
+  const tooLow = run(belowOne, 18);
+  assert.equal(item(tooLow, "low-volume").pending, null, "even the relaxed volume variant still needs 1.0× average");
+
+  const q1 = quote(100.7, 100.9, NOW + MIN);
+  const fillMarket = mkMarket({ regime: "neutral", q: q1, candidates: [],
+    candidatePool: [candidate({ quote: q1, technical: lowVolumeTech, confirmed: false, baselineConfirmed: false, entryRule: waitRule })],
+    tracked: defaultTracked({ technical: lowVolumeTech, candles: breakoutCandles(24) }) });
+  const filled = scan(lowState, fillMarket, NOW + MIN);
+  assert.equal(item(filled, "low-volume").position?.symbol, "SOL", "the relaxed entry still fills through the normal buy zone");
 });
 
 test("the paperbot makes the same decision with or without the shadow portfolios field", () => {

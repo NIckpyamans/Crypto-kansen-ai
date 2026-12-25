@@ -37,9 +37,9 @@ function stateWith(id, trades, extra = {}) {
   return base;
 }
 
-test("seven proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
-  assert.equal(SHADOW_PORTFOLIOS.length, 7);
-  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop"]);
+test("eight proefportfolios start at €50, add a cash benchmark and reset old v1 or €5 measurements", () => {
+  assert.equal(SHADOW_PORTFOLIOS.length, 8);
+  assert.deepEqual(SHADOW_PORTFOLIOS.map((def) => def.id), ["control", "early", "risk-on", "cautious", "half-size", "atr-stop", "trailing-stop", "trend-hold"]);
   const old = { version: 1, since: 111, items: { early: { trades: [trade(0.2, 0)] } } };
   const migrated = normalizeShadowPortfolios(old);
   assert.equal(migrated.version, SHADOW_STATE_VERSION);
@@ -59,7 +59,7 @@ test("seven proefportfolios start at €50, add a cash benchmark and reset old v
   for (const def of SHADOW_PORTFOLIOS) assert.equal(item(state, def.id).cash, 50);
   const summary = summarizeShadowPortfolios(state, new Map(), NOW + MIN);
   assert.equal(summary.version, 3);
-  assert.equal(summary.items.length, 7);
+  assert.equal(summary.items.length, 8);
   assert.equal(summary.benchmark.id, "cash");
   assert.equal(summary.benchmark.netPnl, 0);
   assert.equal(summary.benchmark.curve.length, 2);
@@ -272,6 +272,34 @@ test("volatility stop and trailing stop alter only their own exit rules", () => 
   const noAtr = scan(null, mkMarket({ regime: "neutral", q: q0, cand: candidate({ quote: q0 }), tracked: defaultTracked({ candles: [] }) }), NOW);
   assert.equal(item(noAtr, "atr-stop").pending, null, "the ATR variant waits when ATR cannot be measured");
   assert.ok(item(noAtr, "control").pending);
+});
+
+test("trend-hold postpones only the trend-break exit for 15 minutes", () => {
+  const q0 = quote(99.9, 100, NOW);
+  let open = scan(null, mkMarket({ regime: "neutral", q: q0, cand: candidate({ quote: q0 }) }), NOW);
+  const q1 = quote(100.1, 100.2, NOW + MIN);
+  open = scan(open, mkMarket({ regime: "neutral", q: q1, cand: candidate({ quote: q1 }) }), NOW + MIN);
+  assert.ok(item(open, "control").position && item(open, "trend-hold").position);
+  const brokenTech = { ...technical, fiveMinute: { ...frame, bullish: false } };
+  const tracked = defaultTracked({ technical: brokenTech });
+
+  const q2 = quote(100.5, 100.6, NOW + 2 * MIN);
+  const early = scan(structuredClone(open), mkMarket({ regime: "neutral", q: q2, cand: candidate({ quote: q2 }), tracked }), NOW + 2 * MIN);
+  assert.equal(item(early, "control").position, null, "the control closes on the trend break");
+  assert.equal(item(early, "control").trades[0].reason, "trend-break");
+  assert.ok(item(early, "trend-hold").position, "trend-hold keeps the position during its first 15 minutes");
+
+  const qStop = quote(98, 98.1, NOW + 3 * MIN);
+  const stopped = scan(structuredClone(open), mkMarket({ regime: "neutral", q: qStop, cand: candidate({ quote: qStop }), tracked }), NOW + 3 * MIN);
+  assert.equal(item(stopped, "trend-hold").position, null, "the hard stop still acts immediately");
+  assert.equal(item(stopped, "trend-hold").trades[0].reason, "stop");
+
+  const laterAt = NOW + 16 * MIN, q3 = quote(100.5, 100.6, laterAt);
+  const later = scan(structuredClone(open), mkMarket({ regime: "neutral", q: q3, cand: candidate({ quote: q3 }), tracked }), laterAt);
+  assert.equal(item(later, "trend-hold").position, null, "after 15 minutes a trend break closes the position");
+  assert.equal(item(later, "trend-hold").trades[0].reason, "trend-break");
+  const summary = summarizeShadowPortfolios(later, new Map(), laterAt);
+  assert.equal(summary.items.find((row) => row.id === "trend-hold").trendBreakMinHoldMin, 15);
 });
 
 test("the paperbot makes the same decision with or without the shadow portfolios field", () => {

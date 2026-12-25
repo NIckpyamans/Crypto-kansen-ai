@@ -24,7 +24,7 @@ test('hourly source refresh keeps its own command reserve inside the unchanged d
   const at=Date.parse('2026-11-02T12:00:00Z');
   const full=availableDailyAllowance(STORAGE_LIMITS.sources.commands,at);
   const normal=budgetRequest('return true',[],[],{lane:'sources',commands:4,now:at});
-  const refresh=budgetRequest('return true',[],[],{lane:'sources',commands:4,reserve:true,now:at});
+  const refresh=budgetRequest('return true',[],[],{lane:'sources',commands:16,reserve:true,now:at});
   assert.equal(Number(refresh.at(-2)),full);
   assert.equal(Number(normal.at(-2)),full-SOURCE_REFRESH_COMMAND_RESERVE);
   assert.ok(SOURCE_REFRESH_COMMAND_RESERVE>=16&&SOURCE_REFRESH_COMMAND_RESERVE<STORAGE_LIMITS.sources.commands);
@@ -44,10 +44,16 @@ test('real Redis: source refresh still runs when ordinary source reads have reac
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:Math.max(0,full-SOURCE_REFRESH_COMMAND_RESERVE)}})]);
       await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'ordinary reads stop below the reserve');
       assert.equal(await claimSourceRefresh('context',3600),true,'the refresh claim can use the reserve');
+      const beforeStuck=JSON.parse(await redisTestCommand(['GET',dayKey])).sources.commands;
+      assert.equal(await claimSourceRefresh('context',3600),false,'an existing claim refuses a duplicate');
+      assert.equal(JSON.parse(await redisTestCommand(['GET',dayKey])).sources.commands,beforeStuck,'a refused claim spends no extra commands');
       await releaseSourceRefresh('context');
-      assert.equal(await claimSourceRefresh('context',3600),true,'a released claim can be taken again on the next scan');
-      await writeSource('context',{data:'fresh'},{reserve:true});
-      assert.deepEqual(await readSources(['context'],{reserve:true}),[{data:'fresh'}]);
+      await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:full-12}})]);
+      await assert.rejects(claimSourceRefresh('context',3600,{charge:16}),/daily_budget_exhausted/,'an atomic refresh claim needs room for the whole refresh');
+      await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:full-SOURCE_REFRESH_COMMAND_RESERVE}})]);
+      assert.equal(await claimSourceRefresh('context',3600,{charge:16}),true,'a full refresh claim can use the whole reserve');
+      await writeSource('context',{data:'fresh'},{reserve:true,prepaid:true});
+      assert.deepEqual(await readSources(['context'],{reserve:true,prepaid:true}),[{data:'fresh'}]);
       const meter=JSON.parse(await redisTestCommand(['GET',dayKey]));
       assert.ok(meter.sources.commands<=full,'refresh stays under the paced daily allowance');
       const unchanged=JSON.stringify({sources:{bytes:0,commands:full-SOURCE_REFRESH_COMMAND_RESERVE}});

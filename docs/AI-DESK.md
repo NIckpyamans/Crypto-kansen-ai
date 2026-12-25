@@ -57,7 +57,7 @@ De desk koppelt elke review aan het latere resultaat. Bij een gesloten papertrad
 
 ## Proefportfolio's
 
-Naast de paperbot lopen zeven denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,25% kosten per kant (Bitvavo marktorder, instaptarief) en bied-/laatprijzen. Elk begint fictief met €50 en houdt maximaal één positie aan. Per variant verandert maar één ding:
+Naast de paperbot lopen acht denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,25% kosten per kant (Bitvavo marktorder, instaptarief) en bied-/laatprijzen. Elk begint fictief met €50 en houdt maximaal één positie aan. Per variant verandert maar één ding:
 
 - **Zelfde als paperbot** is de controlegroep en gebruikt exact dezelfde instap, uitvoering en risicogrens als de paperbot.
 - **Vroeg instappen** koopt op dezelfde basissetup, maar wacht niet op de instapregel (uitbraak of terugtest dicht bij het niveau).
@@ -66,6 +66,7 @@ Naast de paperbot lopen zeven denkbeeldige proefportfolio's mee op dezelfde mark
 - **Maximaal 50% inleg** gebruikt dezelfde instap en uitstap, maar zet maximaal €25 per trade in in plaats van de hele cash.
 - **Stop op volatiliteit** gebruikt dezelfde instap en hetzelfde +5%-doel, met een stop op 2× ATR(14) van gesloten 5m-kaarsen, begrensd tussen 0,9% en 1,7%. Zonder voldoende kaarsen wacht deze variant.
 - **Meelopende winststop** gebruikt dezelfde instap en beginstop, maar schuift de stop omhoog naar 0,8% onder de hoogste biedprijs zodra de koers boven de instap komt. De stop gaat nooit omlaag.
+- **Trendbreuk pas na 15 min** gebruikt dezelfde instap, kosten, stop en hetzelfde +5%-doel, maar sluit niet op een trendbreuk in de eerste 15 minuten na openen. De harde stop, het doel en de 72-uurslimiet blijven altijd actief. Deze variant toetst of minder snelle trendbreuk-exits de versleepkosten en het verlies verminderen; de beoordeling volgt de vaste regel na 30–50 trades of 30 dagen.
 
 **Contant (nulmeting)** doet geen trades en blijft op €50. Zo zie je of een variant beter is dan niets doen.
 

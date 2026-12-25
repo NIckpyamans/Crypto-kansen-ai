@@ -59,10 +59,12 @@ test("the secured backup endpoint returns a restorable snapshot for the cron sec
     ["crypto-kansen-ai:paper-state:v2", JSON.stringify(state)],
     ["crypto-kansen-ai:sources:v1:regie-portfolio", JSON.stringify(regie)]
   ]);
+  const budgetScripts = [];
   globalThis.fetch = async (url, init) => {
     const parts = JSON.parse(init.body);
     const result = budgetMock(parts, db);
     if (!result) throw Error(`unexpected command ${parts[0]}`);
+    if (String(parts[1]).includes("-- storage-budget-v2")) budgetScripts.push(parts[1]);
     return { ok: true, status: 200, json: async () => result };
   };
   let code = null, body = null;
@@ -73,6 +75,8 @@ test("the secured backup endpoint returns a restorable snapshot for the cron sec
     assert.equal(code, 200);
     assert.equal(body.ledger.cash, 44);
     assert.equal(verifyBackup(body).ok, true);
+    assert.equal(budgetScripts.length, 2);
+    assert.equal(budgetScripts.every((script) => script.includes("meter['paper']")), true);
   } finally {
     globalThis.fetch = original.fetch;
     for (const [name, value] of [["CRON_SECRET", original.secret], ["UPSTASH_REDIS_REST_URL", original.url], ["UPSTASH_REDIS_REST_TOKEN", original.token]]) {

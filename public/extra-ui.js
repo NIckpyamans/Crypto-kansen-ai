@@ -9,7 +9,7 @@ const num = (value, digits = 2) => isNum(value) ? new Intl.NumberFormat("nl-NL",
 const eur = (value) => isNum(value) ? new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(value) : "—";
 const pct = (value, digits = 1) => isNum(value) ? `${num(value, digits)}%` : "—";
 const time = (at) => { const n = typeof at === "number" ? at : Date.parse(at); return Number.isFinite(n) ? new Date(n).toLocaleString("nl-NL") : "—"; };
-const KIND_LABEL = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", planner_stale: "PLANNER", open_without_stop: "STOP", daily_loss_near: "RISK", live_stopped: "LIVE", recovery_pause: "LIVE", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
+const KIND_LABEL = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE koop", regie_sell: "REGIE verkoop", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", planner_stale: "PLANNER", open_without_stop: "STOP", daily_loss_near: "RISK", live_stopped: "LIVE", recovery_pause: "LIVE", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
 const LIMIT_FIELDS = [["maxOrderEur", "#limit-maxOrderEur"], ["dailyLossEur", "#limit-dailyLossEur"], ["maxRiskEur", "#limit-maxRiskEur"], ["recoveryPauseHours", "#limit-recoveryPauseHours"]];
 const LOCK_MS = 15 * 60 * 1000;
 let latest = null, shadowResult = null, saving = false, locked = false, idleTimer = null;
@@ -429,11 +429,14 @@ function safetyHtml(data) {
 
 function learningHtml(data) {
   const board = data.leaderboard || {}, report = data.weeklyReport || {}, quality = data.alertQuality || {};
-  const ranking = (board.ranking || []).map((row) => `<li>${row.rank}. ${esc(row.name)} (${esc(row.kind)}): ${pct(row.roiPct, 2)} · ${eur(row.netPnl)} · ${row.trades} trades · ${esc(row.verdict || "")}${isNum(row.vsBtcPct) ? ` · vs BTC ${pct(row.vsBtcPct, 2)}` : ""}</li>`).join("");
+  const ranking = (board.ranking || []).map((row) => `<li>${row.rank}. ${esc(row.name)} (${esc(row.kind)}): ${pct(row.roiPct, 2)} · ${eur(row.netPnl)} · ${row.trades} trades · ${esc(row.verdict || "")}${isNum(row.stressRoiPct) ? ` · na extra kosten ${pct(row.stressRoiPct, 2)} (${esc(row.stressVerdict || "")})` : ""}${isNum(row.vsBtcPct) ? ` · vs BTC ${pct(row.vsBtcPct, 2)}` : ""}</li>`).join("");
   const benches = board.benchmarks || {};
+  const validation = board.validation || {}, fair = board.fairComparison || data.fairComparison || {};
+  const validationRows = (validation.items || []).map((row) => `<li><strong>${esc(row.name)}</strong>: ${esc(row.verdict || "nog niet")} · ${row.trades} trades · na extra kosten ${pct(row.stressRoiPct, 2)}${row.rulesFrozen ? " · regels vastgezet" : " · regels niet vast"}${row.reasons?.length ? `<br><small>${esc(row.reasons.join(" "))}</small>` : ""}${row.attention?.length ? `<br><small>Aandacht: ${esc(row.attention.join(" "))}</small>` : ""}</li>`).join("");
+  const fairHtml = fair.note ? `<p><strong>Eerlijke vergelijking</strong> ${esc(fair.note)}</p><p><small>${esc(fair.timing?.note || "")} ${esc(fair.advice?.note || "")}</small></p>` : "";
   const sections = (report.sections || []).map((section) => `<p><strong>${esc(section.title)}</strong></p><ul class="extra-list">${(section.lines || []).map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`).join("");
   return `<div class="desk-card-head"><span>Eerlijke ranglijst, weekrapport &amp; meldingskwaliteit</span><small>alleen-lezen</small></div><div class="extra-grid">
-    <article class="extra-card"><strong>Eerlijke ranglijst</strong><p>Contant ${pct(benches.cashPct, 2)} · BTC ${pct(benches.btcPct, 2)} · mandje ${pct(benches.basketPct, 2)}</p>${ranking ? `<ul class="extra-list">${ranking}</ul>` : "<p>Nog geen strategieën om te rangschikken.</p>"}<small>${esc(board.note || "")}</small></article>
+    <article class="extra-card"><strong>Eerlijke ranglijst</strong><p>Contant ${pct(benches.cashPct, 2)} · BTC ${pct(benches.btcPct, 2)} · mandje ${pct(benches.basketPct, 2)}</p>${ranking ? `<ul class="extra-list">${ranking}</ul>` : "<p>Nog geen strategieën om te rangschikken.</p>"}<p><strong>Vooraf vastgelegde hoofdtoets</strong> ${esc(validation.primaryTest?.hypothesis || "nog niet vastgelegd")}</p>${validationRows ? `<ul class="extra-list">${validationRows}</ul>` : "<p>Nog geen paperbot- of REGIE-resultaat.</p>"}${fairHtml}<small>${esc(validation.note || board.note || "")}</small></article>
     <article class="extra-card"><strong>${esc(report.title || "Weekrapport")}</strong><p>${esc(report.text || "")}</p>${sections}<p><strong>Volgende proef:</strong> ${esc(report.experiment || "")}</p><small>${esc(report.note || "")}</small></article>
     <article class="extra-card"><strong>Meldingskwaliteit</strong>${alertQualityHtml(data)}</article>
   </div>`;

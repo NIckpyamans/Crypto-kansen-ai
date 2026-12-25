@@ -334,8 +334,12 @@ async function loadStatus() {
   const health = ledger.lastCheck;
   const overdueMs = 315000;
   const delayed = health && Date.now() - health.checkedAt > overdueMs;
+  const dataSymbols = Object.values(health?.symbols || {});
+  const attentionSymbols = dataSymbols.filter((row) => !row.critical && (!row.usable || row.failedFrames > 0)).map((row) => row.symbol);
   document.querySelector('#data-status').textContent = !health ? 'Datacontrole nog niet geregistreerd.' :
-    'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald' : health.ok ? 'koersdata beschikbaar' : 'data onvolledig: geen bevestiging op ontbrekende gegevens');
+    'Laatste botcontrole: ' + dateTime(health.checkedAt) + ' · ' + (delayed ? 'VERTRAAGD: gewenste controlefrequentie niet gehaald'
+      : health.ok ? 'kern bruikbaar' + (attentionSymbols.length ? ` · ${attentionSymbols.length} niet-kernmunt${attentionSymbols.length === 1 ? "" : "en"} met aandacht (${attentionSymbols.slice(0, 4).join(", ")})` : ' · alle gevolgde munten bruikbaar')
+        : 'kern onvolledig: geen bevestiging op ontbrekende kerngegevens');
   const days=Object.entries(ledger.cadence?.daily||{}).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
   document.querySelector('#data-status').textContent += days.length ? ' · Planner per dag: '+days.map(([day,d])=>{
     const coverage=Number.isFinite(d.coveragePercent)?Math.min(100,d.coveragePercent):100;
@@ -351,13 +355,17 @@ async function loadStatus() {
     day+' · bronnen '+Object.entries(row.sources).map(([key,r])=>key+' '+pctFailure(r)).join(', ')+
     ' · candles '+Object.entries(row.intervals).map(([key,r])=>({fiveMinute:'5m',fifteenMinute:'15m',oneHour:'1u',fourHour:'4u',oneDay:'1d'}[key]||key)+' '+pctFailure(r)).join(', ')).join(' | ') : '';
   const frameNames = {fiveMinute:'5m', fifteenMinute:'15m', oneHour:'1u', fourHour:'4u', oneDay:'1d'};
-  document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) =>
-    '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + Object.entries(frameNames).map(([key,label]) => {
+  document.querySelector('#frame-status').innerHTML = Object.entries(health?.frames || {}).map(([symbol, technical]) => {
+    const info = health?.symbols?.[symbol] || null;
+    const verdict = info ? (info.usable ? (info.failedFrames ? 'bruikbaar met aandacht' : 'bruikbaar')
+      : 'onbruikbaar') + (info.critical ? ' (kern)' : '') + (info.reasons?.length ? ' — ' + escapeHtml(info.reasons.join(', ')) : '') : '';
+    return '<p><strong>' + escapeHtml(symbol) + '</strong> · ' + verdict + ' · ' + Object.entries(frameNames).map(([key,label]) => {
       const frame = technical[key];
       const age=frame?.closedAt ? 'gesloten '+dateTime(frame.closedAt)+' · leeftijd op scan '+ageLabel(frame.ageMs) : 'geen gesloten candle gemeten';
       return label + ': ' + (frame?.available ? 'OK' : 'AFGEWEZEN: '+escapeHtml(frame?.reason || 'onbekend')+
         (frame?.error ? ' · '+escapeHtml(frame.error) : '')+(frame?.count!==null&&frame?.count!==undefined?' · '+frame.count+' candles':''))+' ('+age+')';
-    }).join(' · ') + '</p>').join('');
+    }).join(' · ') + '</p>';
+  }).join('');
   if (ledger.timingAudit) document.querySelector('#data-status').textContent += ' · Gemeten sinds ' + dateTime(ledger.timingAudit.since) + ': ' + ledger.timingAudit.checks + ' scans, ' + ledger.timingAudit.missed + ' gemiste verwachte scans (geen uitgevoerde controles).';
   renderHistory(ledger);
   renderResearch(data.research);
@@ -532,7 +540,7 @@ function renderResearch(research) {
 document.querySelectorAll('[data-view]').forEach(button => {
   button.addEventListener('click', () => showView(button.dataset.view, true));
 });
-const VIEWS = ['overview', 'bots', 'teams', 'advice', 'history', 'research'];
+const VIEWS = ['overview', 'bots', 'teams', 'advice', 'history'];
 const VIEW_KEY = 'crypto-kansen-view';
 let activeView = 'overview';
 function saveView() {

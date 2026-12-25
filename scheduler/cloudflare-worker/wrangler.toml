@@ -2,9 +2,10 @@ name = "crypto-kansen-ai-scheduler"
 main = "worker.js"
 compatibility_date = "2026-12-08"
 
-# Free plan: a Cron Trigger may run every minute.
+# Free plan: a Cron Trigger may run every minute. The second trigger sends a
+# weekly "all healthy" message so the alarm chain is tested without an outage.
 [triggers]
-crons = ["* * * * *"]
+crons = ["* * * * *", "0 8 * * 1"]
 
 [vars]
 APP_URL = "https://crypto-kansen-ai.vercel.app"

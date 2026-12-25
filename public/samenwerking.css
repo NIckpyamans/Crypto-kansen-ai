@@ -1,0 +1,21 @@
+/* Samenwerking in één oogopslag: netwerkgrafiek, waarde en uitgeklapte achtergrond. */
+.bv-oneglance-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: 14px; align-items: start; margin-top: 12px; }
+.bv-value-panel { min-width: 0; }
+.bv-network-wrap { min-width: 0; border: 1px solid var(--line); border-radius: 16px; padding: 10px 8px 6px; background: radial-gradient(circle at 50% 52%, rgba(226, 183, 20, .10), transparent 58%), rgba(7, 12, 22, .7); overflow-x: auto; }
+.bv-network { display: block; width: 100%; min-width: 560px; height: auto; }
+.bv-network-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 6px 4px; font-size: .68rem; color: var(--muted); }
+.bv-network-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.bv-network-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.bv-effect-card { margin-top: 12px; border: 1px solid rgba(74, 222, 128, .28); border-radius: 14px; padding: 12px 14px; background: linear-gradient(135deg, rgba(74, 222, 128, .08), rgba(56, 189, 248, .04)); }
+.bv-effect-card strong { display: block; margin-bottom: 4px; }
+.bv-effect-card p { margin: 4px 0 0; color: #cbd5e1; font-size: .8rem; line-height: 1.5; }
+.bv-background { margin-top: 14px; border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; background: rgba(9, 14, 24, .72); }
+.bv-background > summary { cursor: pointer; color: #cbd5e1; font-weight: 700; font-size: .82rem; }
+.bv-background[open] > summary { margin-bottom: 12px; }
+.bv-background .bv-hero { box-shadow: none; border: 0; padding: 0; background: transparent; }
+.bv-regie-positions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 10px 0; }
+.bv-regie-position { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(255, 255, 255, .025); }
+.bv-regie-position header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bv-regie-position p { margin: 6px 0 3px; font-size: .76rem; color: #cbd5e1; }
+.bv-regie-position small { color: var(--muted); font-size: .7rem; }
+@media (max-width: 900px) { .bv-oneglance-grid { grid-template-columns: 1fr; } }

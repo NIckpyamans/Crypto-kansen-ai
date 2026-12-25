@@ -6,7 +6,7 @@ import { budgetMock } from "./budget-mock.js";
 export const STATE_KEY = "crypto-kansen-ai:paper-state:v2";
 const LOCK_KEY = STATE_KEY + ":lock";
 const REQUEST_CONTEXT = Symbol.for("@vercel/request-context");
-const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "test" };
+const BASE_ENV = { VERCEL: "1", CRON_SECRET: "test", UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "test", PAPER_SCHEDULER_ID: "cloudflare-worker" };
 
 const json = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
 
@@ -41,7 +41,7 @@ function redisReply(parts, db) {
   throw Error(`unexpected redis command: ${parts[0]}`);
 }
 
-export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStatus = 200, markets = null }, fn) {
+export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStatus = 200, markets = null, ticker = null, kraken = null }, fn) {
   const hookUrl = env.ALERT_WEBHOOK_URL;
   const hookCalls = [];
   const keys = [...new Set([...Object.keys(BASE_ENV), ...Object.keys(env), ...clearEnv])];
@@ -59,8 +59,12 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
       return json(typeof markets === "function" ? await markets() : markets || [{ market: "BTC-EUR", base: "BTC", quote: "EUR", status: "trading" }]);
     }
     if (url === "https://api.bitvavo.com/v2/assets") return json([{ symbol: "BTC", name: "Bitcoin" }]);
-    if (url.includes("api.kraken.com")) return json({ error: [], result: {} });
-    if (url.endsWith("/ticker/24h") || url.includes("/candles")) return json([]);
+    if (url.includes("api.kraken.com")) {
+      if (url.includes("/AssetPairs")) return json({ error: [], result: kraken?.pairs || {} });
+      return json({ error: [], result: kraken?.tickers || {} });
+    }
+    if (url.endsWith("/ticker/24h")) return json(typeof ticker === "function" ? await ticker() : ticker || []);
+    if (url.includes("/candles")) return json([]);
     throw Error(`provider unavailable in fixture: ${url}`);
   };
   let pending;
@@ -77,10 +81,12 @@ export async function withCronFixture({ db, env = {}, clearEnv = [], webhookStat
     await handler({ method: "GET", headers }, response);
     return { code, body };
   };
-  const run = () => request({ authorization: "Bearer test", "x-paper-scheduler": "1" });
+  const run = () => request({ authorization: "Bearer test", "x-paper-scheduler": "1",
+    "x-paper-scheduler-id": "cloudflare-worker" });
+  const runWith = (headers = {}) => request({ authorization: "Bearer test", "x-paper-scheduler": "1", ...headers });
   const runFallback = () => request({ authorization: "Bearer test" });
   try {
-    return await fn({ run, runFallback, hookCalls, done, db, hasPending: () => Boolean(pending) });
+    return await fn({ run, runWith, runFallback, hookCalls, done, db, hasPending: () => Boolean(pending) });
   } finally {
     await done();
     globalThis.fetch = previous.fetch;

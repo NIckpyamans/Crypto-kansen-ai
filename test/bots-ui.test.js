@@ -65,6 +65,10 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   assert.match(teams, /Risico en uitstap/);
   assert.match(teams, /Overeenstemming nu/);
   assert.match(teams, /Onderzoeksuitkomst per bot/);
+  assert.match(teams, /Samenwerkingsnetwerk van ORKEST/);
+  assert.match(teams, /Wat heb je aan deze samenwerking\?/);
+  assert.match(teams, /<details class="bv-background">/);
+  assert.match(teams, /Eens nu/);
   assert.match(advice, /Koop- en verkoopadvies uit alle bots/);
   assert.match(advice, /REGIE/);
   assert.match(advice, /Koopadviezen/);
@@ -82,7 +86,8 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   assert.match(advice, /15 min \+1,5%/);
   assert.match(bots, /Advies-scorebord · REGIE en ORKEST/);
   assert.match(bots, /Gezond/);
-  assert.match(advice, /REGIE-proefportefeuille · alleen op adviezen/);
+  assert.match(advice, /REGIE-proefportefeuille · koopt, houdt aan en verkoopt/);
+  assert.match(advice, /Open posities/);
   assert.match(advice, /Paperbot<\/b>/);
   assert.match(advice, /Papieren voorwaardelijke order/);
   assert.match(advice, /Gezondheid/);

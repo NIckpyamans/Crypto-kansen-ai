@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '*/15 * * * *'
+    - cron: '0 8 * * 1'
 permissions:
   contents: read
 jobs:
@@ -11,18 +12,61 @@ jobs:
     timeout-minutes: 2
     steps:
       - name: Probe planner and open positions
+        id: probe
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           test -n "$CRON_SECRET"
           code=$(curl --silent --output watchdog.json --max-time 15 --write-out '%{http_code}' \
             --header "Authorization: Bearer $CRON_SECRET" \
-            'https://crypto-kansen-ai.vercel.app/api/status?action=watchdog') || true
-          cat watchdog.json || true
-          python3 - <<'PY'
+            'https://crypto-kansen-ai.vercel.app/api/status?action=watchdog&brief=1') || true
+          echo "Watchdog HTTP status: $code"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
-          with open('watchdog.json') as f:
-              data = json.load(f)
-          print('WATCHDOG=' + json.dumps({'status': data.get('status'), 'summary': data.get('summary')}))
-          assert data.get('status') in ('ok', 'warn'), f"watchdog alert: {data.get('summary')}"
+          try:
+              with open('watchdog.json') as f:
+                  data = json.load(f)
+              status = data.get('status') or 'alert'
+              summary = data.get('summary') or 'Geen samenvatting ontvangen.'
+          except Exception as error:
+              status = 'alert'
+              summary = 'Buitenwacht-endpoint niet bereikbaar of ongeldig: ' + str(error)
+          print('status=' + status)
+          print('summary=' + ' '.join(str(summary).split())[:300])
+          print('WATCHDOG=' + json.dumps({'status': status, 'summary': summary}))
           PY
+      - name: Send external dead-man alert or weekly all-healthy message
+        id: notify
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          WATCHDOG_STATUS: ${{ steps.probe.outputs.status }}
+          WATCHDOG_SUMMARY: ${{ steps.probe.outputs.summary }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then
+            echo "::warning::NTFY_TOPIC ontbreekt in GitHub Secrets; externe dodemansmelding is niet actief."
+            exit 0
+          fi
+          server="${NTFY_SERVER:-https://ntfy.sh}"
+          server="${server%/}"
+          title=""
+          priority="default"
+          if [ "$WATCHDOG_STATUS" = "alert" ]; then
+            title="Crypto Kansen AI waarschuwing"
+            priority="high"
+          elif [ "$SCHEDULE" = "0 8 * * 1" ] && [ "$WATCHDOG_STATUS" != "ok" ]; then
+            title="Crypto Kansen AI · aandacht nodig"
+          elif [ "$SCHEDULE" = "0 8 * * 1" ]; then
+            title="Crypto Kansen AI · alles gezond"
+            WATCHDOG_SUMMARY="Wekelijkse controle: planner, posities, data en meldingen zijn gezond."
+          else
+            exit 0
+          fi
+          curl --silent --show-error --fail --max-time 15 \
+            --header "Title: $title" --header "Priority: $priority" --header "Tags: bell" \
+            --data-binary "$WATCHDOG_SUMMARY" \
+            "$server/$NTFY_TOPIC"
+      - name: Fail the workflow on an independent-watchdog alert
+        run: |
+          test '${{ steps.probe.outputs.status }}' = 'ok' -o '${{ steps.probe.outputs.status }}' = 'warn'

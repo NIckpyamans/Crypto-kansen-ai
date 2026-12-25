@@ -201,7 +201,7 @@ test("POST /api/mode live_limits requires the typed phrase, applies bounded limi
     const reset = await env.call("POST", { action: "live_limits", phrase: "GRENZEN WIJZIGEN", reset: true });
     assert.equal(reset.statusCode, 200);
     assert.equal(reset.body.action.changed, true);
-    assert.equal(reset.body.caps.maxOrderEur, null);
+    assert.equal(reset.body.caps.maxOrderEur, 25);
     assert.equal(env.stored().live.limitOverride, undefined);
   } finally { env.restore(); }
 });
@@ -236,7 +236,7 @@ test("POST /api/mode test_alert reports no_channels or sends one test alert with
     const none = await env.call("POST", { action: "test_alert" });
     assert.equal(none.statusCode, 200);
     assert.equal(none.body.action.status, "no_channels");
-    assert.deepEqual(none.body.action.channels, { webhook: false, email: false });
+    assert.deepEqual(none.body.action.channels, { webhook: false, email: false, ntfy: false });
     assert.equal(env.bitvavoCalls.length, 0);
 
     process.env.ALERT_WEBHOOK_URL = "https://hooks.example.test/test-alert";

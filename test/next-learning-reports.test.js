@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { benchmarkReturns, buildStrategyLeaderboard } from "../lib/strategy-leaderboard.js";
+import { benchmarkReturns, buildStrategyLeaderboard, buildValidationSummary } from "../lib/strategy-leaderboard.js";
 import { buildAdviceLifecycle } from "../lib/advice-lifecycle.js";
 import { normalizeAlertQuality, recordAlertFeedback, summarizeAlertQuality, qualityAdjustedPreferences } from "../lib/alert-quality.js";
 import { buildWeeklyReport, cronWeeklyReportItem, weeklyReportDue, weekKeyFor } from "../lib/weekly-report.js";
@@ -24,9 +24,9 @@ test("benchmark returns use buy-and-hold from the start date and equal-weight ba
 });
 
 test("leaderboard ranks strategies by net return and compares them with BTC, basket and cash", () => {
-  const paperTrades = Array.from({ length: 12 }, (_, i) => ({ net: i % 3 === 0 ? -0.2 : 0.4, fees: 0.05 }));
+  const paperTrades = Array.from({ length: 30 }, (_, i) => ({ net: i % 3 === 0 ? -0.2 : 0.4, fees: 0.05 }));
   const leaderboard = buildStrategyLeaderboard({
-    paper: { initialCash: 50, equity: 53, netPnl: 3, roiPct: 6, closedTrades: 12, wins: 8, losses: 4,
+    paper: { initialCash: 50, equity: 53, netPnl: 3, roiPct: 6, closedTrades: 30, wins: 8, losses: 4,
       trades: paperTrades, feesPaid: 0.6, curve: [{ value: 50 }, { value: 52 }, { value: 51 }, { value: 53 }] },
     regie: { initialCash: 50, equity: 48, netPnl: -2, roiPct: -4, closedTrades: 11, wins: 4, losses: 7,
       trades: Array.from({ length: 11 }, () => ({ net: -0.2 })) },
@@ -45,10 +45,32 @@ test("leaderboard ranks strategies by net return and compares them with BTC, bas
   assert.equal(leaderboard.items.some((item) => item.id === "cash" && item.kind === "benchmark"), true);
   assert.equal(leaderboard.items.some((item) => item.id === "btc" && item.roiPct === 3), true);
   assert.equal(leaderboard.items.find((item) => item.id === "live").trades, 1);
-  const verdicts = buildStrategyLeaderboard({ paper: { initialCash: 50, netPnl: 2, roiPct: 4, closedTrades: 12,
-    trades: Array.from({ length: 12 }, () => ({ net: 0.4 })), curve: [{ value: 50 }, { value: 52 }] }, now: NOW });
+  const verdicts = buildStrategyLeaderboard({ paper: { initialCash: 50, netPnl: 2, roiPct: 4, closedTrades: 30,
+    trades: Array.from({ length: 30 }, () => ({ net: 0.4 })), curve: [{ value: 50 }, { value: 52 }] }, now: NOW });
   assert.equal(verdicts.ranking[0].verdict, "beter na kosten");
   assert.ok(verdicts.ranking[0].ciLow > 0);
+});
+
+test("the fixed validation gate stresses costs, compares with BTC and requires frozen rules", () => {
+  const trades = Array.from({ length: 30 }, (_, i) => ({ net: i % 4 === 0 ? -0.1 : 0.5, stressCost: 0.12 }));
+  const leaderboard = buildStrategyLeaderboard({
+    paper: { initialCash: 50, equity: 61, netPnl: 11, roiPct: 22, trades, wins: 22, losses: 8 },
+    regie: { initialCash: 50, equity: 49, netPnl: -1, roiPct: -2, trades: Array.from({ length: 10 }, () => ({ net: -0.1, stressCost: 0.1 })) },
+    benchmarks: { btcPct: 5, basketPct: 2 }, startedAt: NOW - 30 * DAY, now: NOW
+  });
+  assert.equal(leaderboard.ranking[0].stressComplete, true);
+  assert.ok(leaderboard.ranking[0].stressRoiPct < leaderboard.ranking[0].roiPct, "extra costs lower the result");
+  assert.equal(leaderboard.ranking[0].stressVerdict, "beter na kosten");
+  const frozen = buildValidationSummary({ leaderboard, ruleVersions: { since: NOW - 31 * DAY, changedSincePinned: false },
+    startedAt: NOW - 30 * DAY, now: NOW });
+  assert.equal(frozen.rulesFrozen, true);
+  assert.equal(frozen.items.find((row) => row.id === "paperbot").passed, true);
+  assert.equal(frozen.items.find((row) => row.id === "regie-portfolio").passed, false);
+  const late = buildValidationSummary({ leaderboard, ruleVersions: { since: NOW - 5 * DAY, changedSincePinned: false },
+    startedAt: NOW - 30 * DAY, now: NOW });
+  assert.equal(late.rulesFrozen, false);
+  assert.equal(late.items.find((row) => row.id === "paperbot").passed, false);
+  assert.match(late.items.find((row) => row.id === "paperbot").reasons.join(" "), /na de start/);
 });
 
 test("advice lifecycle links current advice via trigger and paper event and counts conversion", () => {

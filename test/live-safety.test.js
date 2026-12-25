@@ -5,8 +5,9 @@ import { emergencyExitLive, recoverOrderOnDemand } from "../lib/live-actions.js"
 import { initialLedger } from "../lib/paper.js";
 
 const ENV = { LIVE_TRADING_ENABLED: "1", BITVAVO_API_KEY: "key", BITVAVO_API_SECRET: "secret" };
-const winningEvents = () => Array.from({ length: 10 }, (_, i) => ({ type: "closed", at: 1000 + i, symbol: "BTC", net: 0.1 + i * 0.01 }));
-const readyState = () => ({ ...initialLedger(), events: winningEvents(), realized: 1.45, wins: 10, losses: 0,
+const HOUR = 3600000;
+const winningEvents = () => Array.from({ length: 30 }, (_, i) => ({ type: "closed", at: 1000 + i * 6 * HOUR, symbol: "BTC", net: 0.1 + i * 0.01 }));
+const readyState = () => ({ ...initialLedger(), events: winningEvents(), realized: 7.35, wins: 30, losses: 0,
   cadence: { ready: true }, lastCheck: { entryReady: true } });
 const json = (data) => ({ ok: true, json: async () => data });
 const healthyBook = { bids: [[9999, 10]], asks: [[10001, 10]] };

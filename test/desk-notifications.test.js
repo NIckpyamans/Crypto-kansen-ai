@@ -83,6 +83,27 @@ test("flapping within a cooldown does not repeat notifications, and paper trades
   assert.equal(reread.changed, false);
 });
 
+test("a fictive REGIE buy and sell notify once from REGIE events", () => {
+  const empty = { events: [] };
+  const base = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW }).notifications;
+  const opened = updateNotifications(base, { agents: agents(), ledger: empty, now: NOW + MIN,
+    regieEvents: [{ type: "opened", symbol: "SOL", at: NOW + MIN, entry: 100, stop: 99, target: 105, allocation: 16.65 }] });
+  assert.equal(opened.added.length, 1);
+  assert.equal(opened.added[0].kind, "regie_buy");
+  assert.equal(opened.added[0].symbol, "SOL");
+  assert.match(opened.added[0].title, /REGIE kocht fictief SOL\/EUR/);
+  assert.match(opened.added[0].text, /papieren order/);
+  const repeat = updateNotifications(opened.notifications, { agents: agents(), ledger: empty, now: NOW + 2 * MIN,
+    regieEvents: [{ type: "opened", symbol: "SOL", at: NOW + MIN, entry: 100, stop: 99, target: 105, allocation: 16.65 }] });
+  assert.equal(repeat.added.length, 0, "the same REGIE event is not replayed");
+  const closed = updateNotifications(repeat.notifications, { agents: agents(), ledger: empty, now: NOW + 3 * MIN,
+    regieEvents: [{ type: "closed", symbol: "SOL", at: NOW + 3 * MIN, exit: 105, net: 0.7, reason: "doel" }] });
+  assert.equal(closed.added.length, 1);
+  assert.equal(closed.added[0].kind, "regie_sell");
+  assert.equal(closed.added[0].tone, "positive");
+  assert.match(closed.added[0].text, /doel bereikt/);
+});
+
 test("planner outage, unprotected position, live stop and recovery pause notify once at the transition", () => {
   const empty = { events: [] };
   const base = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW }).notifications;

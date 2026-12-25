@@ -9,9 +9,11 @@ import { initialLedger } from '../lib/paper.js';
 import { schedulerDay } from '../lib/cadence.js';
 import { liveDayKey, liveWeekKey } from '../lib/risk-preview.js';
 
-const ENV = { LIVE_TRADING_ENABLED: '1', BITVAVO_API_KEY: 'key', BITVAVO_API_SECRET: 'secret' };
-const winningEvents = () => Array.from({ length: 10 }, (_, i) => ({ type: 'closed', at: 1000 + i, symbol: 'BTC', net: 0.1 + i * 0.01 }));
-const readyState = () => ({ ...initialLedger(), events: winningEvents(), realized: 1.45, wins: 10, losses: 0,
+const ENV = { LIVE_TRADING_ENABLED: '1', BITVAVO_API_KEY: 'key', BITVAVO_API_SECRET: 'secret', LIVE_DEPTH_REQUIRED: '0' };
+const LEGACY_ENV = { ...ENV, LIVE_CANARY_EUR: '0', LIVE_MAX_ORDER_EUR: '1000', LIVE_MAX_EXPOSURE_PCT: '100' };
+const HOUR = 3600000;
+const winningEvents = () => Array.from({ length: 30 }, (_, i) => ({ type: 'closed', at: 1000 + i * 6 * HOUR, symbol: 'BTC', net: 0.1 + i * 0.01 }));
+const readyState = () => ({ ...initialLedger(), events: winningEvents(), realized: 7.35, wins: 30, losses: 0,
   cadence: { ready: true }, lastCheck: { entryReady: true } });
 const json = data => ({ ok: true, json: async () => data });
 
@@ -51,7 +53,7 @@ test('live stays blocked until master switch, credentials, planner, market and a
   assert.ok(!liveEvidence(state).passed === false);
   const fresh = { ...readyState(), events: [] };
   assert.deepEqual(readinessBlockers({ state: fresh, env: ENV }).map(b => b.code), ['profit_evidence_missing']);
-  const losing = { ...readyState(), events: Array.from({ length: 10 }, (_, i) => ({ type: 'closed', net: -0.1 - i * 0.01 })) };
+  const losing = { ...readyState(), events: Array.from({ length: 30 }, (_, i) => ({ type: 'closed', at: 1000 + i * 6 * HOUR, net: -0.1 - i * 0.01 })) };
   assert.deepEqual(readinessBlockers({ state: losing, env: ENV }).map(b => b.code), ['profit_evidence_missing']);
   assert.equal(liveEvidence(fresh).closedTrades, 0);
   assert.equal(tradingMode({}), 'paper');
@@ -167,17 +169,20 @@ test('the daily loss cap stops live trading before the next order', async () => 
 });
 
 test('no fixed €5 cap: the live order may use the free balance minus the fee reserve', async () => {
-  assert.deepEqual(liveCaps({}), { maxOrderEur: null, dailyLossEur: null, dailyLossPct: 0.1, weeklyLossPct: 0.2,
-    totalLossPct: 0.3, riskPerTradePct: 0.02, maxExposurePct: 1, maxRiskEur: null, maxExposureEur: null,
+  assert.deepEqual(liveCaps({}), { maxOrderEur: 25, dailyLossEur: null, dailyLossPct: 0.1, weeklyLossPct: 0.2,
+    totalLossPct: 0.3, riskPerTradePct: 0.02, maxExposurePct: 0.5, maxRiskEur: null, maxExposureEur: null,
     maxConsecutiveLosses: 3, recoveryPauseHours: 24 });
+  assert.equal(liveCaps({ LIVE_MAX_ORDER_EUR: '0', LIVE_MAX_EXPOSURE_PCT: '0' }).maxOrderEur, 25);
+  assert.equal(liveCaps({ LIVE_MAX_EXPOSURE_PCT: '0' }).maxExposurePct, 0.5);
   assert.equal(liveCaps({ LIVE_MAX_ORDER_EUR: '20' }).maxOrderEur, 20);
   const custom = liveCaps({ LIVE_WEEKLY_LOSS_PCT: '15', LIVE_TOTAL_LOSS_PCT: '25', LIVE_MAX_RISK_PCT: '1',
     LIVE_MAX_EXPOSURE_PCT: '80', LIVE_MAX_RISK_EUR: '2', LIVE_MAX_EXPOSURE_EUR: '40', LIVE_MAX_CONSECUTIVE_LOSSES: '4', LIVE_RECOVERY_PAUSE_HOURS: '6' });
   assert.equal(custom.weeklyLossPct, 0.15); assert.equal(custom.totalLossPct, 0.25); assert.equal(custom.riskPerTradePct, 0.01);
   assert.equal(custom.maxExposurePct, 0.8); assert.equal(custom.maxRiskEur, 2); assert.equal(custom.maxExposureEur, 40);
   assert.equal(custom.maxConsecutiveLosses, 4); assert.equal(custom.recoveryPauseHours, 6);
-  assert.equal(liveSpendableEur(50, liveCaps()), 49.87);
+  assert.equal(liveSpendableEur(50, liveCaps()), 25);
   assert.equal(liveSpendableEur(50, liveCaps({ LIVE_MAX_ORDER_EUR: '20' })), 20);
+  assert.equal(liveSpendableEur(50, liveCaps({ LIVE_MAX_ORDER_EUR: '1000', LIVE_MAX_EXPOSURE_PCT: '100' })), 49.87);
   assert.equal(liveDailyLossLimit({ day: { baseEur: 50 } }, liveCaps()), 5);
   const seen = [];
   const fetcher = async (url, init = {}) => {
@@ -191,7 +196,7 @@ test('no fixed €5 cap: the live order may use the free balance minus the fee r
   };
   const state = { ...readyState(), tradingMode: 'live', cash: 0,
     position: { symbol: 'BTC', allocation: 50, publishedAt: 1000, units: 0.001, entry: 10000, stop: 9910, target: 10500 } };
-  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: LEGACY_ENV, fetcher, now: 2000, waitMs: 0 });
   assert.equal(result.status, 'ok');
   assert.equal(seen[0].amountQuote, '49.87');
   assert.equal(state.live.position.stop, 9910);
@@ -211,7 +216,7 @@ test('a partial paper stake scales to the same share of the free live balance', 
   };
   const state = { ...readyState(), tradingMode: 'live', cash: 10,
     position: { symbol: 'BTC', allocation: 40, publishedAt: 1000, units: 0.0004, entry: 10000, stop: 9910, target: 10500 } };
-  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: ENV, fetcher, now: 2000, waitMs: 0 });
+  const result = await syncLive(state, { market: { quotes: { BTC: { bid: 10000, ask: 10001 } } }, env: LEGACY_ENV, fetcher, now: 2000, waitMs: 0 });
   assert.equal(result.status, 'ok');
   assert.equal(seen[0].amountQuote, '39.89', '80% paper stake of 49.87 free balance after fee reserve');
   assert.ok(state.live.audit.some(entry => entry.type === 'live-buy' && entry.paperSharePct === 80));
@@ -233,7 +238,7 @@ test('stopping is one-way and the summary never hides why live stopped', () => {
   const summary = liveSummary(state, null, ENV);
   assert.equal(summary.mode, 'paper');
   assert.equal(summary.blocked.reason, 'manual_stop');
-  assert.equal(summary.caps.maxOrderEur, null);
+  assert.equal(summary.caps.maxOrderEur, 25);
   assert.equal(summary.caps.dailyLossEur, null);
   assert.equal(summary.caps.dailyLossPct, 0.1);
   assert.equal(LIVE_CONFIRM_PHRASE, 'ACTIEF HANDELEN');

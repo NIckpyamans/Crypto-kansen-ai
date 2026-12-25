@@ -229,7 +229,7 @@ function promotionPlanHtml(promotion) {
   const candidate = promotion.candidate || null;
   const steps = Array.isArray(promotion.steps) ? promotion.steps : [];
   const blockers = Array.isArray(promotion.blockers) ? promotion.blockers : [];
-  const right = `<span class="next-row">${chip(promotion.ready ? "klaar" : plan.active ? "proef loopt" : plan.status === "ready_for_review" ? "review" : "geblokkeerd", promotion.ready ? "positive" : plan.active || plan.status === "ready_for_review" ? "warning" : "")}${chip(`${plan.tradesSinceStart || 0}/${promotion.minTrades || 10} trades`)}${chip(eur(plan.netSinceStartEur))}</span>`;
+  const right = `<span class="next-row">${chip(promotion.ready ? "klaar" : plan.active ? "proef loopt" : plan.status === "ready_for_review" ? "review" : "geblokkeerd", promotion.ready ? "positive" : plan.active || plan.status === "ready_for_review" ? "warning" : "")}${chip(`${plan.tradesSinceStart || 0}/${promotion.minTrades || 30} trades`)}${chip(eur(plan.netSinceStartEur))}</span>`;
   const stepList = `<ul class="next-checks">${steps.map((step) => `<li class="${step.done ? "positive" : "warning"}"><b>${step.done ? "✓" : "–"} ${esc(step.label)}</b><small>${esc(step.detail || "")}</small></li>`).join("")}</ul>`;
   const button = promotion.ready && candidate ? `<button type="button" data-promote-start="${esc(candidate.id)}">Veilige proefoverdracht starten</button>` : "";
   return `${cardHead("Proefoverdracht naar de paperfase", promotion.summary || "", right)}

@@ -12,6 +12,12 @@ test("a stale candidate is reported without making a healthy market scan globall
   assert.equal(result.entryReady, true);
   assert.deepEqual(result.candidateCoverage.unavailable, ["ALT"]);
   assert.deepEqual(result.failedFrames, [{ symbol: "ALT", interval: "fiveMinute", reason: "stale_candles", count: null, closedAt: 123, error: null }]);
+  assert.equal(result.symbols.BTC.usable, true);
+  assert.equal(result.symbols.BTC.critical, true);
+  assert.equal(result.symbols.ALT.usable, false);
+  assert.equal(result.symbols.ALT.failedFrames, 1);
+  assert.match(result.symbols.ALT.reasons.join(" "), /fiveMinute:stale_candles/);
+  assert.deepEqual(result.nonCriticalIssues, ["ALT"]);
 });
 
 test("an unavailable tracked position or BTC keeps the scan unhealthy", () => {

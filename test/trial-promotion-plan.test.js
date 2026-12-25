@@ -7,7 +7,7 @@ import {
 
 const NOW = 1_800_000_000_000;
 const readyItem = (id = "shadow-1") => ({ id, name: "Schaduw breakout", kind: "shadow", verdict: "promoot_kandidaat",
-  tradesCount: 12, netPnl: 8.4, reasons: ["Alle vaste promotiecriteria zijn gehaald."] });
+  tradesCount: 30, netPnl: 8.4, reasons: ["Alle vaste promotiecriteria zijn gehaald."] });
 const waitingItem = (id = "shadow-2") => ({ id, name: "Wachtend", kind: "shadow", verdict: "meer_meten",
   tradesCount: 4, netPnl: 1, reasons: ["Nog 6 trades nodig."] });
 const paperState = (promotionPlan = null, events = []) => ({ mode: "paper", tradingMode: "paper", initialCash: 1000,
@@ -56,7 +56,7 @@ test("buildPromotionPlan toont alleen een echte proefwinnaar als klaar", () => {
   const active = buildPromotionPlan({ trialPromotion: { items: [readyItem()] }, ledger: paperState(activePlan), now: NOW });
   assert.equal(active.ready, false);
   assert.ok(active.blockers.some((row) => /loopt al/.test(row)));
-  assert.match(active.summary, /3\/10 papertrades/);
+  assert.match(active.summary, /3\/30 papertrades/);
 });
 
 test("startPromotionPlan weigert live, zonder bevestiging, verkeerde zin, onbekende of niet-klare kandidaat", () => {
@@ -94,7 +94,8 @@ test("startPromotionPlan start alleen papierfase en wijzigt geen regels", () => 
   assert.match(result.plan.note, /blijven ongewijzigd/);
 });
 
-test("updatePromotionPlan telt alleen nieuwe closed-trades en gaat pas naar review bij 10 en positief", () => {
+test("updatePromotionPlan telt alleen nieuwe closed-trades en gaat pas naar review bij 30, 7 dagen en positief", () => {
+  const DAY = 86400000;
   const started = startPromotionPlan({ state: paperState(), trialPromotion: { items: [readyItem()] }, candidateId: "shadow-1",
     phrase: PROMOTION_PLAN_PHRASE, confirm: true, now: NOW }).plan;
   const oldEvent = closed(NOW - 10_000, 50);
@@ -107,29 +108,33 @@ test("updatePromotionPlan telt alleen nieuwe closed-trades en gaat pas naar revi
   assert.equal(early.readyAt, null);
 
   const mixed = [oldEvent];
-  for (let index = 0; index < 10; index++) mixed.push(closed(NOW + index + 1, index === 0 ? -4 : 1));
-  const negative = updatePromotionPlan(started, { ledger: paperState(null, mixed), now: NOW + 50 });
-  assert.equal(negative.tradesSinceStart, 10);
-  assert.equal(negative.netSinceStartEur, 5);
-  const losing = updatePromotionPlan(started, { ledger: paperState(null, [oldEvent, ...Array.from({ length: 10 }, (_, index) => closed(NOW + index + 1, index === 0 ? -20 : 1))]), now: NOW + 50 });
-  assert.equal(losing.tradesSinceStart, 10);
-  assert.equal(losing.netSinceStartEur, -11);
+  for (let index = 0; index < 30; index++) mixed.push(closed(NOW + index + 1, index === 0 ? -4 : 1));
+  const negative = updatePromotionPlan(started, { ledger: paperState(null, mixed), now: NOW + 8 * DAY });
+  assert.equal(negative.tradesSinceStart, 30);
+  assert.equal(negative.netSinceStartEur, 25);
+  assert.equal(negative.status, "ready_for_review");
+  const losing = updatePromotionPlan(started, { ledger: paperState(null, [oldEvent, ...Array.from({ length: 30 }, (_, index) => closed(NOW + index + 1, index === 0 ? -60 : 1))]), now: NOW + 8 * DAY });
+  assert.equal(losing.tradesSinceStart, 30);
+  assert.equal(losing.netSinceStartEur, -31);
   assert.equal(losing.status, "paper_transition");
   assert.equal(losing.active, true);
   assert.match(losing.note, /niet positief/);
 
-  const positive = updatePromotionPlan(started, { ledger: paperState(null, [oldEvent, ...Array.from({ length: 10 }, (_, index) => closed(NOW + index + 1, 1.5))]), now: NOW + 50 });
+  const tooEarly = updatePromotionPlan(started, { ledger: paperState(null, [oldEvent, ...Array.from({ length: 30 }, (_, index) => closed(NOW + index + 1, 1.5))]), now: NOW + 50 });
+  assert.equal(tooEarly.status, "paper_transition");
+  assert.match(tooEarly.note, /meetperiode/);
+  const positive = updatePromotionPlan(started, { ledger: paperState(null, [oldEvent, ...Array.from({ length: 30 }, (_, index) => closed(NOW + index + 1, 1.5))]), now: NOW + 8 * DAY });
   assert.equal(positive.status, "ready_for_review");
   assert.equal(positive.active, false);
-  assert.equal(positive.readyAt, NOW + 50);
-  assert.equal(positive.tradesSinceStart, 10);
-  assert.equal(positive.netSinceStartEur, 15);
+  assert.equal(positive.readyAt, NOW + 8 * DAY);
+  assert.equal(positive.tradesSinceStart, 30);
+  assert.equal(positive.netSinceStartEur, 45);
   assert.match(positive.note, /eigenaarsreview/);
   assert.equal(positive.autoRuleChange, undefined);
   // Genezen reviewstand blijft vast; latere trades veranderen de status niet.
-  const frozen = updatePromotionPlan(positive, { ledger: paperState(null, [...Array.from({ length: 20 }, (_, index) => closed(NOW + index + 1, 1.5))]), now: NOW + 99 });
+  const frozen = updatePromotionPlan(positive, { ledger: paperState(null, [...Array.from({ length: 60 }, (_, index) => closed(NOW + index + 1, 1.5))]), now: NOW + 99 });
   assert.equal(frozen.status, "ready_for_review");
-  assert.equal(frozen.tradesSinceStart, 10);
+  assert.equal(frozen.tradesSinceStart, 30);
   assert.equal(normalizePromotionPlan({ ...positive, tradesSinceStart: 9999 }).tradesSinceStart, 9999);
   assert.equal(updatePromotionPlan(normalizePromotionPlan({ ...positive, status: "stopped" }), { ledger: paperState(), now: NOW }).status, "stopped");
 });

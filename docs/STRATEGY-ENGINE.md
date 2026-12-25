@@ -30,7 +30,7 @@ npm run research                                    # BTC, ETH, SOL × 15m, 1h, 
 node scripts/strategy-research.mjs --symbols BTC --timeframes 1h --limit 100000
 ```
 
-Het script haalt alleen openbare Bitvavo-kaarsen op (geen sleutels), slaat XRP en ONDO over en schrijft `research/strategy-report.json`. Het dashboard toont de laatste run onder **Schaduwanalyse → Strategie-onderzoek**; dezelfde gegevens staan op het afgeschermde `GET /api/strategy`.
+Het script haalt alleen openbare Bitvavo-kaarsen op (geen sleutels), slaat XRP en ONDO over en schrijft `research/strategy-report.json`. De laatste run loopt op de achtergrond mee in de analyses (de vroegere tab Schaduwanalyse staat niet meer in de navigatie); dezelfde gegevens staan op het afgeschermde `GET /api/strategy`.
 
 ## Wat uit de latere boeken niet is overgenomen
 

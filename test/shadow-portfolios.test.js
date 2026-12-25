@@ -64,9 +64,9 @@ test("seven proefportfolios start at €50, add a cash benchmark and reset old v
   assert.equal(summary.benchmark.netPnl, 0);
   assert.equal(summary.benchmark.curve.length, 2);
   assert.match(summary.evaluationRule, /95%-band/);
-  assert.equal(summary.minTrades, 10);
-  assert.equal(summary.maxTrades, 20);
-  assert.equal(summary.maxDays, 14);
+  assert.equal(summary.minTrades, 30);
+  assert.equal(summary.maxTrades, 50);
+  assert.equal(summary.maxDays, 30);
 });
 
 test("the control variant follows the paperbot through publish, fill and close", () => {
@@ -212,10 +212,10 @@ test("risk limits block new entries, stop a variant at total loss and clear a da
 });
 
 test("fixed evaluation rules decide better, worse, unclear and automatic stop", () => {
-  const positive = Array.from({ length: 10 }, (_, i) => trade(0.1, i));
-  const negative = Array.from({ length: 10 }, (_, i) => trade(-0.1, i));
-  const flat = Array.from({ length: 10 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
-  assert.equal(evaluateTrades(positive.slice(0, 9)).status, "te weinig trades");
+  const positive = Array.from({ length: 30 }, (_, i) => trade(0.1, i));
+  const negative = Array.from({ length: 30 }, (_, i) => trade(-0.1, i));
+  const flat = Array.from({ length: 30 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
+  assert.equal(evaluateTrades(positive.slice(0, 29)).status, "te weinig trades");
   assert.equal(evaluateTrades(positive).status, "beter");
   assert.ok(evaluateTrades(positive).lower > 0);
   assert.equal(evaluateTrades(negative).status, "slechter");
@@ -228,8 +228,8 @@ test("fixed evaluation rules decide better, worse, unclear and automatic stop", 
   assert.ok(item(worse, "control").finishedAt);
   assert.equal(item(worse, "control").pending, null, "a stopped variant does not open a new trade");
 
-  const twenty = Array.from({ length: 20 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
-  const maxed = scan(stateWith("control", twenty), mkMarket({ q }), NOW);
+  const fifty = Array.from({ length: 50 }, (_, i) => trade(i % 2 ? 0.1 : -0.1, i));
+  const maxed = scan(stateWith("control", fifty), mkMarket({ q }), NOW);
   assert.equal(item(maxed, "control").finishReason, "max-trades");
   assert.equal(item(maxed, "control").pending, null);
   const summary = summarizeShadowPortfolios(maxed, new Map(), NOW);
@@ -239,7 +239,7 @@ test("fixed evaluation rules decide better, worse, unclear and automatic stop", 
   assert.equal(control.evaluation.finishReason, "max-trades");
 
   const old = normalizeShadowPortfolios();
-  old.since = NOW - 15 * DAY;
+  old.since = NOW - 31 * DAY;
   const expired = scan(old, mkMarket({ regime: "risk-off", candidates: [] }), NOW);
   assert.equal(item(expired, "control").finishReason, "max-days");
   assert.ok(item(expired, "early").finishedAt);

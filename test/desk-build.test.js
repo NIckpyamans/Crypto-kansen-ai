@@ -50,6 +50,11 @@ test("buildDesk combines consensus, track record, health and warnings without Re
     assert.equal(desk.entryGuard.readOnly, true);
     assert.equal(desk.selected, "BTC");
     assert.equal(desk.agents.length, 10);
+    assert.ok(desk.coinDossiers && Array.isArray(desk.coinDossiers.items), "coin dossiers are part of the desk payload");
+    assert.equal(desk.coinDossiers.items.length, 1);
+    assert.equal(desk.coinDossiers.items[0].symbol, "BTC");
+    assert.equal(desk.coinDossiers.items[0].verdict, "geen-data");
+    assert.ok(desk.agents.every((agent) => agent.findings.some((finding) => finding.key === "muntdossier")));
     assert.equal(desk.agentFlow.length, 10);
     assert.ok(desk.agentFlow.find((bot) => bot.id === "signal").sources.includes("signalen"));
     assert.ok(desk.agentFlow.find((bot) => bot.id === "chief").sources.includes("kaarsen"));

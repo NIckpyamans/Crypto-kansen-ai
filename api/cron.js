@@ -33,6 +33,7 @@ import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerT
 import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
 import { regieWatchFor, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { buildBackup, verifyBackup } from "../lib/backup.js";
+import { mergeCoinDossiers } from "../lib/coin-dossiers.js";
 
 const cleanSchedulerId = (value) => {
   const id = String(value || "").trim().toLowerCase();
@@ -157,6 +158,12 @@ export default async function handler(request, response) {
     // nieuwe instappen over. Bestaande posities, stops en live-afwikkeling
     // blijven actief; de paperkern hierboven beslist dus nog steeds over uitstap.
     if (!sparse) {
+      // Bewaar de muntdossiers van SNIPER in het papierregister. Een volledige
+      // marktscan vervangt de set; een positiecontrole vult alleen bij.
+      if (market.coinDossiers) {
+        next.coinDossiers = market.health.scanMode === "market" ? market.coinDossiers
+          : mergeCoinDossiers(next.coinDossiers, market.coinDossiers);
+      }
       next.coinTime = updateCoinTimeAnalysis(next.coinTime, { market, now: evaluatedAt,
         prioritySymbols: [next.position?.symbol, next.pending?.symbol, state.position?.symbol, state.pending?.symbol,
           ...(market.candidates || []).slice(0, 5).map((item) => item.symbol)].filter(Boolean) }).coinTime;

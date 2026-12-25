@@ -355,7 +355,12 @@ label { color: var(--muted); font-size: .85rem; }
 .sym-link { display: inline; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: #7dd3fc; font: inherit; font-weight: 800; text-decoration: underline dotted rgba(125, 211, 252, .55); text-underline-offset: 2px; cursor: pointer; }
 .sym-link:hover { background: rgba(56, 189, 248, .12); filter: none; }
 .sym-link.current { color: var(--accent); text-decoration-color: rgba(245, 196, 81, .45); }
-.desk-research-card, .desk-notify-card { margin-top: 12px; }
+.desk-research-card, .desk-notify-card, .desk-dossier-card { margin-top: 12px; }
+.dossier-table { min-width: 980px; }
+.dossier-frame { display: block; font-weight: 700; }
+.dossier-needed { min-width: 220px; white-space: normal; }
+.dossier-needed small { display: block; margin-top: 3px; line-height: 1.4; }
+.dossier-plan { color: #9fb0c8; }
 .desk-research { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .research-item { min-width: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, .018); }
 .research-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 7px; }

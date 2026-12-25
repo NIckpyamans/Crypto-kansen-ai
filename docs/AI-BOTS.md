@@ -14,6 +14,10 @@ Boven de kaarten staan twee grafieken en het compacte scorebord:
 
 Elke botkaart toont ook een gezondheidslabel (`Gezond`, `Let op`, `Verouderd`, `Stil`). Het label kijkt naar de leeftijd van de marktdata, ontbrekende kaarsen, een oordeel dat te lang ongewijzigd blijft en een bot die lang niets in het journaal vastlegde. Bij een waarschuwing staat de reden erbij; het label verandert geen oordeel.
 
+### Muntdossiers van SNIPER
+
+SNIPER bekijkt elke munt die de bots volgen op 5m-, 15m-, 1u-, 4u- en 1d-kaarsen. Elke volledige scan bewaart per munt een compact muntdossier in het papierregister: wat de kaarsen doen (trend, RSI, volume, uitbraak of terugtest), welke voorwaarden al kloppen en wat er nog nodig is om te traden. Het plan met instap, stop en doel komt uit de paperbotkandidaat of is indicatief. De korte briefing van alle dossiers gaat naar alle tien bots; het oordeel en de paperbotregels blijven ongewijzigd. Op de AI-desk staan alle dossiers in de tabel **SNIPER · muntdossiers**.
+
 ## 2. Samenwerking: onderzoeksuitkomst
 
 Onderzocht is welke bots samen moeten werken en welke los moeten blijven. De methode combineert een rol- en afhankelijkheidsanalyse met de gemeten activiteit in het journaal, de richting uit de staat van dienst en de papertrade-review. De indeling zelf ligt vast; de cijfers werken mee bij iedere scan.

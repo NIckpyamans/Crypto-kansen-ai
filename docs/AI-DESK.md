@@ -27,6 +27,10 @@ Het papierregister, de signaleninbox, het botjournaal, de staat van dienst, het 
 
 De kaart **SCOUT · dieper onderzoek** toont de top 3 kandidaten uit hetzelfde venster als SCOUT: 24u-stijging tussen 0,5% en 8%, minstens €250k volume en spread onder 0,3%. Voor elke kandidaat leest de desk het orderboek (diepte, bieddruk, grootste muren), de netto stroom van recente trades en de techniek op 5m, 15m, 1u, 4u en 1d. Ontbrekende onderdelen staan er eerlijk bij; de kaart is een momentopname en geen instap. Muntnamen in de bevindingen, het deskadvies, de meldingen en de botreview zijn klikbaar en openen dezelfde markt in de grafiek. Bij het extra onderzoek let de desk op de Bitvavo-limieten: alleen de top 3, gedeelde aanvragen en een korte cache.
 
+## Muntdossiers van SNIPER
+
+De kaart **SNIPER · muntdossiers** toont elke munt die de bots volgen met de kaarsen op 5m, 15m, 1u, 4u en 1d: trend, RSI, volume en uitbraak of terugtest. Per munt staat wat er nog nodig is om te traden en, als beschikbaar, het plan met instap, stop en doel (uit de paperbotkandidaat of indicatief). De volledige scan bewaart deze dossiers in het papierregister; de gekozen munt wordt op de desk direct aangevuld als de scan ontbreekt of ouder is dan vijftien minuten. Alle tien bots krijgen de korte dossierbriefing als observatie; hun oordeel en de paperbotregels veranderen niet.
+
 ## Botjournaal
 
 Het journaal (`crypto-kansen-ai:sources:v1:agent-journal`) bewaart maximaal 60 regels. Een regel komt alleen bij een echte beslissing: een nieuwe combinatie van oordeel, status, munt en een reden zonder prijzen. Een nieuwe kop met alleen een nieuwe koers telt niet als beslissing. Bij elke regel bewaart het journaal een korte `evidence`-regel met de belangrijkste cijfers. Keert een bot binnen tien minuten terug naar dezelfde status, dan komt er geen tweede regel. Het log op de desk toont de laatste 40 regels en heeft een filter per bot.

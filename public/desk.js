@@ -305,6 +305,43 @@ function renderResearch(data) {
   }).join("");
 }
 
+function renderDossiers(data) {
+  const target = $("#desk-dossiers"), meta = $("#desk-dossier-meta"), note = $("#desk-dossier-note");
+  if (!target) return;
+  const box = data.coinDossiers || {}, items = box.items || [];
+  if (meta) meta.textContent = items.length ? `${items.length} munten · SNIPER` : "geen dossiers";
+  if (note) note.textContent = box.note || "SNIPER bekijkt elke gevolgde munt op alle kaarsen. Alleen observatie; de paperbot beslist.";
+  if (!items.length) {
+    target.innerHTML = '<p class="desk-empty">Nog geen muntdossiers. De volgende volledige scan van de paperbot vult ze.</p>';
+    return;
+  }
+  const verdictTone = { klaar: "positive", "wacht-op-papiercontrole": "warning", "technisch-klaar": "positive", wacht: "", geblokkeerd: "negative", "geen-data": "" };
+  const frameCell = (frame) => {
+    if (!frame?.available) return '<span class="dossier-frame">—</span><small>geen kaarsen</small>';
+    const bits = [];
+    if (isNum(frame.rsi)) bits.push(`RSI ${fmtNum(frame.rsi, 1)}`);
+    if (isNum(frame.volumeRatio)) bits.push(`${fmtNum(frame.volumeRatio, 1)}× vol`);
+    if (frame.breakout) bits.push("uitbraak");
+    else if (frame.retest) bits.push("terugtest");
+    const above = isNum(frame.close) && isNum(frame.ema20) && frame.close > frame.ema20;
+    const tone = frame.bullish || above ? "positive" : frame.trend === "omlaag" || frame.trend === "onder EMA20" ? "negative" : "warning";
+    return `<span class="dossier-frame ${tone}">${escapeHtml(frame.trend)}</span>${bits.length ? `<small>${escapeHtml(bits.join(" · "))}</small>` : ""}`;
+  };
+  const rows = items.map((item) => {
+    const plan = item.plan;
+    const planText = plan && isNum(plan.entry) ? `Plan: instap ${fmtPrice(plan.entry)} · stop ${fmtPrice(plan.stop)} · doel ${fmtPrice(plan.target)}${plan.valid ? "" : " (ongeldig)"}` : "";
+    const needed = (item.needed || []).length ? item.needed.join(" · ") : "Alle voorwaarden staan; wacht op de paperbot.";
+    const changeTone = item.change24h > 0 ? "positive" : item.change24h < 0 ? "negative" : "";
+    const change = isNum(item.change24h) ? fmtPct(item.change24h, true) : "—";
+    return `<tr title="${escapeHtml(item.readout || "")}">
+      <td><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span></small></td>
+      ${["5m", "15m", "1u", "4u", "1d"].map((key) => `<td>${frameCell(item.frames?.[key])}</td>`).join("")}
+      <td class="dossier-needed"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span><small>${escapeHtml(needed)}</small>${planText ? `<small class="dossier-plan">${escapeHtml(planText)}</small>` : ""}</td>
+    </tr>`;
+  }).join("");
+  target.innerHTML = `<div class="bv-table-scroll"><table class="bv-table dossier-table"><thead><tr><th>Munt</th><th>5m</th><th>15m</th><th>1u</th><th>4u</th><th>1d</th><th>Wat is er nodig om te traden?</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER" };
 function renderNotifications(data) {
   const box = data.notifications || {}, items = box.items || [], target = $("#desk-notifications"), note = $("#desk-notify-note");
@@ -551,6 +588,7 @@ function renderAll() {
   renderPortfolio(data);
   renderConsensus(data);
   renderResearch(data);
+  renderDossiers(data);
   renderNotifications(data);
   renderAgents(data);
   renderTrackRecord(data);

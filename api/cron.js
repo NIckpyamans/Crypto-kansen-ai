@@ -284,9 +284,10 @@ export default async function handler(request, response) {
     // later opnieuw.
     const backupDay = new Date(evaluatedAt).toISOString().slice(0, 10);
     const lastBackupAttempt = Number(next.backup?.lastAttemptAt || 0);
-    // Een mislukte kopie probeert het na 15 minuten opnieuw in plaats van een
-    // heel uur te wachten; een geslaagde kopie stopt tot de volgende UTC-dag.
-    if (next.backup?.day !== backupDay && (!lastBackupAttempt || evaluatedAt - lastBackupAttempt >= 15 * 60000)) {
+    // Een mislukte kopie probeert het bij de volgende scan opnieuw in plaats
+    // van een heel uur te wachten; een geslaagde kopie stopt tot de volgende
+    // UTC-dag. Alleen een volledige scan komt hier, dus hoogstens elke 5 min.
+    if (next.backup?.day !== backupDay && (!lastBackupAttempt || evaluatedAt - lastBackupAttempt >= 60000)) {
       try {
         const regieForBackup = regieCurrent || normalizeRegiePortfolio(await readSource("regie-portfolio"));
         const copy = buildBackup({ ledger: next, regiePortfolio: regieForBackup, now: evaluatedAt });

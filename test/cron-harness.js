@@ -21,7 +21,7 @@ function redisReply(parts, db) {
     db.set(LOCK_KEY, parts[8]);
     return json({ result: JSON.stringify({ value: { raw: db.get(STATE_KEY), token: parts[8] }, budget: { day: "test" } }) });
   }
-  if (parts[0] === "EVAL" && parts[1].includes("storage-budget-v1")) return json(budgetMock(parts, db));
+  if (parts[0] === "EVAL" && parts[1].includes("storage-budget-v2")) return json(budgetMock(parts, db));
   if (parts[0] === "EVAL" && (parts[2] === 2 || parts[2] === 3)) {
     const keyCount = parts[2], lockKey = parts[3], stateKey = parts[4], token = parts[3 + keyCount], stateValue = parts[4 + keyCount];
     const ok = db.get(lockKey) === token;

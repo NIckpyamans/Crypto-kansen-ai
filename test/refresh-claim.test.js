@@ -23,7 +23,7 @@ test('the hourly source claim starts once, blocks duplicates and resumes after e
     const parts = JSON.parse(init.body);
     assert.equal(parts[0], 'EVAL', 'the claim must stay inside the atomic budget script');
     const script = parts[1];
-    assert.match(script, /storage-budget-v1/, 'the daily budget must still be metered');
+    assert.match(script, /storage-budget-v2/, 'the daily budget must still be metered');
     const key = parts[3];
     let value;
     if (db.has(key)) value = false;

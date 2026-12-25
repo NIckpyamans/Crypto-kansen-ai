@@ -28,7 +28,7 @@ import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
 import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
-import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, readSource, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes, writeSource } from "../lib/store.js";
+import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, readSource, readSources, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes, writeSource } from "../lib/store.js";
 import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
 import { regieWatchFor, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { buildBackup, verifyBackup } from "../lib/backup.js";
@@ -179,11 +179,28 @@ export default async function handler(request, response) {
     let regieAlertRecord = null;
     let regieCurrent = null;
     const regieUrgent = minuteTrigger?.regie === true;
-    if (regieUrgent || !Number.isFinite(next.regieBackgroundAt) || evaluatedAt - next.regieBackgroundAt >= REGIE_BACKGROUND_INTERVAL_MS) {
+    const regieDue = regieUrgent || !Number.isFinite(next.regieBackgroundAt) || evaluatedAt - next.regieBackgroundAt >= REGIE_BACKGROUND_INTERVAL_MS;
+    // Eén bronverzoek per scan voor het orderjournaal en REGIE (plus de
+    // achtergrondinvoer als die ronde due is). Twee losse lezingen kostten
+    // acht commando's per scan en duwden de bronlaag tegen de daglimiet.
+    const scanSourceKeys = regieDue
+      ? ["order-journal", "regie-portfolio", "agent-advice", "signals-inbox", "agent-notifications"]
+      : ["order-journal", "regie-portfolio"];
+    let scanSources = null;
+    let scanSourcesError = null;
+    try {
+      const rows = await readSources(scanSourceKeys);
+      scanSources = Object.fromEntries(scanSourceKeys.map((key, index) => [key, rows[index]]));
+    } catch (error) {
+      scanSourcesError = String(error?.message || "source_read_failed").slice(0, 120);
+    }
+    if (regieDue) {
       try {
+        if (scanSourcesError) throw Error(scanSourcesError);
         const regie = await updateBackgroundRegie({ market, ledger: next, now: evaluatedAt,
           entryAllowed: entryAllowed && !regieUrgent, env: process.env, fetcher: fetch,
-          readBook: (symbol, at) => readOrderBook({ market: `${symbol}-EUR`, now: at }) });
+          readBook: (symbol, at) => readOrderBook({ market: `${symbol}-EUR`, now: at }),
+          preloaded: scanSources });
         regieCurrent = regie.portfolio || null;
         next.regieBackgroundAt = evaluatedAt;
         next.regieWatch = regieWatchFor(regie.portfolio?.positions || []);
@@ -206,12 +223,12 @@ export default async function handler(request, response) {
         next.regieBackground = { at: evaluatedAt, ok: false, error: String(error?.message || "unknown").slice(0, 120) };
         console.warn("regie_background_failed", JSON.stringify({ at: evaluatedAt, error: String(error?.message || "unknown").slice(0, 120) }));
       }
-    } else {
+    } else if (scanSources) {
       // De dashboarddesk kan intussen een REGIE-trade hebben gedaan. Lees de
       // actuele portefeuille daarom bij elke volledige scan, ook als de
       // achtergrondronde nog niet aan de beurt is.
       try {
-        const currentRegie = normalizeRegiePortfolio(await readSource("regie-portfolio"));
+        const currentRegie = normalizeRegiePortfolio(scanSources["regie-portfolio"]);
         regieCurrent = currentRegie;
         next.regieWatch = regieWatchFor(currentRegie.positions);
       } catch { /* behoud de laatst bekende compacte watch */ }
@@ -229,7 +246,8 @@ export default async function handler(request, response) {
         quote: market.quotes?.[activeSymbol] || null, orderBook, market, now: evaluatedAt, env: process.env }).trial;
       next.liveDryRun = (await updateLiveDryRun(next.liveDryRun, { state: next, market, orderBook, env: process.env, fetcher: fetch, now: evaluatedAt })).state;
     }
-    const journalAudit = await auditOrderJournal({ state: next, env: process.env, fetcher: fetch, now: evaluatedAt });
+    const journalAudit = await auditOrderJournal({ state: next, env: process.env, fetcher: fetch, now: evaluatedAt,
+      prefetched: scanSources ? scanSources["order-journal"] : undefined, prefetchError: scanSourcesError });
     if (journalAudit.blocked && next.tradingMode === "live") stopLive(next, "order_journal_quarantine", evaluatedAt, liveCaps(process.env, next.live?.limitOverride));
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
@@ -264,7 +282,9 @@ export default async function handler(request, response) {
     // mislukking blokkeert de handelscyclus nooit en probeert het later opnieuw.
     const backupDay = new Date(evaluatedAt).toISOString().slice(0, 10);
     const lastBackupAttempt = Number(next.backup?.lastAttemptAt || 0);
-    if (next.backup?.day !== backupDay && (!lastBackupAttempt || evaluatedAt - lastBackupAttempt >= 3600000)) {
+    // Een mislukte kopie probeert het na 15 minuten opnieuw in plaats van een
+    // heel uur te wachten; een geslaagde kopie stopt tot de volgende UTC-dag.
+    if (next.backup?.day !== backupDay && (!lastBackupAttempt || evaluatedAt - lastBackupAttempt >= 15 * 60000)) {
       try {
         const regieForBackup = regieCurrent || normalizeRegiePortfolio(await readSource("regie-portfolio"));
         const copy = buildBackup({ ledger: next, regiePortfolio: regieForBackup, now: evaluatedAt });

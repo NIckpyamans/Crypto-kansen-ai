@@ -11,6 +11,8 @@ import { buildRuleSnapshot, summarizeRuleVersions, updateRuleVersions } from "..
 import { buildWatch, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { krakenQuoteFor } from "../lib/kraken.js";
 import { updateRegiePortfolio, regieBookSymbols } from "../lib/regie-portfolio.js";
+import { auditOrderJournal } from "../lib/order-journal-audit.js";
+import { updateBackgroundRegie } from "../lib/regie-background.js";
 import { watchdogBrief } from "../lib/independent-watchdog.js";
 import { summarizeOpsHealth } from "../lib/ops-health.js";
 import { WEEKLY_HEALTH_CRON, sendHealthy } from "../scheduler/cloudflare-worker/worker.js";
@@ -250,6 +252,32 @@ test("the watchdog exit offers a small protected brief and the ops view shows ba
   assert.equal(bad.status, "alert");
   assert.ok(bad.alertChecks.includes("planner"));
   assert.equal(bad.regie.ok, false);
+});
+
+test("one prefetched source request feeds the order journal, REGIE and background without extra reads", async () => {
+  const original = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+  process.env.UPSTASH_REDIS_REST_URL = "https://redis.test";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "test";
+  globalThis.fetch = async () => { throw Error("unexpected extra source request"); };
+  try {
+    const audit = await auditOrderJournal({ state: { tradingMode: "live" }, prefetched: null });
+    assert.equal(audit.blocked, false);
+    assert.equal(audit.checked, 0);
+    const denied = await auditOrderJournal({ state: { tradingMode: "live" },
+      prefetched: undefined, prefetchError: "persistent_store_daily_budget_exhausted" });
+    assert.equal(denied.blocked, true, "a failed prefetch still blocks live orders");
+    const regie = await updateBackgroundRegie({ market: { quotes: new Map() }, now: NOW, env: {},
+      preloaded: { "regie-portfolio": null, "agent-advice": null, "signals-inbox": null, "agent-notifications": null },
+      write: async () => { throw Error("unexpected source write"); },
+      deliver: async () => ({ sent: [], failed: [] }) });
+    assert.equal(regie.persisted, false);
+    assert.equal(regie.portfolio.cash, 50);
+  } finally {
+    globalThis.fetch = original.fetch;
+    for (const [name, value] of [["UPSTASH_REDIS_REST_URL", original.url], ["UPSTASH_REDIS_REST_TOKEN", original.token]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
 });
 
 test("the Worker sends a weekly all-healthy push through ntfy and can run from the weekly cron", async () => {

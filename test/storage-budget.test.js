@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE } from '../lib/storage-budget.js';
+import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE, SOURCE_REFRESH_COMMAND_COST } from '../lib/storage-budget.js';
 import { claimSourceRefresh, releaseSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
@@ -13,23 +13,29 @@ test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowan
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T00:00:00Z')),1000);
   assert.equal(availableDailyAllowance(24000,Date.parse('2026-11-02T12:00:00Z')),13000);
   const r=budgetRequest('return true',[],[],{lane:'sources',commands:3});
-  assert.ok(r.at(-4)>Buffer.byteLength(JSON.stringify(r)));
+  assert.ok(r.at(-8)>Buffer.byteLength(JSON.stringify(r)));
   const otherTime=budgetRequest('return true',[],[],{lane:'sources',commands:3,now:Date.now()+5000});
   assert.equal(r[1],otherTime[1],'time-dependent allowances do not generate new Lua scripts');
   assert.throws(()=>parseBudgetResult('{"denied":true}'),/daily_budget_exhausted/);
 });
 
-test('hourly source refresh keeps its own command reserve inside the unchanged daily limit',()=>{
+test('hourly source refresh keeps its command reserve until its claim opens ordinary reads',()=>{
   assert.equal(STORAGE_LIMITS.sources.commands,2000,'the source daily limit stays unchanged');
   const at=Date.parse('2026-11-02T12:00:00Z');
   const full=availableDailyAllowance(STORAGE_LIMITS.sources.commands,at);
   const normal=budgetRequest('return true',[],[],{lane:'sources',commands:4,now:at});
-  const refresh=budgetRequest('return true',[],[],{lane:'sources',commands:16,reserve:true,now:at});
-  assert.equal(Number(refresh.at(-2)),full);
-  assert.equal(Number(normal.at(-2)),full-SOURCE_REFRESH_COMMAND_RESERVE);
-  assert.ok(SOURCE_REFRESH_COMMAND_RESERVE>=16&&SOURCE_REFRESH_COMMAND_RESERVE<STORAGE_LIMITS.sources.commands);
+  const refresh=budgetRequest('return true',[],[],{lane:'sources',commands:16,reserve:true,reserveTtl:3600,now:at});
+  assert.equal(Number(refresh.at(-6)),full);
+  assert.equal(Number(normal.at(-6)),full,'normal reads also use the full paced allowance as a base');
+  assert.equal(Number(normal.at(-4)),SOURCE_REFRESH_COMMAND_RESERVE,'normal reads hold the reserve while no refresh claim runs');
+  assert.equal(Number(normal.at(-3)),SOURCE_REFRESH_COMMAND_COST,'an active claim releases all but the next refresh cost');
+  assert.equal(Number(refresh.at(-4)),0);
+  assert.equal(Number(refresh.at(-3)),0);
+  assert.equal(Number(refresh.at(-1)),3600,'the claim carries its own active window');
+  assert.ok(SOURCE_REFRESH_COMMAND_COST>=16&&SOURCE_REFRESH_COMMAND_COST<SOURCE_REFRESH_COMMAND_RESERVE&&SOURCE_REFRESH_COMMAND_RESERVE<STORAGE_LIMITS.sources.commands);
   const paper=budgetRequest('return true',[],[],{lane:'paper',commands:4,now:at});
-  assert.equal(Number(paper.at(-2)),availableDailyAllowance(STORAGE_LIMITS.paper.commands,at),'other lanes keep their full allowance');
+  assert.equal(Number(paper.at(-6)),availableDailyAllowance(STORAGE_LIMITS.paper.commands,at),'other lanes keep their full allowance');
+  assert.equal(Number(paper.at(-4)),0);
 });
 
 test('real Redis: source refresh still runs when ordinary source reads have reached their reserve threshold',
@@ -44,10 +50,14 @@ test('real Redis: source refresh still runs when ordinary source reads have reac
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:Math.max(0,full-SOURCE_REFRESH_COMMAND_RESERVE)}})]);
       await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'ordinary reads stop below the reserve');
       assert.equal(await claimSourceRefresh('context',3600),true,'the refresh claim can use the reserve');
+      await assert.doesNotReject(readSources(['context']),'an active refresh claim opens the reserve for ordinary reads');
       const beforeStuck=JSON.parse(await redisTestCommand(['GET',dayKey])).sources.commands;
       assert.equal(await claimSourceRefresh('context',3600),false,'an existing claim refuses a duplicate');
       assert.equal(JSON.parse(await redisTestCommand(['GET',dayKey])).sources.commands,beforeStuck,'a refused claim spends no extra commands');
       await releaseSourceRefresh('context');
+      await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'after the claim ends the reserve protects the next refresh again');
+      await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:full-SOURCE_REFRESH_COMMAND_COST,reserveUntil:now+60000}})]);
+      await assert.rejects(readSources(['context']),/daily_budget_exhausted/,'while a claim runs, 16 commands stay free for the next refresh');
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:full-12}})]);
       await assert.rejects(claimSourceRefresh('context',3600,{charge:16}),/daily_budget_exhausted/,'an atomic refresh claim needs room for the whole refresh');
       await redisTestCommand(['SET',dayKey,JSON.stringify({sources:{bytes:0,commands:full-SOURCE_REFRESH_COMMAND_RESERVE}})]);

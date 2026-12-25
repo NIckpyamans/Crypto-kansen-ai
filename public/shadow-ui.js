@@ -1,7 +1,7 @@
 // Proefportfolio comparison, execution quality, per-variant bot review and the
 // read-only execution preflight. This module only builds DOM from read-only API
 // data and fetches GET /api/preflight on request; it never changes a position.
-const COLORS = { control: "#7dd3fc", early: "#f5c451", "risk-on": "#86efac", cautious: "#c4b5fd", "half-size": "#f472b6", "atr-stop": "#fb923c", "trailing-stop": "#2dd4bf", "trend-hold": "#e879f9", cash: "#94a3b8" };
+const COLORS = { control: "#7dd3fc", early: "#f5c451", "risk-on": "#86efac", cautious: "#c4b5fd", "half-size": "#f472b6", "atr-stop": "#fb923c", "trailing-stop": "#2dd4bf", "trend-hold": "#e879f9", "no-slow-trend": "#a3e635", "no-hour-filter": "#f87171", "low-volume": "#fde047", cash: "#94a3b8" };
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const numFmt = (value, digits = 2) => Number.isFinite(value) ? new Intl.NumberFormat("nl-NL", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value) : "—";

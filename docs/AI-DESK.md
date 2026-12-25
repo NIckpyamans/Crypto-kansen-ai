@@ -57,7 +57,7 @@ De desk koppelt elke review aan het latere resultaat. Bij een gesloten papertrad
 
 ## Proefportfolio's
 
-Naast de paperbot lopen acht denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,25% kosten per kant (Bitvavo marktorder, instaptarief) en bied-/laatprijzen. Elk begint fictief met €50 en houdt maximaal één positie aan. Per variant verandert maar één ding:
+Naast de paperbot lopen elf denkbeeldige proefportfolio's mee op dezelfde marktscans en openbare Bitvavo-data. Ze gebruiken dezelfde papermotor als de paperbot: dezelfde koopzone, publicatie, fill, stop, doel, trendbreuk, 72-uurslimiet, 0,25% kosten per kant (Bitvavo marktorder, instaptarief) en bied-/laatprijzen. Elk begint fictief met €50 en houdt maximaal één positie aan. Per variant verandert maar één ding:
 
 - **Zelfde als paperbot** is de controlegroep en gebruikt exact dezelfde instap, uitvoering en risicogrens als de paperbot.
 - **Vroeg instappen** koopt op dezelfde basissetup, maar wacht niet op de instapregel (uitbraak of terugtest dicht bij het niveau).
@@ -67,6 +67,9 @@ Naast de paperbot lopen acht denkbeeldige proefportfolio's mee op dezelfde markt
 - **Stop op volatiliteit** gebruikt dezelfde instap en hetzelfde +5%-doel, met een stop op 2× ATR(14) van gesloten 5m-kaarsen, begrensd tussen 0,9% en 1,7%. Zonder voldoende kaarsen wacht deze variant.
 - **Meelopende winststop** gebruikt dezelfde instap en beginstop, maar schuift de stop omhoog naar 0,8% onder de hoogste biedprijs zodra de koers boven de instap komt. De stop gaat nooit omlaag.
 - **Trendbreuk pas na 15 min** gebruikt dezelfde instap, kosten, stop en hetzelfde +5%-doel, maar sluit niet op een trendbreuk in de eerste 15 minuten na openen. De harde stop, het doel en de 72-uurslimiet blijven altijd actief. Deze variant toetst of minder snelle trendbreuk-exits de versleepkosten en het verlies verminderen; de beoordeling volgt de vaste regel na 30–50 trades of 30 dagen.
+- **Zonder 4u/1d-filter** gebruikt dezelfde instap, kosten, stop en hetzelfde +5%-doel, maar laat alleen de trendvoorwaarde op 4 uur en 1 dag vallen. De 5m/15m-trend, de 1u-trend, de uitbraak of terugtest en het volume blijven verplicht. Deze variant toetst of de hoogste tijdvensters te veel kansen tegenhouden.
+- **Zonder 1u-filter** gebruikt dezelfde instap, kosten, stop en hetzelfde +5%-doel, maar laat alleen de 1u-trendvoorwaarde vallen. De 5m/15m-trend, de 4u/1d-trend, de uitbraak of terugtest en het volume blijven verplicht. Deze variant toetst of een korte dip op 1 uur te veel kansen tegenhoudt.
+- **Minder volume-eis** gebruikt dezelfde instap, kosten, stop en hetzelfde +5%-doel, maar verlaagt alleen de volumegrens van 1,5× naar 1,0× het gemiddelde. De trend en de uitbraak of terugtest blijven verplicht. Deze variant toetst of de volumegrens te streng is.
 
 **Contant (nulmeting)** doet geen trades en blijft op €50. Zo zie je of een variant beter is dan niets doen.
 
@@ -86,7 +89,7 @@ De paperbot telt per scan welke controle een nieuwe fictieve instap tegenhield: 
 
 ### Vergelijking en uitvoeringscontrole
 
-De kaart **Proefportfolio's** toont de zeven varianten, de winstcurves, waarde, netto resultaat, grootste daling, trades, resultaat bij 0,5% stresskosten, oordeel en resultaat per marktregime. Daarnaast staat een alleen-lezen knop **Controleer nu** (`GET /api/preflight?symbol=...`). Die controle test of fictief traden klaar is (opslag, papierregister, fictieve modus, minuutplanner, laatste marktcontrole) en controleert zonder order het Bitvavo-saldo, open orders, minimumorder, spread (maximaal 0,3%), Bitvavo-tarief, bewijs van winst en klok. Zonder Bitvavo-sleutel blijven de echte controles overgeslagen; fictief traden werkt wel. De route verstuurt uitsluitend leesverzoeken en plaatst nooit een order.
+De kaart **Proefportfolio's** toont de elf varianten, de winstcurves, waarde, netto resultaat, grootste daling, trades, resultaat bij 0,5% stresskosten, oordeel en resultaat per marktregime. Daarnaast staat een alleen-lezen knop **Controleer nu** (`GET /api/preflight?symbol=...`). Die controle test of fictief traden klaar is (opslag, papierregister, fictieve modus, minuutplanner, laatste marktcontrole) en controleert zonder order het Bitvavo-saldo, open orders, minimumorder, spread (maximaal 0,3%), Bitvavo-tarief, bewijs van winst en klok. Zonder Bitvavo-sleutel blijven de echte controles overgeslagen; fictief traden werkt wel. De route verstuurt uitsluitend leesverzoeken en plaatst nooit een order.
 
 De paperbot blijft de enige beslisser. De bestaande strategiestudie op openbare kaarsen vond geen robuust extra rendement: van de 241 getoetste kandidaten bleven er 64 positief bij conservatieve kosten, maar 0 bij zware kosten, en geen enkele kandidaat haalde de KEEP-gate. De proefportfolio's meten daarom eerlijk verder in plaats van de paperbotregels op winst aan te passen.
 

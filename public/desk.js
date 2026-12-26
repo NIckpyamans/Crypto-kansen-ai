@@ -316,8 +316,9 @@ function renderDossiers(data) {
     return;
   }
   const verdictTone = { klaar: "positive", "wacht-op-papiercontrole": "warning", "technisch-klaar": "positive", wacht: "", geblokkeerd: "negative", "geen-data": "" };
+  const frameKeys = ["5m", "15m", "1u", "4u", "1d"];
   const frameCell = (frame) => {
-    if (!frame?.available) return '<span class="dossier-frame">—</span><small>geen kaarsen</small>';
+    if (!frame?.available) return '<span class="dossier-frame dossier-none">geen data</span>';
     const bits = [];
     if (isNum(frame.rsi)) bits.push(`RSI ${fmtNum(frame.rsi, 1)}`);
     if (isNum(frame.volumeRatio)) bits.push(`${fmtNum(frame.volumeRatio, 1)}× vol`);
@@ -330,16 +331,21 @@ function renderDossiers(data) {
   const rows = items.map((item) => {
     const plan = item.plan;
     const planText = plan && isNum(plan.entry) ? `Plan: instap ${fmtPrice(plan.entry)} · stop ${fmtPrice(plan.stop)} · doel ${fmtPrice(plan.target)}${plan.valid ? "" : " (ongeldig)"}` : "";
-    const needed = (item.needed || []).length ? item.needed.join(" · ") : "Alle voorwaarden staan; wacht op de paperbot.";
+    const needs = (item.needed || []).filter(Boolean);
+    const mainNeeds = needs.slice(0, 2), extraNeeds = needs.slice(2);
+    const neededHtml = needs.length
+      ? `<span class="dossier-needs">${escapeHtml(mainNeeds.join(" · "))}</span>${extraNeeds.length ? `<details class="dossier-more"><summary>+${extraNeeds.length} voorwaarde${extraNeeds.length === 1 ? "" : "n"}</summary><span>${escapeHtml(extraNeeds.join(" · "))}</span></details>` : ""}`
+      : '<small class="dossier-needs">Alle voorwaarden staan; wacht op de paperbot.</small>';
     const changeTone = item.change24h > 0 ? "positive" : item.change24h < 0 ? "negative" : "";
     const change = isNum(item.change24h) ? fmtPct(item.change24h, true) : "—";
     return `<tr title="${escapeHtml(item.readout || "")}">
-      <td><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span></small></td>
-      ${["5m", "15m", "1u", "4u", "1d"].map((key) => `<td>${frameCell(item.frames?.[key])}</td>`).join("")}
-      <td class="dossier-needed"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span><small>${escapeHtml(needed)}</small>${planText ? `<small class="dossier-plan">${escapeHtml(planText)}</small>` : ""}</td>
+      <td class="dossier-coin"><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span></small></td>
+      <td class="dossier-status"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span></td>
+      ${frameKeys.map((key) => `<td class="dossier-frame-cell" data-label="${key}">${frameCell(item.frames?.[key])}</td>`).join("")}
+      <td class="dossier-needed">${neededHtml}${planText ? `<small class="dossier-plan">${escapeHtml(planText)}</small>` : ""}</td>
     </tr>`;
   }).join("");
-  target.innerHTML = `<div class="bv-table-scroll"><table class="bv-table dossier-table"><thead><tr><th>Munt</th><th>5m</th><th>15m</th><th>1u</th><th>4u</th><th>1d</th><th>Wat is er nodig om te traden?</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  target.innerHTML = `<div class="bv-table-scroll"><table class="bv-table dossier-table"><thead><tr><th>Munt</th><th>Status</th>${frameKeys.map((key) => `<th>${key}</th>`).join("")}<th>Wat is er nodig om te traden?</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER" };

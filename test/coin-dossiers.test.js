@@ -173,6 +173,9 @@ test("each dossier shows measurable conditions, market context, data quality and
   assert.ok(trend.distance.length > 0);
   const volume = eth.conditions.find((row) => row.key === "volume");
   assert.match(volume.target, /1,50×/);
+  const spread = eth.conditions.find((row) => row.key === "spread");
+  assert.equal(spread.met, true);
+  assert.match(spread.target, /0,30%/);
   assert.equal(eth.marketContext.regime, "risk-on");
   assert.equal(eth.marketContext.btcChange24h, 1.1);
   assert.equal(eth.marketContext.relativeStrengthPct, -2.3);

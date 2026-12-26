@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCoinDossiers, buildDossierBriefs, mergeCoinDossiers, normalizeCoinDossiers, summarizeCoinDossiers } from "../lib/coin-dossiers.js";
+import { buildCoinDossiers, buildDossierBriefs, mergeCoinDossiers, normalizeCoinDossiers, summarizeCoinDossiers, updateCoinDossierTracking } from "../lib/coin-dossiers.js";
+import { summarizeOpsHealth } from "../lib/ops-health.js";
 import { initialLedger } from "../lib/paper.js";
 import { decodeStoredJson } from "../lib/store.js";
 import { STATE_KEY, withCronFixture } from "./cron-harness.js";
@@ -159,6 +160,69 @@ test("empty dossiers stay explicit and normalising and merging keep the latest c
   assert.equal(normalized.count, 1);
 });
 
+test("each dossier shows measurable conditions, market context, data quality and tracked outcomes", () => {
+  const market = marketFixture();
+  market.regime = "risk-on";
+  market.universeMarkets.push({ symbol: "BTC", price: 42000, bid: 41999, ask: 42001, timestamp: NOW - 5000, change24h: 1.1, spreadPct: 0.05, volumeQuote: 9000000 });
+  const dossiers = buildCoinDossiers({ market, now: NOW, source: "scan" });
+  const eth = dossiers.items.ETH;
+  const trend = eth.conditions.find((row) => row.key === "5m-trend");
+  assert.equal(trend.met, false);
+  assert.ok(trend.current.includes("RSI"));
+  assert.ok(trend.target.includes("EMA20"));
+  assert.ok(trend.distance.length > 0);
+  const volume = eth.conditions.find((row) => row.key === "volume");
+  assert.match(volume.target, /1,50×/);
+  assert.equal(eth.marketContext.regime, "risk-on");
+  assert.equal(eth.marketContext.btcChange24h, 1.1);
+  assert.equal(eth.marketContext.relativeStrengthPct, -2.3);
+  assert.equal(eth.marketContext.liquidity, "hoog");
+  assert.equal(eth.dataQuality.status, "compleet");
+  const dot = dossiers.items.DOT;
+  assert.equal(dot.dataQuality.status, "geen-data");
+  assert.ok(dot.dataQuality.missingFrames.length === 5);
+  assert.match(dot.dataQuality.reasons.join(" "), /insufficient_candles/);
+  assert.equal(dot.conditions.find((row) => row.key === "candles").met, false);
+});
+
+test("dossier history, outcomes after 1u/4u/24u and the paperbot decision are linked per coin", () => {
+  const first = buildCoinDossiers({ market: marketFixture(), now: NOW, source: "scan" });
+  const tracked1 = updateCoinDossierTracking(null, first, { events: [], now: NOW });
+  assert.equal(tracked1.items.SUI.history.since, NOW);
+  assert.equal(tracked1.items.ETH.history.changes.length, 0);
+  const moved = buildCoinDossiers({ market: marketFixture(), now: NOW + 3600000, source: "scan" });
+  moved.items.ETH.verdict = "klaar";
+  moved.items.ETH.verdictLabel = "klaar";
+  moved.items.ETH.conditions.find((row) => row.key === "5m-trend").met = true;
+  const tracked2 = updateCoinDossierTracking(tracked1, moved, {
+    events: [{ type: "opened", at: NOW + 600000, symbol: "ETH", price: 90 }], now: NOW + 3600000
+  });
+  const eth = tracked2.items.ETH;
+  assert.equal(eth.paperbotLink.decision, "opened");
+  assert.equal(eth.paperbotLink.at, NOW + 600000);
+  assert.ok(eth.history.changes.some((row) => row.from === "wacht" && row.to === "klaar"));
+  assert.ok(eth.history.conditionChanges.some((row) => row.met === true));
+  assert.equal(eth.outcomes.summary.measured, 1);
+  assert.ok(Number.isFinite(eth.outcomes.summary.avg1u));
+  assert.ok(eth.outcomes.summary.n >= 2, "a status change starts a new outcome period");
+  assert.equal(tracked2.items.DOT.lastGood, null);
+  assert.ok(Number.isFinite(tracked2.items.SUI.lastGood.at));
+});
+
+test("dossier size and age are guarded in ops health", () => {
+  const dossiers = buildCoinDossiers({ market: marketFixture(), now: NOW, source: "scan" });
+  const fresh = summarizeOpsHealth({ ledger: { coinDossiers: dossiers }, now: NOW + 60000 });
+  assert.equal(fresh.dossiers.status, "ok");
+  assert.equal(fresh.dossiers.count, 3);
+  const stale = summarizeOpsHealth({ ledger: { coinDossiers: dossiers }, now: NOW + 40 * 60000 });
+  assert.equal(stale.dossiers.status, "stale");
+  assert.match(stale.warnings.join(" "), /Muntdossiers/);
+  const huge = { ...dossiers, padding: "x".repeat(200000) };
+  const large = summarizeOpsHealth({ ledger: { coinDossiers: huge }, now: NOW + 60000 });
+  assert.equal(large.dossiers.status, "warning");
+  assert.equal(large.ok, false);
+});
+
 test("the cron scan stores the coin dossiers in the paper register", async () => {
   const db = new Map([[STATE_KEY, JSON.stringify({ ...initialLedger(), startedAt: Date.now() - 3600000 })]]);
   await withCronFixture({ db }, async ({ run }) => {
@@ -169,5 +233,7 @@ test("the cron scan stores the coin dossiers in the paper register", async () =>
     assert.equal(saved.coinDossiers.version, 1);
     assert.ok(saved.coinDossiers.items.BTC, "BTC dossier is saved even without complete candles");
     assert.equal(saved.coinDossiers.items.BTC.verdict, "geen-data");
+    assert.ok(saved.coinDossiers.items.BTC.history.since, "tracking is applied during the scan");
+    assert.ok(Array.isArray(saved.coinDossiers.items.BTC.conditions));
   });
 });

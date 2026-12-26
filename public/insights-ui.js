@@ -142,6 +142,10 @@ function opsHtml(ops) {
   const retention = (storage.retention || []).map((row) => `${row.key}: ${row.fields.map((field) => `${field.field} ≤ ${field.max}`).join(", ")}`).join(" · ");
   const history = (alerts.history || []).map((row) => `<p class="shadow-note">${when(row.at)} · ${row.sent} verzonden · ${row.failed} mislukt · ${row.items} meldingen${row.error ? ` · ${esc(row.error)}` : ""}</p>`).join("");
   const dead = (alerts.deadLetters || []).map((row) => `<p class="shadow-note negative">${when(row.at)} · ${esc(row.channel || "kanaal")} · ${row.attempts || 0} pogingen · ${row.count || 0} meldingen${row.items?.[0]?.title ? ` · ${esc(row.items[0].title)}` : ""}${row.error ? ` · ${esc(row.error)}` : ""}</p>`).join("");
+  const dossier = ops.dossiers || null;
+  const dossierHtml = dossier && dossier.status !== "unknown"
+    ? `<p class="shadow-note ${dossier.status === "ok" ? "" : "negative"}">Muntdossiers: ${dossier.count} munten · ${dossier.ageMs === null ? "leeftijd onbekend" : `${Math.round(dossier.ageMs / 60000)} min oud`} · ${Math.round(dossier.bytes / 1024)} kB van ${Math.round(dossier.limitBytes / 1024)} kB (${esc(String(dossier.sizePercent))}%) · status ${esc(dossier.status)}</p>`
+    : '<p class="shadow-note">Muntdossiers: nog geen meting.</p>';
   const backgroundHtml = background ? `<p class="shadow-note ${background.ok && !background.failed && !background.pending ? "" : "negative"}">Laatste ronde ${when(background.at)} · ${background.ok ? "gelukt" : "mislukt"}${background.ageMs !== null && background.ageMs !== undefined ? ` · ${Math.round(background.ageMs / 60000)} min geleden` : ""}${background.adviceSource ? ` · advies: ${esc(background.adviceSource)}` : ""}</p>
     <p class="shadow-note">${background.opened} gekocht · ${background.closed} verkocht · ${background.added} nieuw gemeld · ${background.pending || 0} wacht op verzending${background.pushed?.length ? ` · verzonden via ${esc(background.pushed.join(", "))}` : ""}${background.failed ? ` · ${background.failed} kanaal${background.failed === 1 ? "" : "en"} mislukt` : ""}</p>
     ${background.error ? `<p class="shadow-note negative">Fout: ${esc(background.error)}</p>` : ""}`
@@ -151,6 +155,7 @@ function opsHtml(ops) {
       ${budgetRows || '<p class="shadow-note">Nog geen budgetmeting.</p>'}
       ${forecast ? `<p class="shadow-note">Verwacht einde dag ${forecast.projectedPercent === null ? "onbekend" : `${esc(forecast.projectedPercent)}%`} op basis van ${esc(forecast.basis || "huidig verbruik")}${forecast.projectedExhaustedAt ? ` · grens verwacht rond ${when(forecast.projectedExhaustedAt)}` : ""}.</p>` : ""}
       <p class="shadow-note">${esc(storage.note || "")}</p>
+      ${dossierHtml}
       <p class="shadow-note">Automatische grenzen — ${esc(retention || "geen")}</p></div>
     <div class="shadow-panel"><div class="shadow-panel-head"><strong>Meldingsaflevering</strong><small>${esc(alerts.status || "onbekend")}</small></div>
       <p class="shadow-note">${esc(alerts.note || "")}</p>

@@ -35,7 +35,8 @@ function readPrefs() {
 const initialPrefs = readPrefs();
 const state = { data: null, symbol: initialPrefs.symbol, selectedAgent: initialPrefs.bot, agentTouched: Boolean(initialPrefs.bot),
   tab: initialPrefs.tab, loading: false, lastSuccess: 0, error: null, logFilter: initialPrefs.log,
-  trackHorizon: initialPrefs.horizon, selfcheck: null, selfcheckError: null };
+  trackHorizon: initialPrefs.horizon, selfcheck: null, selfcheckError: null,
+  dossierStatus: "all", dossierGap: "all" };
 function savePrefs() {
   const prefs = { symbol: state.symbol, bot: state.agentTouched ? state.selectedAgent : null, tab: state.tab, horizon: state.trackHorizon, log: state.logFilter };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* geen browseropslag */ }
@@ -305,17 +306,45 @@ function renderResearch(data) {
   }).join("");
 }
 
+const dossierTime = (at) => {
+  if (!isNum(at)) return "—";
+  const diff = Math.max(0, Date.now() - at);
+  if (diff < 3600000) return `${Math.max(1, Math.round(diff / 60000))} min`;
+  if (diff < 86400000) return `${Math.round(diff / 3600000)} u`;
+  return `${Math.round(diff / 86400000)} d`;
+};
+
 function renderDossiers(data) {
   const target = $("#desk-dossiers"), meta = $("#desk-dossier-meta"), note = $("#desk-dossier-note");
+  const filters = $("#desk-dossier-filters");
   if (!target) return;
-  const box = data.coinDossiers || {}, items = box.items || [];
-  if (meta) meta.textContent = items.length ? `${items.length} munten · SNIPER` : "geen dossiers";
+  const box = data.coinDossiers || {}, allItems = box.items || [];
+  const verdictTone = { klaar: "positive", "wacht-op-papiercontrole": "warning", "technisch-klaar": "positive", wacht: "", geblokkeerd: "negative", "geen-data": "" };
+  const verdicts = box.verdicts || {};
+  const gapItems = allItems.filter((item) => item.dataQuality && item.dataQuality.status !== "compleet");
+  if (meta) meta.textContent = allItems.length ? `${allItems.length} munten · SNIPER` : "geen dossiers";
   if (note) note.textContent = box.note || "SNIPER bekijkt elke gevolgde munt op alle kaarsen. Alleen observatie; de paperbot beslist.";
-  if (!items.length) {
+  if (filters) {
+    if (!allItems.length) filters.innerHTML = "";
+    else {
+      const status = state.dossierStatus || "all", gap = state.dossierGap || "all";
+      const chip = (key, label, count) => `<button type="button" class="dossier-chip${status === key ? " active" : ""}" data-dossier-status="${key}" aria-pressed="${status === key}">${escapeHtml(label)} <b>${count}</b></button>`;
+      filters.innerHTML = `<div class="dossier-summary-line"><span>${allItems.length} ${allItems.length === 1 ? "munt" : "munten"}</span><span class="positive">klaar ${verdicts.klaar || 0}</span><span class="positive">technisch klaar ${verdicts["technisch-klaar"] || 0}</span><span>wacht ${verdicts.wacht || 0}</span><span class="warning">wacht op papierbot ${verdicts["wacht-op-papiercontrole"] || 0}</span><span class="negative">geblokkeerd ${verdicts.geblokkeerd || 0}</span><span>geen data ${verdicts["geen-data"] || 0}</span><span class="${gapItems.length ? "warning" : ""}">datagaten ${gapItems.length}</span><span class="${box.staleCount ? "warning" : ""}">verouderd ${box.staleCount || 0}</span></div>
+        <div class="dossier-filter-row">${chip("all", "Alle statussen", allItems.length)}${["klaar", "wacht-op-papiercontrole", "technisch-klaar", "wacht", "geblokkeerd", "geen-data"].map((key) => chip(key, { klaar: "klaar", "wacht-op-papiercontrole": "wacht op papierbot", "technisch-klaar": "technisch klaar", wacht: "wacht", geblokkeerd: "geblokkeerd", "geen-data": "geen data" }[key], verdicts[key] || 0)).join("")}
+          <label class="dossier-gap-filter">Datakwaliteit <select id="desk-dossier-gap"><option value="all"${gap === "all" ? " selected" : ""}>Alles</option><option value="gaps"${gap === "gaps" ? " selected" : ""}>Alleen datagaten</option><option value="ok"${gap === "ok" ? " selected" : ""}>Alleen compleet</option></select></label></div>`;
+    }
+  }
+  if (!allItems.length) {
     target.innerHTML = '<p class="desk-empty">Nog geen muntdossiers. De volgende volledige scan van de paperbot vult ze.</p>';
     return;
   }
-  const verdictTone = { klaar: "positive", "wacht-op-papiercontrole": "warning", "technisch-klaar": "positive", wacht: "", geblokkeerd: "negative", "geen-data": "" };
+  const statusFilter = state.dossierStatus || "all", gapFilter = state.dossierGap || "all";
+  const items = allItems.filter((item) => (statusFilter === "all" || item.verdict === statusFilter)
+    && (gapFilter === "all" || (gapFilter === "gaps" ? item.dataQuality?.status !== "compleet" : item.dataQuality?.status === "compleet")));
+  if (!items.length) {
+    target.innerHTML = '<p class="desk-empty">Geen muntdossier past bij deze filter. Kies een andere status of datakwaliteit.</p>';
+    return;
+  }
   const frameKeys = ["5m", "15m", "1u", "4u", "1d"];
   const frameCell = (frame) => {
     if (!frame?.available) return '<span class="dossier-frame dossier-none">geen data</span>';
@@ -328,27 +357,68 @@ function renderDossiers(data) {
     const tone = frame.bullish || above ? "positive" : frame.trend === "omlaag" || frame.trend === "onder EMA20" ? "negative" : "warning";
     return `<span class="dossier-frame ${tone}">${escapeHtml(frame.trend)}</span>${bits.length ? `<small>${escapeHtml(bits.join(" · "))}</small>` : ""}`;
   };
+  const outcomeText = (outcomes) => {
+    const summary = outcomes?.summary;
+    if (!summary) return "";
+    const bits = [];
+    if (isNum(summary.avg1u)) bits.push(`1u ${fmtPct(summary.avg1u, true)}`);
+    if (isNum(summary.avg4u)) bits.push(`4u ${fmtPct(summary.avg4u, true)}`);
+    if (isNum(summary.avg24h)) bits.push(`24u ${fmtPct(summary.avg24h, true)}`);
+    return bits.length ? `Uitkomst gemiddeld: ${bits.join(" · ")} (${summary.up}↑/${summary.down}↓)` : "Uitkomst nog niet gemeten; horizons lopen.";
+  };
   const rows = items.map((item) => {
     const plan = item.plan;
     const planText = plan && isNum(plan.entry) ? `Plan: instap ${fmtPrice(plan.entry)} · stop ${fmtPrice(plan.stop)} · doel ${fmtPrice(plan.target)}${plan.valid ? "" : " (ongeldig)"}` : "";
-    const needs = (item.needed || []).filter(Boolean);
-    const mainNeeds = needs.slice(0, 2), extraNeeds = needs.slice(2);
-    const neededHtml = needs.length
-      ? `<span class="dossier-needs">${escapeHtml(mainNeeds.join(" · "))}</span>${extraNeeds.length ? `<details class="dossier-more"><summary>+${extraNeeds.length} voorwaarde${extraNeeds.length === 1 ? "" : "n"}</summary><span>${escapeHtml(extraNeeds.join(" · "))}</span></details>` : ""}`
-      : '<small class="dossier-needs">Alle voorwaarden staan; wacht op de paperbot.</small>';
+    const conditions = (Array.isArray(item.conditions) ? item.conditions : []).slice().sort((a, b) => Number(a.met) - Number(b.met));
+    const openConds = conditions.filter((row) => !row.met);
+    const mainConds = openConds.slice(0, 2), extraConds = conditions.filter((row) => !mainConds.includes(row));
+    const conditionHtml = (row) => `<span class="dossier-cond ${row.met ? "met" : "unmet"}"><b>${escapeHtml(row.label)}</b>: ${escapeHtml(row.current)} → ${escapeHtml(row.target)} <em>${row.met ? "gehaald" : escapeHtml(row.distance)}</em></span>`;
+    const neededHtml = conditions.length
+      ? `${mainConds.length ? mainConds.map(conditionHtml).join("") : '<small class="dossier-needs">Alle voorwaarden staan; wacht op de paperbot.</small>'}${extraConds.length ? `<details class="dossier-more"><summary>+${extraConds.length} voorwaarde${extraConds.length === 1 ? "" : "n"}</summary><span>${extraConds.map(conditionHtml).join("")}</span></details>` : ""}`
+      : (item.needed || []).length
+        ? `<span class="dossier-needs">${escapeHtml((item.needed || []).slice(0, 2).join(" · "))}</span>`
+        : '<small class="dossier-needs">Alle voorwaarden staan; wacht op de paperbot.</small>';
+    const quality = item.dataQuality;
+    const qualityHtml = quality && quality.status !== "compleet"
+      ? `<small class="dossier-gap">${quality.status === "geen-data" ? "Geen data" : "Datagat"}: ${escapeHtml((quality.missingFrames || []).join(", ") || "kaarsen" )}${quality.reasons?.length ? ` (${escapeHtml(quality.reasons.slice(0, 2).join("; "))})` : ""} · laatst gelukt ${quality.lastGoodAt ? `${dossierTime(quality.lastGoodAt)} geleden` : "nog niet"}${quality.retried ? ` · opnieuw geprobeerd${quality.recovered?.length ? ` (${escapeHtml(quality.recovered.join(", "))} hersteld)` : ""}` : ""}</small>`
+      : (quality?.lastGoodAt ? `<small class="dossier-good">Laatste goede meting ${dossierTime(quality.lastGoodAt)} geleden.</small>` : "");
+    const context = item.marketContext || {};
+    const contextBits = [];
+    if (context.regime && context.regime !== "unknown") contextBits.push(`regime ${context.regime}`);
+    if (isNum(context.btcChange24h)) contextBits.push(`BTC 24u ${fmtPct(context.btcChange24h, true)}`);
+    if (isNum(context.relativeStrengthPct)) contextBits.push(`relatieve sterkte ${fmtPct(context.relativeStrengthPct, true)}`);
+    if (isNum(context.spreadPct)) contextBits.push(`spread ${fmtNum(context.spreadPct, 2)}%`);
+    if (context.liquidity) contextBits.push(`liquiditeit ${context.liquidity}`);
+    const history = item.history || {};
+    const changes = (history.changes || []).slice(-3).map((row) => `${dossierTime(Date.now() - Math.max(0, Date.now() - row.at))} geleden: ${row.from} → ${row.to}`);
+    const conditionChanges = (history.conditionChanges || []).slice(-3).map((row) => `${row.condition} ${row.met ? "weg" : "terug"}`);
+    const link = item.paperbotLink;
+    const linkText = link ? `${link.decision}${isNum(link.at) ? ` (${dossierTime(link.at)} geleden)` : ""}${isNum(link.net) ? ` · netto ${fmtEurSigned(link.net)}` : ""}` : "geen paperbotbeslissing voor deze munt";
+    const more = [
+      contextBits.length ? `<span><b>Marktcontext:</b> ${escapeHtml(contextBits.join(" · "))}</span>` : "",
+      `<span><b>Paperbot:</b> ${escapeHtml(linkText)}</span>`,
+      `<span><b>Uitkomsten:</b> ${escapeHtml(outcomeText(item.outcomes))}</span>`,
+      history.since ? `<span><b>Status sinds:</b> ${dossierTime(history.since)} geleden${changes.length ? ` · ${escapeHtml(changes.join(" · "))}` : ""}</span>` : "",
+      conditionChanges.length ? `<span><b>Voorwaarden gewijzigd:</b> ${escapeHtml(conditionChanges.join(" · "))}</span>` : "",
+      item.readout ? `<span><b>Kaarslezing:</b> ${escapeHtml(item.readout)}</span>` : "",
+      planText ? `<small class="dossier-plan">${escapeHtml(planText)}</small>` : ""
+    ].filter(Boolean).join("");
     const changeTone = item.change24h > 0 ? "positive" : item.change24h < 0 ? "negative" : "";
     const change = isNum(item.change24h) ? fmtPct(item.change24h, true) : "—";
+    const outcomeBits = item.outcomes?.summary ? [item.outcomes.summary.avg1u, item.outcomes.summary.avg4u, item.outcomes.summary.avg24h] : [];
+    const outcomeShort = [isNum(outcomeBits[0]) ? `1u ${fmtPct(outcomeBits[0], true)}` : null, isNum(outcomeBits[1]) ? `4u ${fmtPct(outcomeBits[1], true)}` : null].filter(Boolean).join(" · ");
     return `<tr title="${escapeHtml(item.readout || "")}">
-      <td class="dossier-coin"><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span></small></td>
-      <td class="dossier-status"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span></td>
+      <td class="dossier-coin"><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span>${history.since ? ` · status sinds ${dossierTime(history.since)}` : ""}</small></td>
+      <td class="dossier-status"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span>${outcomeShort ? `<small class="dossier-outcome">${escapeHtml(outcomeShort)}</small>` : ""}${link ? `<small class="dossier-link">papierbot: ${escapeHtml(link.decision)}</small>` : ""}${qualityHtml}</td>
       ${frameKeys.map((key) => `<td class="dossier-frame-cell" data-label="${key}">${frameCell(item.frames?.[key])}</td>`).join("")}
-      <td class="dossier-needed">${neededHtml}${planText ? `<small class="dossier-plan">${escapeHtml(planText)}</small>` : ""}</td>
+      <td class="dossier-needed">${neededHtml}<small class="dossier-context">${escapeHtml(contextBits.slice(0, 3).join(" · "))}</small>${more ? `<details class="dossier-more"><summary>context, historie & uitkomst</summary><span>${more}</span></details>` : ""}</td>
     </tr>`;
   }).join("");
   target.innerHTML = `<div class="bv-table-scroll"><table class="bv-table dossier-table"><thead><tr><th>Munt</th><th>Status</th>${frameKeys.map((key) => `<th>${key}</th>`).join("")}<th>Wat is er nodig om te traden?</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER" };
+
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER" };
 function renderNotifications(data) {
   const box = data.notifications || {}, items = box.items || [], target = $("#desk-notifications"), note = $("#desk-notify-note");
   if (!target) return;
@@ -658,6 +728,17 @@ function tick() {
   renderScanStatus();
 }
 
+$("#desk-dossier-filters").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-dossier-status]");
+  if (!button) return;
+  state.dossierStatus = button.dataset.dossierStatus || "all";
+  if (state.data) renderDossiers(state.data);
+});
+$("#desk-dossier-filters").addEventListener("change", (event) => {
+  if (event.target.id !== "desk-dossier-gap") return;
+  state.dossierGap = event.target.value || "all";
+  if (state.data) renderDossiers(state.data);
+});
 $("#desk-markets").addEventListener("click", (event) => {
   const button = event.target.closest("[data-symbol]");
   if (!button || button.dataset.symbol === state.symbol) return;

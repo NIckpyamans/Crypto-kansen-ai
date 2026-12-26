@@ -83,6 +83,29 @@ test("flapping within a cooldown does not repeat notifications, and paper trades
   assert.equal(reread.changed, false);
 });
 
+test("only a real dossier status or important condition change notifies per coin", () => {
+  const emptyLedger = { events: [] };
+  const dossier = (overrides = {}) => ({ symbol: "SOL", verdict: "wacht", verdictLabel: "wacht",
+    conditions: [{ key: "1u-boven-ema20", label: "1u boven EMA20", important: true, met: false,
+      current: "−2,0% t.o.v. EMA20", target: "koers boven EMA20", distance: "+2,0% tot EMA20" }], ...overrides });
+  const base = updateNotifications(null, { agents: agents(), ledger: emptyLedger, now: NOW,
+    coinDossiers: { items: [dossier()] } }).notifications;
+  const same = updateNotifications(base, { agents: agents(), ledger: emptyLedger, now: NOW + MIN,
+    coinDossiers: { items: [dossier({ price: 123 })] } });
+  assert.equal(same.added.length, 0, "an unchanged dossier status stays silent");
+  const flipped = updateNotifications(same.notifications, { agents: agents(), ledger: emptyLedger, now: NOW + 2 * MIN,
+    coinDossiers: { items: [dossier({ verdict: "klaar", verdictLabel: "klaar",
+      conditions: [{ key: "1u-boven-ema20", label: "1u boven EMA20", important: true, met: true,
+        current: "+0,4% t.o.v. EMA20", target: "koers boven EMA20", distance: "gehaald" }],
+      paperbotLink: { decision: "opened", at: NOW + 2 * MIN, net: null } })] } });
+  const kinds = flipped.added.map((item) => item.kind);
+  assert.ok(kinds.includes("dossier_status"));
+  assert.ok(kinds.includes("dossier_condition"));
+  assert.match(flipped.added.find((item) => item.kind === "dossier_status").title, /wacht → klaar/);
+  assert.match(flipped.added.find((item) => item.kind === "dossier_status").text, /papierbot opende positie/);
+  assert.match(flipped.added.find((item) => item.kind === "dossier_condition").title, /voorwaarde weg/);
+});
+
 test("a fictive REGIE buy and sell notify once from REGIE events", () => {
   const empty = { events: [] };
   const base = updateNotifications(null, { agents: agents(), ledger: empty, now: NOW }).notifications;

@@ -15,6 +15,7 @@ import { auditOrderJournal } from "../lib/order-journal-audit.js";
 import { updateBackgroundRegie } from "../lib/regie-background.js";
 import { watchdogBrief } from "../lib/independent-watchdog.js";
 import { summarizeOpsHealth } from "../lib/ops-health.js";
+import { cronAlertItems } from "../lib/alert-delivery.js";
 import { WEEKLY_HEALTH_CRON, sendHealthy } from "../scheduler/cloudflare-worker/worker.js";
 import worker from "../scheduler/cloudflare-worker/worker.js";
 
@@ -83,6 +84,15 @@ test("the secured backup endpoint returns a restorable snapshot for the cron sec
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   }
+});
+
+test("stale or oversized coin dossiers raise an alert and a desk warning", () => {
+  const stale = cronAlertItems({ coinDossiers: { updatedAt: NOW - 40 * 60000, items: {} } }, { now: NOW });
+  assert.ok(stale.items.some((item) => item.kind === "dossier_stale"));
+  const huge = cronAlertItems({ coinDossiers: { updatedAt: NOW - 1000, items: {}, padding: "x".repeat(200000) } }, { now: NOW });
+  assert.ok(huge.items.some((item) => item.kind === "dossier_size"));
+  const calm = cronAlertItems({ coinDossiers: { updatedAt: NOW - 1000, items: {} } }, { now: NOW });
+  assert.equal(calm.items.some((item) => item.kind.startsWith("dossier_")), false);
 });
 
 test("the selective savings mode allows a compact scan under pressure but protects the reserve and hard limit", () => {

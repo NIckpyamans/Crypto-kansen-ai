@@ -180,6 +180,8 @@ test("each dossier shows measurable conditions, market context, data quality and
   assert.equal(eth.dataQuality.status, "compleet");
   const dot = dossiers.items.DOT;
   assert.equal(dot.dataQuality.status, "geen-data");
+  assert.equal(dot.dataQuality.lastGoodAt, null);
+  assert.equal(dot.marketContext.relativeStrengthPct, -0.7);
   assert.ok(dot.dataQuality.missingFrames.length === 5);
   assert.match(dot.dataQuality.reasons.join(" "), /insufficient_candles/);
   assert.equal(dot.conditions.find((row) => row.key === "candles").met, false);
@@ -190,6 +192,8 @@ test("dossier history, outcomes after 1u/4u/24u and the paperbot decision are li
   const tracked1 = updateCoinDossierTracking(null, first, { events: [], now: NOW });
   assert.equal(tracked1.items.SUI.history.since, NOW);
   assert.equal(tracked1.items.ETH.history.changes.length, 0);
+  assert.equal(tracked1.items.ETH.outcomes.summary.avg1u, null, "an unmeasured horizon stays empty, not zero");
+  assert.equal(tracked1.items.DOT.dataQuality.lastGoodAt, null, "a missing last good time stays empty");
   const moved = buildCoinDossiers({ market: marketFixture(), now: NOW + 3600000, source: "scan" });
   moved.items.ETH.verdict = "klaar";
   moved.items.ETH.verdictLabel = "klaar";

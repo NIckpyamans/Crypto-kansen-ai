@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE, SOURCE_REFRESH_COMMAND_COST } from '../lib/storage-budget.js';
+import { budgetRequest, parseBudgetResult, STORAGE_LIMITS, MAX_31_DAY_BYTES, COMMIT_HEADROOM, budgetKey, availableDailyAllowance, SOURCE_REFRESH_COMMAND_RESERVE, SOURCE_REFRESH_COMMAND_COST } from '../lib/storage-budget.js';
 import { claimSourceRefresh, releaseSourceRefresh, beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, loadState, readSources, writeSource, encodeStoredJson, decodeStoredJson } from '../lib/store.js';
 import { redisTestCommand } from './redis-test-client.js';
 
-test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowance',()=>{
-  assert.equal(MAX_31_DAY_BYTES,7750000000);
+test('daily limits leave more than 1.5 GB over 31 days; days do not borrow unused allowance',()=>{
+  assert.equal(MAX_31_DAY_BYTES,8370000000);
+  assert.ok(10000000000-MAX_31_DAY_BYTES>1500000000);
   assert.equal(Object.values(STORAGE_LIMITS).reduce((n,x)=>n+x.commands,0)*31,496000);
   assert.equal(1440*7 + 288*8 + 24*8,12576,'minute heartbeats, five-minute scans and hourly backups');
   assert.ok(12576 < STORAGE_LIMITS.paper.commands,'five-minute scans for every paper state fit every day');
@@ -17,6 +18,18 @@ test('daily limits leave 2.25 GB over 31 days; days do not borrow unused allowan
   const otherTime=budgetRequest('return true',[],[],{lane:'sources',commands:3,now:Date.now()+5000});
   assert.equal(r[1],otherTime[1],'time-dependent allowances do not generate new Lua scripts');
   assert.throws(()=>parseBudgetResult('{"denied":true}'),/daily_budget_exhausted/);
+});
+
+test('a full day of heartbeats and scans fits the paper byte budget with room for a growing ledger',()=>{
+  const at=Date.parse('2026-11-02T12:00:00Z');
+  const stateBytes=300000,snapshotBytes=2000,contextNewsBytes=25000;
+  const tick=budgetRequest('return true',['scheduler','lock'],[],{lane:'paper',commands:7,extraBytes:COMMIT_HEADROOM,now:at});
+  const scan=budgetRequest('return true',['state','lock','context','news'],['token'],{lane:'paper',commands:8,extraBytes:COMMIT_HEADROOM,responseCopies:1,now:at});
+  const tickBytes=Number(tick.at(-8))+2*snapshotBytes;
+  const scanBytes=Number(scan.at(-8))+2*stateBytes+contextNewsBytes;
+  const daily=1440*tickBytes+288*scanBytes;
+  assert.ok(COMMIT_HEADROOM>=4096&&COMMIT_HEADROOM<=8192,'per-call commit margin is small but present');
+  assert.ok(daily+5000000<STORAGE_LIMITS.paper.bytes,`daily ${daily} leaves room for backups, manual checks and ledger growth`);
 });
 
 test('hourly source refresh keeps its command reserve until its claim opens ordinary reads',()=>{
@@ -193,7 +206,7 @@ test('real Redis: atomic daily budgets, concurrent calls, locked lossless update
       assert.ok(Buffer.byteLength(JSON.stringify(calls.at(-1)))<10000,'denied write sends only small preflight');
       const essential=await beginPaperCycle();assert.ok(essential,'source exhaustion preserves paper lane');
       await commitPaperCycle(state,essential);
-      await redisTestCommand(['SET',dayKey,JSON.stringify({paper:{bytes:200000000,commands:0}})]);
+      await redisTestCommand(['SET',dayKey,JSON.stringify({paper:{bytes:STORAGE_LIMITS.paper.bytes,commands:0}})]);
       const unchanged=await redisTestCommand(['GET',key]);
       await assert.rejects(beginPaperCycle(),/daily_budget_exhausted/);
       assert.equal(await redisTestCommand(['GET',key]),unchanged);

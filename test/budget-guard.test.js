@@ -13,7 +13,7 @@ test("paper budget status warns at 80% and turns critical at 95%", () => {
   const ok = paperBudgetStatus(budget(1000000, 100, now), now);
   assert.equal(ok.level, "ok");
   assert.equal(ok.nearLimit, false);
-  const warn = paperBudgetStatus(budget(165000000, 100, now), now);
+  const warn = paperBudgetStatus(budget(181500000, 100, now), now);
   assert.equal(warn.level, "warn");
   assert.equal(warn.percent, 82.5);
   const critical = paperBudgetStatus(budget(1000, 13000, now), now);
@@ -33,13 +33,13 @@ test("the reserve covers every remaining heartbeat and two emergency scans", () 
 
 test("a normal scan respects the reserve while an urgent minute trigger may use it", () => {
   const now = Date.parse("2026-12-22T23:50:00Z");
-  const tight = budget(199000000, 12000, now);
+  const tight = budget(STORAGE_LIMITS.paper.bytes - 1000000, 12000, now);
   const normal = scanBudgetDecision({ budget: tight, now, urgent: false });
   assert.equal(normal.ok, false);
   assert.equal(normal.reason, "paper_budget_reserve");
   const urgent = scanBudgetDecision({ budget: tight, now, urgent: true });
   assert.equal(urgent.ok, true);
-  const almostEmpty = scanBudgetDecision({ budget: budget(199700000, 13490, now), now, urgent: true });
+  const almostEmpty = scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 100000, 13490, now), now, urgent: true });
   assert.equal(almostEmpty.ok, false);
   assert.equal(almostEmpty.reason, "paper_budget_hard_limit");
 

@@ -99,7 +99,7 @@ test("the selective savings mode allows a compact scan under pressure but protec
   const now = Date.parse("2026-12-22T12:00:00Z");
   const budget = (bytes, commands) => ({ day: "2026-12-22", lane: "paper", bytes, commands,
     limitBytes: STORAGE_LIMITS.paper.bytes, limitCommands: STORAGE_LIMITS.paper.commands });
-  const sparse = scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 14660000, 8385), now, urgent: false });
+  const sparse = scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 19700000, 8385), now, urgent: false });
   assert.equal(sparse.ok, true);
   assert.equal(sparse.mode, "sparse");
   assert.equal(sparse.reason, "paper_budget_sparse");
@@ -111,7 +111,7 @@ test("the selective savings mode allows a compact scan under pressure but protec
   const tight = scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 1000000, 12000), now: Date.parse("2026-12-22T23:50:00Z"), urgent: false });
   assert.equal(tight.ok, false);
   assert.equal(tight.reason, "paper_budget_reserve");
-  assert.equal(scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 14660000, 8385), now, urgent: true }).mode, "full");
+  assert.equal(scanBudgetDecision({ budget: budget(STORAGE_LIMITS.paper.bytes - 19700000, 8385), now, urgent: true }).mode, "full");
 });
 
 test("fair comparison uses one common period, names the advice source and only counts fixed proof candidates", () => {

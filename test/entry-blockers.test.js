@@ -64,3 +64,16 @@ test("the paper engine records a blocker or a publication without changing its t
   assert.equal(published.entryBlockerStats.published, 1);
   assert.equal(published.entryBlockerStats.counts["too-far-from-level"], undefined);
 });
+
+test("sparse scans block only new paper entries and the paperbot governor stops new entries after losses", () => {
+  const state = { ...initialLedger(), startedAt: NOW - 1000, endsAt: NOW + 8 * 86400000,
+    cadence: { ready: true, lastAt: NOW, streak: 12 } };
+  const sparse = advancePaperTrial(state, market(), NOW, { allowEntries: false });
+  assert.equal(sparse.pending, null, "a sparse scan publishes no new entry");
+  const loss = { type: "closed", at: NOW - 1000, net: -1, symbol: "SOL" };
+  const daily = advancePaperTrial({ ...state, realized: -3, losses: 3, events: [loss, { ...loss }, { ...loss }] }, market(), NOW);
+  assert.equal(daily.pending, null, "a 6% daily loss on 50 EUR blocks a new entry");
+  const total = advancePaperTrial({ ...state, realized: -4, losses: 4, events: [{ ...loss, at: NOW - 2 * 86400000 }] }, market(), NOW);
+  assert.equal(total.pending, null, "an 8% total loss blocks a new entry");
+  assert.equal(advancePaperTrial(state, market(), NOW).pending.symbol, "SOL", "within the limits a new entry still publishes");
+});

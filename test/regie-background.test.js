@@ -213,6 +213,30 @@ test("a failed REGIE push stays in the durable queue and retries without duplica
   assert.equal(store.db.get("agent-notifications").items.filter((item) => item.kind === "regie_buy").length, 1);
 });
 
+test("background REGIE respects the data gate and keeps trading while the paperbot holds its one position", async () => {
+  const seeded = updateNotifications(null, { ledger: { events: [] }, now: NOW - 60000 }).notifications;
+  const staleStore = memoryStore({
+    "agent-notifications": seeded,
+    "agent-advice": deskAdviceLog({ at: NOW - 60000, selected: "SOL", verdict: "KOOP", symbol: "SOL",
+      buyAdvices: [{ symbol: "SOL", advice: "KOOP", score: 72, levels: { stop: 99.1, target: 105 } }], sellAdvices: [] })
+  });
+  const staleMarket = { candidates: [], quotes: { SOL: { bid: 99.8, ask: 99.9, at: NOW - 10 * MIN } } };
+  const stale = await updateBackgroundRegie({ market: staleMarket, ledger: readyLedger(), now: NOW, entryAllowed: true,
+    env: {}, fetcher: async () => ({ ok: true, status: 200 }),
+    readMany: staleStore.readMany, write: staleStore.write, retryDelaysMs: [0] });
+  assert.equal(stale.adviceVerdict, "GEBLOKKEERD");
+  assert.equal(stale.opened, false);
+  assert.equal(stale.portfolio.positions.length, 0);
+  assert.equal(staleStore.writes.includes("regie-portfolio"), false, "a data-gate block changes no position");
+
+  const ledger = readyLedger();
+  ledger.position = { symbol: "BTC", entry: 42000, stop: 41580, target: 44100, units: 0.001, allocation: 42, openedAt: NOW - MIN };
+  const advice = buildRegieBackgroundAdvice({ market: deskMarket(), ledger, now: NOW, entryAllowed: true, regiePositions: 0 });
+  assert.equal(advice.source, "berekend");
+  assert.equal(advice.advice.verdict, "KOOP", "the paperbot max-position veto does not stop the REGIE practice");
+  assert.equal(advice.advice.regieRisk.paperbotPositionOnlyVeto, true);
+});
+
 test("regieOnly notifications leave other desk signatures and baselines untouched", () => {
   const base = updateNotifications(null, { ledger: { events: [] }, now: NOW }).notifications;
   const before = { last: base.last, seenOpenedAt: base.seenOpenedAt, seenClosedAt: base.seenClosedAt, lastDigestDay: base.lastDigestDay };

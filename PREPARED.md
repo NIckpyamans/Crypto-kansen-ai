@@ -8,19 +8,17 @@ HTTPS en een blijvend volume voor PAPER_DB. SQLite hoort niet op Vercels tijdeli
 
 ## Beschikbaar
 Dashboard met openbare CoinGecko/Bitvavo analyse; alleen watchlist.
-Fictieve handelskern met €5 beginsaldo, vaste muntselectie, publicatie vóór activatie,
-kostenmodel 0,5% per kant, maximaal €0,10 gepland risico, netto R:R >=2 en >=€0,10 doelopbrengst.
-Eén positie tegelijk; stop/doel/trendbreuk/72 uur; actuele biedprijs bij uitstap.
-SQLite-nulmeting en JSON-export. Er worden geen historische trades verzonnen.
+Fictieve handelskern met €50 beginsaldo, dynamische muntselectie (CoinGecko top250 × Bitvavo EUR),
+publicatie vóór activatie, kostenmodel 0,25% per kant, maximaal 2% risico per trade, netto R:R >=2
+en een positieve netto doelopbrengst. Eén positie tegelijk; stop/doel/trendbreuk/72 uur; actuele
+biedprijs bij uitstap. Er worden geen historische trades verzonnen.
 
 ## Nog niet actief
-De paperkern is verbonden met een beveiligde controle iedere vijf minuten via GitHub Actions, maar wordt pas actief wanneer
-Upstash-opslag en `CRON_SECRET` in Vercel zijn ingesteld. Geen pushmeldingen of echte orders.
-Nog vereist voor productie: atomische vergrendeling bij overlappende workers, nieuwscontrole,
-notificatie-outbox met herlevering en meer dan één week paperresultaten.
-Tweewekelijkse bijstortingen zijn nog niet automatisch geboekt.
-De bestaande technische voorselectie gebruikt vereenvoudigde retestdetectie en mag geen orders activeren.
-De kwaliteitscontrole is een statische codecontrole, geen onafhankelijke AI-review of garantie.
+De paperkern draait in productie op Vercel met Upstash Redis en een beveiligde minuutplanner.
+De reservekopie, berichtgeving, vergrendeling en paperproef lopen mee; echte orders staan standaard uit.
+De REGIE-proefportefeuille en de proefportfolio's leren apart van het officiële papierregister;
+de officiële paperbotregels wijzigen niet automatisch. De kwaliteitscontrole is een statische
+codecontrole, geen onafhankelijke AI-review of garantie.
 
 ## Activering later
 GitHub: eigen privérepository crypto-kansen-ai. Vercel: apart dashboardproject.

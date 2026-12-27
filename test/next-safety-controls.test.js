@@ -115,6 +115,9 @@ test("data gate blocks stale or divergent prices and degrades only buy advice", 
   assert.equal(blocked.advice.verdict, "GEBLOKKEERD");
   assert.equal(blocked.advice.buyAdvices[0].blocker.code, "data-trust");
   assert.equal(advice.verdict, "KOOP", "the original object stays untouched");
+  const appliedAgain = applyDataTrustToAdvice(blocked.advice, divergent, { symbol: "BTC" });
+  assert.equal(appliedAgain.blocked, true, "a second pass keeps the data-trust block visible");
+  assert.equal(appliedAgain.advice.verdict, "GEBLOKKEERD");
   const sellAdvice = { ...structuredClone(advice), verdict: "VERKOOP", side: "sell", symbol: "BTC", advisor: { ...advice.advisor, verdict: "VERKOOP" } };
   const sellResult = applyDataTrustToAdvice(sellAdvice, divergent, { symbol: "BTC" });
   assert.equal(sellResult.advice.verdict, "VERKOOP", "a sell is never blocked by the data gate");

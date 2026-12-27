@@ -220,6 +220,32 @@ test('real Redis: after cold migration loadState and /api/review still expose ev
   }
 });
 
+test('real Redis: a cold domain value wins over the legacy key when both exist', { skip: !process.env.REDIS_TEST_PORT }, async () => {
+  await withRedis(async () => {
+    const core = { ...initialLedger(), cash: 50 };
+    const legacyCold = {
+      research: { episodes: [{ symbol: 'LEGACY' }] },
+      coinDossiers: { version: 1, updatedAt: 1, items: { BTC: { symbol: 'BTC', verdict: 'wacht' } } }
+    };
+    const domainDossiers = {
+      coinDossiers: { version: 1, updatedAt: 2, items: { BTC: { symbol: 'BTC', verdict: 'koop' } } }
+    };
+    await redisTestCommand(['SET', STATE_KEY, encodeStoredJson(core)]);
+    await redisTestCommand(['SET', COLD_KEY, encodeStoredJson(legacyCold)]);
+    await redisTestCommand(['SET', COLD_PART_KEYS.dossiers, encodeStoredJson(domainDossiers)]);
+
+    const { cold, legacyExists } = await readPaperColdState({ component: 'analysis' });
+    assert.equal(legacyExists, true, 'the legacy key is still present during an interrupted migration');
+    assert.deepEqual(cold.coinDossiers, domainDossiers.coinDossiers, 'readPaperColdState lets the domain value win');
+    assert.deepEqual(cold.research, legacyCold.research, 'a field without a domain key still comes from the legacy key');
+
+    const loaded = await loadState(() => { throw Error('persistent_state_missing'); }, { component: 'review' });
+    assert.equal(loaded.cash, 50);
+    assert.deepEqual(loaded.coinDossiers, domainDossiers.coinDossiers, 'loadState lets the domain value win');
+    assert.deepEqual(loaded.research, legacyCold.research, 'loadState still reads legacy-only fields');
+  });
+});
+
 test('an unchanged analysis round is skipped and writes no cold domain', { skip: !process.env.REDIS_TEST_PORT }, async () => {
   const base = Date.now();
   const db = new Map([[STATE_KEY, JSON.stringify({ ...initialLedger(), startedAt: base - 3600000, analysisAt: base + 1 })]]);

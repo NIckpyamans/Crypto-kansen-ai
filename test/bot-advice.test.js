@@ -96,6 +96,47 @@ test("REGIE advises a paper sell when EXIT reports the stop or target and ranks 
   assert.match(eth.summary, /Alleen SCOUT-onderzoek/);
 });
 
+test("REGIE lets proven track-record weighting change its advice and keeps its own position room", () => {
+  const agents = makeAgents();
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const base = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, now: NOW }).advice;
+  const weighted = { provenCount: 1, verdict: "BEZWAAR", horizon: "4h", counts: { support: 4, block: 1, caution: 1, wait: 2 } };
+  const bearish = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, now: NOW, weightedConsensus: weighted }).advice;
+  assert.equal(bearish.verdict, "KOOPKANDIDAAT");
+  assert.equal(bearish.buyAdvices[0].advice, "KOOPKANDIDAAT");
+  assert.equal(bearish.learning.downgraded, true);
+  assert.ok(bearish.score < base.score);
+  const supportive = { provenCount: 1, verdict: "STEUN", horizon: "4h", counts: { support: 7, block: 0, caution: 0, wait: 2 } };
+  const bullish = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL", portfolio: pendingPortfolio, now: NOW, weightedConsensus: supportive }).advice;
+  assert.equal(bullish.verdict, "KOOP");
+  assert.ok(bullish.buyAdvices[0].score >= base.buyAdvices[0].score);
+
+  const vetoAgents = makeAgents({ risk: { status: "VETO", verdict: "VETO", tone: "warning", reason: "max_positions",
+    headline: "Nieuwe instap geblokkeerd: maximaal aantal posities bereikt.", nextSteps: ["Wacht tot EXIT de positie sluit."] } });
+  const vetoConsensus = buildConsensus(vetoAgents, { selected: "SOL" });
+  assert.equal(vetoConsensus.verdict, "BLOCKED");
+  const paperPosition = { position: { symbol: "BTC", entry: 100, stop: 99, target: 105 }, pending: null };
+  const room = buildAdvice({ agents: vetoAgents, consensus: vetoConsensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: paperPosition, now: NOW, regiePositions: 1 }).advice;
+  assert.equal(room.verdict, "KOOP", "the paperbot position veto does not block the 3-position REGIE practice");
+  assert.equal(room.regieRisk.paperbotPositionOnlyVeto, true);
+  const full = buildAdvice({ agents: vetoAgents, consensus: vetoConsensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: paperPosition, now: NOW, regiePositions: 3 }).advice;
+  assert.equal(full.verdict, "GEBLOKKEERD", "with three REGIE positions the veto applies again");
+});
+
+test("REGIE logs a data-trust block before the advice reaches the portfolio", () => {
+  const agents = makeAgents();
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const trust = { status: "block", summary: "SOL/EUR heeft geen geldige verse bied- en laatprijs.", issues: [] };
+  const { advice, log, changed } = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: pendingPortfolio, now: NOW, dataTrust: trust });
+  assert.equal(changed, true);
+  assert.equal(advice.verdict, "GEBLOKKEERD");
+  assert.equal(advice.buyAdvices.find((row) => row.symbol === "SOL").blocker.code, "data-trust");
+  assert.equal(log.points.at(-1).verdict, "GEBLOKKEERD");
+});
+
 test("a RISK veto blocks the buy advice and the history log stays bounded", () => {
   const agents = makeAgents({ risk: { status: "VETO", verdict: "VETO", tone: "warning", headline: "Nieuwe instap geblokkeerd: minuutplanner nog niet klaar.", nextSteps: ["Controleer de minuutplanner."] } });
   const consensus = buildConsensus(agents, { selected: "SOL" });

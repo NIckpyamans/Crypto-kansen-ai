@@ -1,6 +1,6 @@
 # Fictieve proefweek 2
 
-Echt handelen blijft uit. Budget €5, netto gerealiseerde resultaten worden hergebruikt.
+Echt handelen blijft uit. Budget €50, netto gerealiseerde resultaten worden hergebruikt.
 De vorige proef blijft volledig bewaard in previousTrials. Geen achteraf geboekte trades.
 
 Instap: gesloten 5m en 15m momentum, uitbraak of voorafgaande uitbraak met retest,
@@ -12,9 +12,9 @@ identiteitscontroles per uur, maximaal twaalf volledige candle-onderzoeken per s
 Minimaal €500m marktkapitalisatie, €25m wereldwijd volume, €100k EUR-volume op
 Bitvavo en maximaal 0,3% spread. XRP/ONDO blijven beschermd.
 Dit is geen scan van iedere bestaande munt. XRP, ONDO, memes en stablecoins uitgesloten.
-Doel +5% bruto, stop -0,9%, conservatief 0,5% kosten per zijde plus bied/laatspread.
+Doel +5% bruto, stop -0,9%, 0,25% Bitvavo-kosten per zijde (marktorder, instaptarief) plus bied/laatspread.
 Maximaal 2% verwacht stoprisico en netto R:R >=2. Gaps kunnen groter verlies veroorzaken.
-Koopzone geldig30min; daadwerkelijke instap alleen met een latere waargenomen koers.
+Koopzone geldig 30 min; daadwerkelijke instap alleen met een latere waargenomen koers.
 
 ## Planner
 
@@ -34,7 +34,7 @@ Geen garantie dat dalingen tussen waarnemingen gezien worden.
 Vercel Pro minuutcron is alternatief; daarvoor moeten abonnement en cronconfig
 apart worden ingericht. De deploy zelf activeert geen betaald abonnement.
 Dashboard toont ieder frame en vertraging; review bevat cadence en oude proef.
-Dagelijkse AI-beoordeling is afzonderlijk ingesteld. Er is geen live socialmediafeed
+De tien bots zijn deterministisch; er is geen betaalde AI-dienst of dagelijkse AI-beoordeling. Er is geen live socialmediafeed
 gekoppeld en socialmedia alleen is nooit een automatische instapreden.
 
 ## Bronnenuitbreiding sources-1

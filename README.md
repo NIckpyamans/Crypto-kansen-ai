@@ -45,7 +45,7 @@ Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief 
 
 - **Gesloten leerlus:** de paperbot en de elf proefportfolio's krijgen bij de eerste minuutcyclus een vaste, vastgezette regelversie (`ledger.ruleVersions`). Wijzigt een regel in de code, dan blijft de oude versie in de korte geschiedenis staan en meldt het dashboard de afwijking.
 - **Advieskwaliteit per context:** REGIE-adviezen worden per marktregime (CHIEF), advies en scoregroep gescoord na 4 uur, netto na 0,5% retourkosten (bron `advice-context`).
-- **Eerlijke gewogen consensus:** de weging gebruikt de Wilson-95%-ondergrens en minstens 20 gevallen; bij een bewezen edge in slechts één marktregime wordt de weging gedempt.
+- **Eerlijke gewogen consensus:** de weging gebruikt de Wilson-95%-ondergrens en minstens 20 gevallen; bij een bewezen edge in slechts één marktregime wordt de weging gedempt. De weging telt mee in de fictieve REGIE-adviezen (score en koopgrens) en kan een `KOOP` bij gewogen bezwaar terugzetten naar `KOOPKANDIDAAT`; de officiële paperbotregels blijven ongewijzigd.
 - **Adviesverval:** restwaarde daalt met een halfwaardetijd van 90 minuten en met de afstand tot stop of doel; een verlopen koopzone telt als 0.
 - **Dieptekosten:** `lib/depth-cost-model.js` loopt het echte orderboek af en telt slippage en 0,25% takerkosten per kant, plus de break-even beweging.
 - **Schaduwbeurs en foutinjectie:** `lib/shadow-exchange.js` bootst de Bitvavo-orderlaag lokaal na (timeout, afwijzing, deelvulling, dubbele vulling, boekgat, saldo-afwijking). Alleen-lezen test via `GET /api/status?action=shadow-exchange`.

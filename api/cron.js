@@ -234,7 +234,7 @@ export default async function handler(request, response) {
     const evaluatedAt = Date.now();
     const blockerSymbols = runAnalysis ? blockerOutcomeCandleSymbols(state.blockerOutcomes, evaluatedAt) : [];
     const blockerCandles = blockerSymbols.length ? await fetchBlockerOutcomeCandles(blockerSymbols) : null;
-    const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles, observations: runAnalysis });
+    const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles, observations: runAnalysis, allowEntries: !sparse });
     // Sla een analyseronde over als regime, kandidaten, positie en tellingen
     // gelijk zijn aan de vorige ronde. Forceer na een uur toch een ronde zodat
     // dossiers en validatie niet te oud worden.
@@ -268,11 +268,18 @@ export default async function handler(request, response) {
       updateFocusResearch(next, market, evaluatedAt);
     }
     const entryAllowed = !sparse && !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
-    if (optionalAnalysis) {
-      next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
-      next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
-      next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
-      next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed });
+    // Ook als de analysecadans een ronde overslaat, blijven open proefposities
+    // elke scan op stop, doel, trendbreuk en 72 uur gecontroleerd. Nieuwe
+    // instappen mogen alleen in een volledige analyseronde.
+    const trialEntryAllowed = optionalAnalysis && entryAllowed;
+    const trialsLoaded = optionalAnalysis || cycle.coldLoaded || Boolean(state.shadowPortfolios || state.limitOrderTrial || state.multiPositionTrial || state.scaleOutTrial);
+    if (trialsLoaded) {
+      const beforeTrials = JSON.stringify([next.shadowPortfolios, next.limitOrderTrial, next.multiPositionTrial, next.scaleOutTrial]);
+      next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed: trialEntryAllowed });
+      next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed: trialEntryAllowed });
+      next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed: trialEntryAllowed });
+      next.scaleOutTrial = updateScaleOutTrial(next.scaleOutTrial, { market, now: evaluatedAt, entryAllowed: trialEntryAllowed });
+      if (JSON.stringify([next.shadowPortfolios, next.limitOrderTrial, next.multiPositionTrial, next.scaleOutTrial]) !== beforeTrials) cycle.coldDirty = true;
     }
     // Fictieve REGIE-oefenportefeuille draait op de achtergrond, ook zonder
     // open dashboard. Elke 15 minuten houdt de bronnenleesbudget-rem ingebouwd;
@@ -285,7 +292,7 @@ export default async function handler(request, response) {
     // achtergrondinvoer als die ronde due is). Twee losse lezingen kostten
     // acht commando's per scan en duwden de bronlaag tegen de daglimiet.
     const scanSourceKeys = regieDue
-      ? ["order-journal", "regie-portfolio", "agent-advice", "signals-inbox", "agent-notifications"]
+      ? ["order-journal", "regie-portfolio", "agent-advice", "signals-inbox", "agent-notifications", "agent-track-record"]
       : ["order-journal", "regie-portfolio"];
     let scanSources = null;
     let scanSourcesError = null;

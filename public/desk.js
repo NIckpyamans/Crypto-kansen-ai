@@ -185,6 +185,9 @@ function renderChart(data) {
   const market = (data.markets || []).find((row) => row.symbol === chart.symbol) || {};
   const currentPrice = isNum(market.mid) ? market.mid : candles[candles.length - 1].close;
   const currentY = yAt(currentPrice);
+  const pickIndex = state.chartPick?.symbol === chart.symbol ? candles.findIndex((candle) => candle.timestamp === state.chartPick.timestamp) : -1;
+  const pickLine = pickIndex >= 0 ? `<line class="chart-pick" x1="${xAt(pickIndex).toFixed(1)}" x2="${xAt(pickIndex).toFixed(1)}" y1="${top}" y2="${priceBottom.toFixed(1)}"/>` : "";
+  state.chartGeom = { candles, left, step, width, symbol: chart.symbol };
   const spot = data.spotlight;
   let bubble = "";
   if (spot) {
@@ -202,8 +205,35 @@ function renderChart(data) {
     <line class="chart-price" x1="${left}" x2="${width - right}" y1="${currentY.toFixed(1)}" y2="${currentY.toFixed(1)}"/>
     <rect x="${width - right + 2}" y="${(currentY - 9).toFixed(1)}" width="72" height="18" rx="4" fill="#f5c451"/>
     <text x="${width - right + 38}" y="${(currentY + 3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#1a1305">€${fmtPrice(currentPrice)}</text>
-    ${timeLabels}${bubble}
+    ${pickLine}${timeLabels}${bubble}
   </svg>`;
+}
+
+function renderChartReadout() {
+  const target = $("#desk-chart-readout");
+  if (!target) return;
+  const pick = state.chartPick;
+  const candle = pick ? (state.chartGeom?.candles || []).find((item) => item.timestamp === pick.timestamp) : null;
+  if (!candle || !state.chartGeom || state.chartGeom.symbol !== pick.symbol) {
+    target.textContent = "Tik op de grafiek om een candle te lezen.";
+    return;
+  }
+  const volume = isNum(candle.volume) ? ` · volume ${Number(candle.volume).toLocaleString("nl-NL", { maximumFractionDigits: 0 })}` : "";
+  target.textContent = `${fmtShortTime(candle.timestamp)} · open €${fmtPrice(candle.open)} · hoog €${fmtPrice(candle.high)} · laag €${fmtPrice(candle.low)} · slot €${fmtPrice(candle.close)}${volume}`;
+}
+
+function pickChartCandle(clientX) {
+  const geom = state.chartGeom, svg = $("#desk-chart svg");
+  if (!geom || !geom.candles.length || !svg) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const x = ((clientX - rect.left) / rect.width) * geom.width;
+  const index = Math.max(0, Math.min(geom.candles.length - 1, Math.floor((x - geom.left) / geom.step)));
+  const candle = geom.candles[index];
+  if (!candle || !state.data) return;
+  state.chartPick = { symbol: geom.symbol, timestamp: candle.timestamp };
+  renderChart(state.data);
+  renderChartReadout();
 }
 
 function renderEquityChart(curve) {
@@ -515,8 +545,8 @@ function renderTrackRecord(data) {
   const header = `<div class="track-row track-head"><span class="track-bot">Bot</span><span class="track-cell">Alle regimes</span>${regimes.map((regime) => `<span class="track-cell">${escapeHtml(regime.label)}</span>`).join("")}</div>`;
   const rows = (track.bots || []).map((bot) => {
     const cells = bot.horizons?.[state.trackHorizon] || {};
-    const regimesHtml = regimes.map((regime) => `<span class="track-cell">${trackCell(cells.regimes?.[regime.key], track)}</span>`).join("");
-    return `<div class="track-row"><button type="button" class="track-bot" data-agent="${escapeHtml(bot.agentId)}" style="--bot:${escapeHtml(bot.color)}" title="${escapeHtml(bot.rule)}"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.rule)}</small></button><span class="track-cell">${trackCell(cells.all, track)}</span>${regimesHtml}</div>`;
+    const regimesHtml = regimes.map((regime) => `<span class="track-cell" data-label="${escapeHtml(regime.label)}">${trackCell(cells.regimes?.[regime.key], track)}</span>`).join("");
+    return `<div class="track-row"><button type="button" class="track-bot" data-agent="${escapeHtml(bot.agentId)}" style="--bot:${escapeHtml(bot.color)}" title="${escapeHtml(bot.rule)}"><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(bot.rule)}</small></button><span class="track-cell" data-label="Alle regimes">${trackCell(cells.all, track)}</span>${regimesHtml}</div>`;
   }).join("");
   target.innerHTML = `<div class="track-scroll">${header}${rows}</div><p class="track-foot">SCOUT en SNIPER: goed als de koers stijgt. WHALE: bieddruk goed bij stijging, laatdruk goed bij daling. SHILL en RUG-waarschuwing: goed als de koers daalt. CHIEF, RISK, EXIT, SIGNAL en JOURNAL geven geen richting en tellen niet mee.</p>`;
 }
@@ -573,12 +603,12 @@ function renderBottom(data) {
     html = `<div class="db-table">${cells("Symbool", "Positie", "Instap", "Mark", "P&amp;L", "Status")}`;
     if (portfolio.position) {
       const pnlTone = isNum(portfolio.position.openPnlPct) ? (portfolio.position.openPnlPct >= 0 ? "positive" : "negative") : "neutral";
-      html += `<div class="db-row"><span><strong>${escapeHtml(portfolio.position.symbol)}/EUR</strong></span><span>Long (papier)</span><span>${fmtEur(portfolio.position.entry)}</span><span>${portfolio.position.mark === null ? "—" : fmtEur(portfolio.position.mark)}</span><span class="${toneClass(pnlTone)}">${isNum(portfolio.position.openPnlPct) ? fmtPct(portfolio.position.openPnlPct, true) : "—"}</span><span class="positive">BEWAKEN</span></div>`;
+      html += `<div class="db-row"><span data-label="Symbool"><strong>${escapeHtml(portfolio.position.symbol)}/EUR</strong></span><span data-label="Positie">Long (papier)</span><span data-label="Instap">${fmtEur(portfolio.position.entry)}</span><span data-label="Mark">${portfolio.position.mark === null ? "—" : fmtEur(portfolio.position.mark)}</span><span data-label="P&amp;L" class="${toneClass(pnlTone)}">${isNum(portfolio.position.openPnlPct) ? fmtPct(portfolio.position.openPnlPct, true) : "—"}</span><span data-label="Status" class="positive">BEWAKEN</span></div>`;
     } else if (portfolio.pending) {
-      html += `<div class="db-row"><span><strong>${escapeHtml(portfolio.pending.symbol)}/EUR</strong></span><span>Koopzone</span><span>${fmtEur(portfolio.pending.entryLow)} – ${fmtEur(portfolio.pending.entry)}</span><span>—</span><span>—</span><span class="warning">WACHT OP INSTAP</span></div>`;
+      html += `<div class="db-row"><span data-label="Symbool"><strong>${escapeHtml(portfolio.pending.symbol)}/EUR</strong></span><span data-label="Positie">Koopzone</span><span data-label="Instap">${fmtEur(portfolio.pending.entryLow)} – ${fmtEur(portfolio.pending.entry)}</span><span data-label="Mark">—</span><span data-label="P&amp;L">—</span><span data-label="Status" class="warning">WACHT OP INSTAP</span></div>`;
     } else {
       const market = (data.markets || []).find((row) => row.symbol === data.selected);
-      html += `<div class="db-row"><span><strong>${escapeHtml(data.selected)}/EUR</strong></span><span>Flat</span><span>—</span><span>${market ? `€${fmtPrice(market.mid)}` : "—"}</span><span>—</span><span class="positive">SCANNING</span></div>`;
+      html += `<div class="db-row"><span data-label="Symbool"><strong>${escapeHtml(data.selected)}/EUR</strong></span><span data-label="Positie">Flat</span><span data-label="Instap">—</span><span data-label="Mark">${market ? `€${fmtPrice(market.mid)}` : "—"}</span><span data-label="P&amp;L">—</span><span data-label="Status" class="positive">SCANNING</span></div>`;
     }
     html += "</div>";
   } else if (state.tab === "risk") {
@@ -592,7 +622,7 @@ function renderBottom(data) {
     const trades = portfolio.recentTrades || [];
     html = `<div class="db-table">${cells("Munt", "Gesloten", "Reden", "Resultaat")}`;
     html += trades.length
-      ? trades.map((trade) => `<div class="db-row"><span><strong>${escapeHtml(trade.symbol || "—")}/EUR</strong></span><span>${fmtShortDate(trade.at)}</span><span>${escapeHtml(reasons[trade.reason] || trade.reason || "—")}</span><span class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEurSigned(trade.net)}</span></div>`).join("")
+      ? trades.map((trade) => `<div class="db-row"><span data-label="Munt"><strong>${escapeHtml(trade.symbol || "—")}/EUR</strong></span><span data-label="Gesloten">${fmtShortDate(trade.at)}</span><span data-label="Reden">${escapeHtml(reasons[trade.reason] || trade.reason || "—")}</span><span data-label="Resultaat" class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEurSigned(trade.net)}</span></div>`).join("")
       : '<div class="db-row db-empty-row"><span>Nog geen afgesloten fictieve trades.</span></div>';
     html += `</div><div class="db-foot">Totaal ${portfolio.closedTrades ?? 0} afgesloten trades · ${portfolio.wins ?? 0} winst / ${portfolio.losses ?? 0} verlies · resultaat ${fmtEurSigned(portfolio.realized)}</div>`;
   } else if (state.tab === "reviews") {
@@ -624,6 +654,34 @@ function renderBottom(data) {
   document.querySelectorAll("[data-desk-tab]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.deskTab === state.tab)));
 }
 
+function renderFreshness() {
+  const box = $("#desk-freshness"), text = $("#desk-freshness-text"), retry = $("#desk-retry");
+  if (!box || !text) return;
+  const at = state.lastSuccess ? fmtClockTime(state.lastSuccess) : null;
+  const age = state.lastSuccess ? Date.now() - state.lastSuccess : null;
+  const empty = Boolean(state.data) && !(state.data.agents || []).length && !(state.data.markets || []).length;
+  let label = "Gegevens laden…", tone = "loading";
+  if (state.error) {
+    label = at ? `Geen verbinding · laatste update ${at}` : "Geen verbinding";
+    tone = "error";
+  } else if (empty) {
+    label = "Geen gegevens ontvangen · probeer opnieuw";
+    tone = "warn";
+  } else if (!state.data) {
+    label = "Gegevens laden…";
+    tone = "loading";
+  } else if (age !== null && age > 60000) {
+    label = `Bijgewerkt ${at} · vertraagd`;
+    tone = "warn";
+  } else if (at) {
+    label = `Bijgewerkt ${at} · vers`;
+    tone = "ok";
+  }
+  if (text.textContent !== label) text.textContent = label;
+  box.className = `desk-freshness ${tone}`;
+  if (retry) retry.hidden = !(state.error || empty);
+}
+
 function renderError() {
   const error = $("#desk-error"), warning = $("#desk-warning");
   error.textContent = state.error ? `${state.error}${state.data ? ` · laatste update ${fmtClockTime(state.lastSuccess)}` : ""}` : "";
@@ -641,6 +699,7 @@ function renderError() {
   const codes = Array.isArray(state.data?.warnings) && state.data.warnings.length
     ? state.data.warnings : state.data?.warning ? [state.data.warning] : [];
   warning.textContent = codes.map((code) => messages[code] || `Aandacht: ${code}`).join(" ");
+  renderFreshness();
 }
 
 function renderScanStatus() {
@@ -654,13 +713,68 @@ function renderScanStatus() {
   target.className = className;
 }
 
+const DETAILS_KEY_LIMIT = 120;
+const detailsKey = (node) => `${node.closest("[id]")?.id || ""}|${(node.querySelector("summary")?.textContent || "").trim().slice(0, DETAILS_KEY_LIMIT)}`;
+function captureViewState() {
+  const details = new Map();
+  document.querySelectorAll("details").forEach((node) => {
+    const key = detailsKey(node);
+    if (!details.has(key)) details.set(key, []);
+    details.get(key).push(node.open);
+  });
+  const active = document.activeElement;
+  const activeSummary = active && active !== document.body && active.tagName === "SUMMARY" && active.closest("details")
+    ? detailsKey(active.closest("details")) : null;
+  return {
+    details,
+    activeId: active && active !== document.body && active.id ? active.id : null,
+    activeSummary,
+    scrollX: window.scrollX || 0,
+    scrollY: window.scrollY || 0
+  };
+}
+function restoreViewState(saved) {
+  if (!saved) return;
+  document.querySelectorAll("details").forEach((node) => {
+    const queue = saved.details.get(detailsKey(node));
+    if (queue && queue.length) node.open = queue.shift();
+  });
+  if (saved.activeId) {
+    const active = document.getElementById(saved.activeId);
+    if (active && typeof active.focus === "function") {
+      try { active.focus({ preventScroll: true }); } catch { /* oude browser */ }
+    }
+  } else if (saved.activeSummary) {
+    const node = [...document.querySelectorAll("details")].find((item) => detailsKey(item) === saved.activeSummary && item.open);
+    const summary = node?.querySelector("summary");
+    if (summary && typeof summary.focus === "function") {
+      try { summary.focus({ preventScroll: true }); } catch { /* oude browser */ }
+    }
+  }
+  if (isNum(saved.scrollY) && (Math.abs((window.scrollY || 0) - saved.scrollY) > 1 || Math.abs((window.scrollX || 0) - saved.scrollX) > 1)) {
+    window.scrollTo(saved.scrollX, saved.scrollY);
+  }
+}
+let lastUserActivity = 0;
+const markUserActivity = () => { lastUserActivity = Date.now(); };
+["pointerdown", "keydown", "touchstart", "wheel", "scroll"].forEach((name) => window.addEventListener(name, markUserActivity, { passive: true, capture: true }));
+function autoRefreshPaused() {
+  const active = document.activeElement;
+  if (active && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)) return true;
+  const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+  if (selection && !selection.isCollapsed && String(selection).trim().length > 0) return true;
+  return Date.now() - lastUserActivity < 45000;
+}
+
 function renderAll() {
   const data = state.data;
   if (!data) { renderError(); renderScanStatus(); return; }
+  const keep = captureViewState();
   renderError();
   renderHeader(data);
   renderMarkets(data);
   renderChart(data);
+  renderChartReadout();
   renderPortfolio(data);
   renderConsensus(data);
   renderResearch(data);
@@ -679,6 +793,7 @@ function renderAll() {
   renderDeskExtras(data);
   renderExtraUi(data);
   renderNextUi(data);
+  restoreViewState(keep);
   renderScanStatus();
 }
 
@@ -703,6 +818,7 @@ async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = fals
     try { data = await response.json(); } catch { /* keep the Dutch fallback below */ }
     if (!response.ok) throw new Error(data?.message || "De live AI-desk is tijdelijk niet bereikbaar.");
     state.data = data;
+    if (state.chartPick && data.selected !== state.chartPick.symbol) state.chartPick = null;
     state.symbol = data.selected;
     state.error = null;
     state.lastSuccess = Date.now();
@@ -714,7 +830,7 @@ async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = fals
     savePrefs();
     maybeBrowserNotify(data);
   } catch (error) {
-    state.error = error?.message || "De live AI-desk is tijdelijk niet bereikbaar.";
+    state.error = error instanceof TypeError ? "De live AI-desk is tijdelijk niet bereikbaar." : (error?.message || "De live AI-desk is tijdelijk niet bereikbaar.");
     renderError();
     renderScanStatus();
   } finally {
@@ -726,7 +842,29 @@ function tick() {
   const clock = $("#desk-clock");
   if (clock) clock.textContent = clockFmt.format(new Date());
   renderScanStatus();
+  renderFreshness();
 }
+
+let narrowLayout = null;
+function placeViewTabs() {
+  const topbar = document.querySelector(".desk-topbar"), tabs = document.querySelector(".view-tabs");
+  if (!topbar || !tabs) return;
+  const narrow = window.matchMedia("(max-width: 760px)").matches;
+  if (narrow === narrowLayout) return;
+  narrowLayout = narrow;
+  if (narrow && tabs.parentElement === topbar) {
+    topbar.after(tabs);
+    tabs.classList.add("view-tabs-mobile");
+  } else if (!narrow && tabs.parentElement !== topbar) {
+    const status = topbar.querySelector(".desk-top-status");
+    topbar.insertBefore(tabs, status);
+    tabs.classList.remove("view-tabs-mobile");
+  }
+  window.dispatchEvent(new Event("desk:render"));
+}
+placeViewTabs();
+window.addEventListener("resize", placeViewTabs, { passive: true });
+window.addEventListener("orientationchange", placeViewTabs, { passive: true });
 
 $("#desk-dossier-filters").addEventListener("click", (event) => {
   const button = event.target.closest("[data-dossier-status]");
@@ -816,9 +954,11 @@ document.querySelectorAll("[data-desk-tab]").forEach((button) => button.addEvent
   renderBottom(state.data);
 }));
 $("#refresh").addEventListener("click", () => loadDesk({ fresh: true }));
+$("#desk-retry")?.addEventListener("click", () => loadDesk({ fresh: true }));
+$("#desk-chart")?.addEventListener("click", (event) => pickChartCandle(event.clientX));
 window.addEventListener("desk:render", () => { if (state.data) renderBotViews(state.data); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadDesk({ fresh: true }); });
-setInterval(() => { if (!document.hidden) loadDesk({ fresh: false }); }, 20000);
+setInterval(() => { if (!document.hidden && !autoRefreshPaused()) loadDesk({ fresh: false }); }, 20000);
 setInterval(tick, 1000);
 tick();
 loadDesk({ fresh: true });

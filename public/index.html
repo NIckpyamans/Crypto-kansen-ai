@@ -30,6 +30,7 @@
           <button id="refresh" type="button">Vernieuwen</button>
         </div>
       </header>
+      <p id="desk-freshness" class="desk-freshness loading" role="status" aria-live="polite"><span class="desk-freshness-dot" aria-hidden="true"></span><span id="desk-freshness-text">Gegevens laden…</span><button type="button" id="desk-retry" hidden>Opnieuw</button></p>
 
       <div id="view-overview">
         <section class="desk" id="desk" aria-label="Live AI-desk">
@@ -49,6 +50,7 @@
                 <div id="desk-ohlc" class="desk-ohlc"></div>
               </div>
               <div id="desk-chart" class="desk-chart" role="img" aria-label="Live koersgrafiek met EMA 20 en EMA 50"></div>
+              <p id="desk-chart-readout" class="desk-chart-readout" role="status" aria-live="polite">Tik op de grafiek om een candle te lezen.</p>
               <p class="desk-foot">5-minutenkaarsen van Bitvavo · EMA 20 (blauw) en EMA 50 (goud) · alleen observatie, geen order.</p>
             </section>
 
@@ -266,8 +268,8 @@
             <article><span>Open winst/verlies</span><strong id="paper-open-pnl">—</strong><small id="paper-open-pnl-detail">Geen open positie</small></article>
             <article><span>Handelsstatus</span><strong id="paper-trade-status">Wachten</strong><small id="paper-trade-detail">Geen actief signaal</small></article>
           </div>
-          <div class="trade-chart-wrap"><h3 id="price-chart-title">Koersgrafiek</h3><div id="price-chart" class="trade-chart" role="img" aria-labelledby="price-chart-title"></div></div>
-          <div class="trade-chart-wrap"><h3 id="equity-chart-title">Vermogenscurve</h3><div id="equity-chart" class="trade-chart" role="img" aria-labelledby="equity-chart-title"></div></div>
+          <div class="trade-chart-wrap"><h3 id="price-chart-title">Koersgrafiek</h3><div id="price-chart" class="trade-chart" role="img" aria-labelledby="price-chart-title"></div><p id="price-chart-readout" class="desk-chart-readout" role="status" aria-live="polite">Tik op de grafiek om een candle te lezen.</p></div>
+          <div class="trade-chart-wrap"><h3 id="equity-chart-title">Vermogenscurve</h3><div id="equity-chart" class="trade-chart" role="img" aria-labelledby="equity-chart-title"></div><p id="equity-chart-readout" class="desk-chart-readout" role="status" aria-live="polite">Tik op de grafiek om een punt te lezen.</p></div>
           <p class="notice">Groene en rode markers zijn uitsluitend afgeronde fictieve aankopen en verkopen uit het paperregister; het zijn geen voorspellingen of echte orders.</p>
         </section>
         <section class="panel" aria-label="Bitvavo account">
@@ -336,7 +338,7 @@
         <h2>Handelingen</h2>
         <p>Fictieve proef · geen uitgevoerde Bitvavo-orders. Bedragen zijn inclusief de gesimuleerde handelskosten; winst/verlies wordt pas bij verkoop gerealiseerd.</p>
         <p id="history-summary" role="status">Register laden…</p>
-        <div class="table-scroll"><table>
+        <div class="table-scroll"><table class="bv-table bv-mobile-cards">
           <caption>Aankopen en verkopen · tijden in Nederland</caption>
           <thead><tr><th>Munt</th><th>Ingekocht</th><th>Verkocht</th><th>Aantal</th><th>Koopkoers</th><th>Verkoopkoers</th><th>Netto winst/verlies</th><th>Status / reden</th></tr></thead>
           <tbody id="trade-rows"></tbody>

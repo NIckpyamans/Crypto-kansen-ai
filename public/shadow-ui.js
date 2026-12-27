@@ -95,20 +95,20 @@ function curveSvg(summary) {
 
 function comparisonHtml(summary) {
   const rows = [...summary.items, summary.benchmark].filter(Boolean).map((item) => `<tr>
-    <td><i class="shadow-dot" style="background:${COLORS[item.id] || "#fff"}"></i>${esc(item.name)}</td>
-    <td>${fmtEur(item.equity)}</td>
-    <td class="${item.netPnl > 0 ? "positive" : item.netPnl < 0 ? "negative" : ""}">${fmtSigned(item.netPnl)}</td>
-    <td>${pct(item.roiPct, true)}</td>
-    <td>${pct(item.drawdownPct)}</td>
-    <td>${item.tradesCount || 0}</td>
-    <td>${item.execution && item.execution.trades ? fmtSigned(item.execution.netStressFee) : "—"}</td>
-    <td><span class="shadow-verdict ${verdictClass(item)}">${esc(verdictText(item))}</span></td>
-    <td class="shadow-regimes">${esc(regimeText(item.regimes))}</td>
+    <td data-label="Portefeuille"><i class="shadow-dot" style="background:${COLORS[item.id] || "#fff"}"></i>${esc(item.name)}</td>
+    <td data-label="Waarde">${fmtEur(item.equity)}</td>
+    <td data-label="Netto" class="${item.netPnl > 0 ? "positive" : item.netPnl < 0 ? "negative" : ""}">${fmtSigned(item.netPnl)}</td>
+    <td data-label="Rendement">${pct(item.roiPct, true)}</td>
+    <td data-label="Grootste daling">${pct(item.drawdownPct)}</td>
+    <td data-label="Trades">${item.tradesCount || 0}</td>
+    <td data-label="Bij 0,5% kosten">${item.execution && item.execution.trades ? fmtSigned(item.execution.netStressFee) : "—"}</td>
+    <td data-label="Oordeel"><span class="shadow-verdict ${verdictClass(item)}">${esc(verdictText(item))}</span></td>
+    <td class="shadow-regimes bv-mobile-wide" data-label="Marktregime">${esc(regimeText(item.regimes))}</td>
   </tr>`).join("");
   return `<div class="shadow-panel">
     <div class="shadow-panel-head"><strong>Vergelijking</strong><small>contant is de nulmeting</small></div>
     ${curveSvg(summary)}
-    <div class="table-scroll"><table class="shadow-table"><thead><tr><th>Portefeuille</th><th>Waarde</th><th>Netto</th><th>Rendement</th><th>Grootste daling</th><th>Trades</th><th>Bij 0,5% kosten</th><th>Oordeel</th><th>Marktregime</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-scroll"><table class="bv-table bv-mobile-cards shadow-table"><thead><tr><th>Portefeuille</th><th>Waarde</th><th>Netto</th><th>Rendement</th><th>Grootste daling</th><th>Trades</th><th>Bij 0,5% kosten</th><th>Oordeel</th><th>Marktregime</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="shadow-note">${esc(summary.evaluationRule || "")}</p>
   </div>`;
 }

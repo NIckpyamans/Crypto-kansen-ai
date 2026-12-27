@@ -19,19 +19,19 @@ function forensicsHtml(forensics) {
   if (!forensics) return '<p class="shadow-note">Nog geen forensiek beschikbaar.</p>';
   if (!forensics.closedTrades) return `<p class="shadow-note">${esc(forensics.note || "")} Nog geen afgesloten papertrades.</p>`;
   const rows = (forensics.recent || []).slice(0, 8).map((trade) => `<tr>
-    <td><b>${esc(trade.symbol)}</b></td><td>${when(trade.at)}</td>
-    <td>${esc(trade.reason)}</td>
-    <td>${pctFmt(trade.mfePct, true)} / ${pctFmt(trade.maePct, true)}</td>
-    <td>${pctFmt(trade.exitQualityPct)}</td>
-    <td>${esc(trade.exitQuality)}</td>
-    <td class="${tone(trade.net)}">${money(trade.net)}</td></tr>`).join("");
+    <td data-label="Munt"><b>${esc(trade.symbol)}/EUR</b></td><td data-label="Gesloten">${when(trade.at)}</td>
+    <td data-label="Reden">${esc(trade.reason)}</td>
+    <td data-label="Hoogste / laagste">${pctFmt(trade.mfePct, true)} / ${pctFmt(trade.maePct, true)}</td>
+    <td data-label="Exitkwaliteit">${pctFmt(trade.exitQualityPct)}</td>
+    <td data-label="Beoordeling">${esc(trade.exitQuality)}</td>
+    <td data-label="Netto" class="${tone(trade.net)}">${money(trade.net)}</td></tr>`).join("");
   return `<div class="bv-tiles">
       <div class="bv-tile"><span>Afgesloten trades</span><strong>${forensics.closedTrades}</strong><small>hoogste en laagste koers bijgehouden</small></div>
       <div class="bv-tile"><span>Gem. gunstige uitslag</span><strong class="positive">${pctFmt(forensics.avgMfePct, true)}</strong><small>hoogste biedprijs tijdens positie</small></div>
       <div class="bv-tile"><span>Gem. ongunstige uitslag</span><strong class="negative">${pctFmt(forensics.avgMaePct, true)}</strong><small>laagste biedprijs tijdens positie</small></div>
       <div class="bv-tile"><span>Exitkwaliteit</span><strong>${pctFmt(forensics.avgExitQualityPct)}</strong><small>${forensics.goodExits || 0} goed · ${forensics.partialExits || 0} deels · ${forensics.weakExits || 0} zwak</small></div>
     </div>
-    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Munt</th><th>Gesloten</th><th>Reden</th><th>Hoogste / laagste</th><th>Exitkwaliteit</th><th>Beoordeling</th><th>Netto</th></tr></thead>
+    <div class="table-scroll"><table class="bv-table bv-mobile-cards bv-forensics-table"><thead><tr><th>Munt</th><th>Gesloten</th><th>Reden</th><th>Hoogste / laagste</th><th>Exitkwaliteit</th><th>Beoordeling</th><th>Netto</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="bv-note">${esc(forensics.note || "")}</p>`;
 }
@@ -40,29 +40,29 @@ function calibrationHtml(scoreboard) {
   if (!scoreboard) return '<p class="shadow-note">Scorebord nog niet beschikbaar.</p>';
   const horizons = (scoreboard.horizons || []).filter((row) => ["1h", "4h", "24h"].includes(row.key));
   const groups = (scoreboard.calibration || []).map((group) => `<tr>
-    <td><b>${esc(group.label)}</b></td>
+    <td data-label="Scoregroep"><b>${esc(group.label)}</b></td>
     ${horizons.map((horizon) => {
       const cell = group.horizons?.[horizon.key];
-      return `<td>${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)} · ${cell.hitRate === null ? "—" : pctFmt(cell.hitRate)} raak` : "—"}</td>`;
+      return `<td data-label="${esc(horizon.label)}">${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)} · ${cell.hitRate === null ? "—" : pctFmt(cell.hitRate)} raak` : "—"}</td>`;
     }).join("")}</tr>`).join("");
   const adviceRows = (scoreboard.net?.advice || []).map((row) => `<tr>
-    <td><b>${esc(row.key)}</b></td>
+    <td data-label="Advies"><b>${esc(row.key)}</b></td>
     ${horizons.map((horizon) => {
       const cell = row.horizons?.[horizon.key];
-      return `<td>${cell ? `${cell.n}× · bruto ${pctFmt(cell.meanPct, true)} · netto ${pctFmt(cell.meanNetPct, true)}` : "—"}</td>`;
+      return `<td data-label="${esc(horizon.label)}">${cell ? `${cell.n}× · bruto ${pctFmt(cell.meanPct, true)} · netto ${pctFmt(cell.meanNetPct, true)}` : "—"}</td>`;
     }).join("")}</tr>`).join("");
   const levels = (scoreboard.levels?.advice || []).filter((row) => row.n > 0).map((row) => `<tr>
-    <td><b>${esc(row.key)}</b></td><td>${row.n}×</td><td>${row.target}×</td><td>${row.invalidated}×</td><td>${row.unresolved}×</td>
-    <td>${row.targetRatePct === null ? "—" : `${pctFmt(row.targetRatePct)} doel eerst`}</td>
-    <td>${pctFmt(row.avgTargetNetPct, true)}</td><td>${pctFmt(row.avgInvalidatedNetPct, true)}</td></tr>`).join("");
+    <td data-label="Advies"><b>${esc(row.key)}</b></td><td data-label="Metingen">${row.n}×</td><td data-label="Doel eerst">${row.target}×</td><td data-label="Stop eerst">${row.invalidated}×</td><td data-label="Open">${row.unresolved}×</td>
+    <td data-label="Uitkomst">${row.targetRatePct === null ? "—" : `${pctFmt(row.targetRatePct)} doel eerst`}</td>
+    <td data-label="Netto bij doel">${pctFmt(row.avgTargetNetPct, true)}</td><td data-label="Netto bij stop">${pctFmt(row.avgInvalidatedNetPct, true)}</td></tr>`).join("");
   return `<p class="bv-note">${esc(scoreboard.calibrationNote || "")} Retourkosten: ${pctFmt(scoreboard.costPct)} per advies.</p>
     <h4>IJking per adviesscoregroep</h4>
-    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Scoregroep</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${groups || `<tr><td colspan="${horizons.length + 1}">Nog geen adviezen met score gemeten.</td></tr>`}</tbody></table></div>
+    <div class="table-scroll"><table class="bv-table bv-mobile-cards bv-calibration-table"><thead><tr><th>Scoregroep</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${groups || `<tr><td data-label="Scoregroep" colspan="${horizons.length + 1}">Nog geen adviezen met score gemeten.</td></tr>`}</tbody></table></div>
     <h4>Advies netto na kosten</h4>
-    <div class="table-scroll"><table class="bv-table"><thead><tr><th>Advies</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${adviceRows}</tbody></table></div>
+    <div class="table-scroll"><table class="bv-table bv-mobile-cards bv-net-advice-table"><thead><tr><th>Advies</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}</tr></thead><tbody>${adviceRows}</tbody></table></div>
     <h4>Doel of ongeldigheidsgrens eerst</h4>
     <p class="bv-note">${esc(scoreboard.levels?.note || "")}</p>
-    ${levels ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Advies</th><th>Metingen</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Uitkomst</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels}</tbody></table></div>` : '<p class="shadow-note">Nog geen advies met geldige stop en doel gemeten.</p>'}`;
+    ${levels ? `<div class="table-scroll"><table class="bv-table bv-mobile-cards bv-levels-table"><thead><tr><th>Advies</th><th>Metingen</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Uitkomst</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels}</tbody></table></div>` : '<p class="shadow-note">Nog geen advies met geldige stop en doel gemeten.</p>'}`;
 }
 
 function blockerPathCell(cell) {
@@ -79,13 +79,13 @@ function blockerPathCell(cell) {
 function blockerOutcomesHtml(outcomes) {
   if (!outcomes) return '<p class="shadow-note">Blokkade-waarde nog niet beschikbaar.</p>';
   const horizons = outcomes.horizons || [];
-  const rows = (outcomes.items || []).map((item) => `<tr><td><b>${esc(item.label)}</b></td>
+  const rows = (outcomes.items || []).map((item) => `<tr><td data-label="Blokkade"><b>${esc(item.label)}</b></td>
     ${horizons.map((horizon) => { const cell = item.horizons?.[horizon.key];
-      return `<td>${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)}<br><small>${cell.avoided} voorkomen · ${cell.missed} gemist</small>` : "—"}</td>`; }).join("")}
-    <td>${blockerPathCell(item.horizons?.["24h"])}</td>
-    <td class="${item.meanNetPct < 0 ? "positive" : item.meanNetPct > 0 ? "negative" : ""}">${esc(item.verdict)}<br><small>${item.meanNetPct === null ? "—" : pctFmt(item.meanNetPct, true)}</small></td></tr>`).join("");
+      return `<td data-label="${esc(horizon.label)}">${cell ? `${cell.n}× · netto ${pctFmt(cell.meanNetPct, true)}<br><small>${cell.avoided} voorkomen · ${cell.missed} gemist</small>` : "—"}</td>`; }).join("")}
+    <td class="bv-mobile-wide" data-label="24u pad (5m-kaarsen)">${blockerPathCell(item.horizons?.["24h"])}</td>
+    <td data-label="Oordeel" class="${item.meanNetPct < 0 ? "positive" : item.meanNetPct > 0 ? "negative" : ""}">${esc(item.verdict)}<br><small>${item.meanNetPct === null ? "—" : pctFmt(item.meanNetPct, true)}</small></td></tr>`).join("");
   return `<p class="bv-note">${esc(outcomes.note || "")}</p>
-    ${rows ? `<div class="table-scroll"><table class="bv-table"><thead><tr><th>Blokkade</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}<th>24u pad (5m-kaarsen)</th><th>Oordeel</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="shadow-note">Nog ${outcomes.pending || 0} geblokkeerde instappen in afwachting van de eerste koersmeting.</p>`}`;
+    ${rows ? `<div class="table-scroll"><table class="bv-table bv-mobile-cards bv-blockers-table"><thead><tr><th>Blokkade</th>${horizons.map((h) => `<th>${esc(h.label)}</th>`).join("")}<th>24u pad (5m-kaarsen)</th><th>Oordeel</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="shadow-note">Nog ${outcomes.pending || 0} geblokkeerde instappen in afwachting van de eerste koersmeting.</p>`}`;
 }
 
 function disagreementsHtml(disagreements) {

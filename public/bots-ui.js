@@ -116,16 +116,20 @@ function renderBots(data) {
     const nextSteps = (agent.nextSteps || []).length
       ? `<div class="bv-next"><b>Wat moet er gebeuren</b><ul>${agent.nextSteps.map((step) => `<li>${esc(step)}</li>`).join("")}</ul></div>` : "";
     const stance = assignment?.stance || "wait";
+    const extra = `<ul class="bv-findings">${findings}</ul>${nextSteps}
+      <footer class="bv-bot-meta"><span>Team: <b>${esc(group || "Los")}</b></span><span>Stem: <b>${esc(STANCE_TEXT[stance] || "wacht")}</b></span>
+        <span>Munt: <b>${agent.symbol ? `${esc(agent.symbol)}/EUR` : "—"}</b></span>
+        <span>Journaal: <b>${act.total || 0}</b> (${act.recent24h || 0} in 24u)</span><span>Laatst: <b>${esc(fmtClock(agent.at))}</b></span>
+        ${healthIssues ? `<span>Let op: <b>${esc(healthIssues)}</b></span>` : ""}</footer>`;
+    const more = moreOpenByDefault()
+      ? `<div class="bv-more-body">${extra}</div>`
+      : `<details class="bv-more"><summary>Meer over ${esc(agent.name)}</summary><div class="bv-more-body">${extra}</div></details>`;
     return `<article class="bv-bot-card" style="--bot:${esc(agent.color)}">
       <header class="bv-bot-head">${orb(agent.color)}<div><h3>${esc(agent.name)} <span class="chip">${esc(agent.role)}</span></h3>
         <p class="bv-bot-character">${esc(agent.character)}</p></div>
         <span class="bv-status ${toneClass(agent.tone)}">${esc(agent.status)} · ${esc(agent.verdict)}</span>${healthBadge(agent.health)}</header>
       <p class="bv-bot-headline">${esc(agent.headline)}</p><p class="bv-bot-summary">${esc(agent.summary)}</p>
-      <ul class="bv-findings">${findings}</ul>${nextSteps}
-      <footer class="bv-bot-meta"><span>Team: <b>${esc(group || "Los")}</b></span><span>Stem: <b>${esc(STANCE_TEXT[stance] || "wacht")}</b></span>
-        <span>Munt: <b>${agent.symbol ? `${esc(agent.symbol)}/EUR` : "—"}</b></span>
-        <span>Journaal: <b>${act.total || 0}</b> (${act.recent24h || 0} in 24u)</span><span>Laatst: <b>${esc(fmtClock(agent.at))}</b></span>
-        ${healthIssues ? `<span>Let op: <b>${esc(healthIssues)}</b></span>` : ""}</footer>
+      ${more}
     </article>`;
   }).join("");
   target.innerHTML = `<section class="bv-hero"><p class="eyebrow">AI-BOTS · LIVE</p><h2>Wat de tien bots nu doen</h2>
@@ -157,6 +161,9 @@ function matrixHtml(matrix) {
   return `<div class="bv-matrix" style="grid-template-columns:64px repeat(${bots.length}, 20px)"><span></span>${head}${rows}</div>
     <div class="bv-legend"><span><i style="background:#4ade80"></i>eens</span><span><i style="background:#fb7185"></i>tegen</span><span><i style="background:#475569"></i>geen actieve stem</span></div>`;
 }
+
+// Op brede schermen staat alle uitleg direct open; op telefoons achter "Meer over …".
+const moreOpenByDefault = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && !window.matchMedia("(max-width: 760px)").matches;
 
 const STANCE_FILL = { support: "#4ade80", block: "#fb7185", caution: "#fbbf24", wait: "#64748b" };
 const TEAM_TONE = { positive: "#4ade80", warning: "#fbbf24", negative: "#fb7185", neutral: "#64748b" };
@@ -202,14 +209,69 @@ function collaborationNetwork(teams, solo, coordinator, totals, agreementPct) {
       <text x="${cx - 34}" y="${cy + 15.5}" text-anchor="middle" font-size="8" font-weight="700" fill="#08101c">${esc(String(bot.name || "?").slice(0, 1))}</text>
       <text x="${cx + 8}" y="${cy + 15}" text-anchor="middle" font-size="9.5" fill="#93a4bd">${esc(STANCE_TEXT[member.stance] || "wacht")} · ${esc(bot.score)}/100</text></g>`;
   }).join("");
-  return `<svg class="bv-network" viewBox="0 0 760 360" role="img" aria-label="Samenwerkingsnetwerk van ORKEST met drie teams en twee losse bots">
+  const wideSvg = `<svg class="bv-network bv-network-wide" viewBox="0 0 760 360" role="img" aria-label="Samenwerkingsnetwerk van ORKEST met drie teams en twee losse bots">
     ${teamLinks}${soloLinks}${teamNodes}${soloNodes}
-    <circle cx="${hub[0]}" cy="${hub[1]}" r="48" fill="#131d30" stroke="${TEAM_TONE[coordinator.tone] || "#e2b714"}" stroke-width="2.5"/>
+    <g class="bv-network-hub"><circle cx="${hub[0]}" cy="${hub[1]}" r="48" fill="#131d30" stroke="${TEAM_TONE[coordinator.tone] || "#e2b714"}" stroke-width="2.5"/>
     <text x="${hub[0]}" y="${hub[1] - 10}" text-anchor="middle" font-size="12" font-weight="800" fill="#f8fafc">ORKEST</text>
     <text x="${hub[0]}" y="${hub[1] + 6}" text-anchor="middle" font-size="9" fill="#cbd5e1">${esc(coordinator.verdict || "")}</text>
-    <text x="${hub[0]}" y="${hub[1] + 20}" text-anchor="middle" font-size="8.5" fill="#93a4bd">${agreementPct === null ? "geen actieve stem" : `${agreementPct}% eens`}</text>
+    <text x="${hub[0]}" y="${hub[1] + 20}" text-anchor="middle" font-size="8.5" fill="#93a4bd">${agreementPct === null ? "geen actieve stem" : `${agreementPct}% eens`}</text></g>
     <text x="380" y="18" text-anchor="middle" font-size="10" fill="#93a4bd">${Number(totals.support) || 0} steun · ${Number(totals.block) || 0} bezwaar · ${Number(totals.caution) || 0} aandacht · ${Number(totals.wait) || 0} wacht</text>
   </svg>`;
+  // Compacte variant voor smalle schermen: dezelfde inhoud, gestapeld in twee kolommen
+  // met grotere letters, zodat het diagram past en leesbaar blijft.
+  const compactWidth = 340, cardWidth = 158, cardHeight = 82, rowGap = 12, firstRowY = 116;
+  const columnX = [8, 174];
+  const compactNodes = [
+    ...teams.map((team) => ({ kind: "team", team })),
+    ...solo.map((bot) => ({ kind: "solo", bot }))
+  ];
+  const compactRows = Math.max(1, Math.ceil(compactNodes.length / 2));
+  const compactHeight = firstRowY + (compactRows - 1) * (cardHeight + rowGap) + cardHeight + 10;
+  const compactLinks = compactNodes.map((node, index) => {
+    const row = Math.floor(index / 2), col = index % 2;
+    const x = columnX[col] + cardWidth / 2;
+    const y = firstRowY + row * (cardHeight + rowGap);
+    const color = node.kind === "team" ? (TEAM_TONE[node.team.tone] || "#64748b") : "#64748b";
+    const dash = node.kind === "solo" ? ' stroke-dasharray="5 5"' : "";
+    return `<path d="M170 92 V${y - 8} H${x} V${y}" fill="none" stroke="${color}" stroke-width="${node.kind === "team" ? 2.5 : 2}" opacity=".65" stroke-linejoin="round" stroke-linecap="round"${dash}/>`;
+  }).join("");
+  const compactTeamNodes = compactNodes.map((node, index) => {
+    if (node.kind !== "team") return "";
+    const team = node.team, members = team.members || [];
+    const row = Math.floor(index / 2), col = index % 2;
+    const x = columnX[col], y = firstRowY + row * (cardHeight + rowGap), cx = x + cardWidth / 2;
+    const step = Math.min(30, 110 / Math.max(1, members.length));
+    const dots = members.map((member, i) => {
+      const dx = cx + (i - (members.length - 1) / 2) * step;
+      return `<circle cx="${dx}" cy="${y + 58}" r="11" fill="${STANCE_FILL[member.stance] || STANCE_FILL.wait}" stroke="#0c1424" stroke-width="2"><title>${esc(member.name)}: ${esc(STANCE_TEXT[member.stance] || "wacht")} · ${esc(member.status || "—")}</title></circle><text x="${dx}" y="${y + 62}" text-anchor="middle" font-size="10" font-weight="700" fill="#08101c">${esc(String(member.name || "?").slice(0, 1))}</text>`;
+    }).join("");
+    return `<g><rect x="${x}" y="${y}" width="${cardWidth}" height="${cardHeight}" rx="14" fill="#0c1424" stroke="${TEAM_TONE[team.tone] || "#64748b"}" stroke-width="1.5"/>
+      <text x="${cx}" y="${y + 24}" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf7">${esc(team.name)}</text>
+      <text x="${cx}" y="${y + 41}" text-anchor="middle" font-size="10.5" fill="#93a4bd">${team.score}/100 · ${team.cohesion === null ? "geen actieve stem" : `${team.cohesion}% eens`}</text>${dots}</g>`;
+  }).join("");
+  const compactSoloNodes = compactNodes.map((node, index) => {
+    if (node.kind !== "solo") return "";
+    const bot = node.bot, member = bot.member || {};
+    const row = Math.floor(index / 2), col = index % 2;
+    const x = columnX[col], y = firstRowY + row * (cardHeight + rowGap), cx = x + cardWidth / 2;
+    return `<g><rect x="${x}" y="${y}" width="${cardWidth}" height="${cardHeight}" rx="14" fill="#0c1424" stroke="#475569" stroke-width="1.5"/>
+      <text x="${cx}" y="${y + 26}" text-anchor="middle" font-size="13" font-weight="700" fill="#cbd5e1">${esc(bot.name)} · los</text>
+      <circle cx="${cx - 44}" cy="${y + 52}" r="12" fill="${STANCE_FILL[member.stance] || STANCE_FILL.wait}"><title>${esc(STANCE_TEXT[member.stance] || "wacht")}</title></circle>
+      <text x="${cx - 44}" y="${y + 56}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#08101c">${esc(String(bot.name || "?").slice(0, 1))}</text>
+      <text x="${cx - 24}" y="${y + 56}" text-anchor="start" font-size="10.5" fill="#93a4bd">${esc(STANCE_TEXT[member.stance] || "wacht")} · ${esc(bot.score)}/100</text></g>`;
+  }).join("");
+  const compactVerdictRaw = String(coordinator.verdict || "").replace(/_/g, " ");
+  const compactVerdict = compactVerdictRaw.length > 12 ? `${compactVerdictRaw.slice(0, 11)}…` : compactVerdictRaw;
+  const compactSvg = `<svg class="bv-network-compact" viewBox="0 0 ${compactWidth} ${compactHeight}" role="img" aria-label="Samenwerkingsnetwerk van ORKEST met drie teams en twee losse bots, compacte weergave">
+    <text x="${compactWidth / 2}" y="14" text-anchor="middle" font-size="11" fill="#93a4bd">${Number(totals.support) || 0} steun · ${Number(totals.block) || 0} bezwaar · ${Number(totals.caution) || 0} aandacht · ${Number(totals.wait) || 0} wacht</text>
+    ${compactLinks}
+    <g class="bv-network-hub"><circle cx="170" cy="58" r="34" fill="#131d30" stroke="${TEAM_TONE[coordinator.tone] || "#e2b714"}" stroke-width="2.5"/>
+    <text x="170" y="53" text-anchor="middle" font-size="12" font-weight="800" fill="#f8fafc">ORKEST</text>
+    <text x="170" y="65" text-anchor="middle" font-size="8.5" fill="#cbd5e1">${esc(compactVerdict)}</text>
+    <text x="170" y="78" text-anchor="middle" font-size="9.5" fill="#93a4bd">${agreementPct === null ? "geen actieve stem" : `${agreementPct}% eens`}</text></g>
+    ${compactTeamNodes}${compactSoloNodes}
+  </svg>`;
+  return `${wideSvg}${compactSvg}`;
 }
 
 function renderTeams(data) {
@@ -239,11 +301,11 @@ function renderTeams(data) {
       <p class="bv-note">${esc(team.summary)}</p></article>`).join("")}
       ${solo.map((bot) => `<article class="bv-card bv-team-card"><header><h3>${esc(bot.name)} <span class="chip">LOS</span> <span class="bv-score ${toneClass(bot.tone)}">${bot.score}/100</span></h3></header>
         <p class="bv-note">${esc(bot.why)}</p><ul class="bv-member-list"><li><i style="background:${esc(bot.color)}"></i><b>${esc(bot.name)}</b> <span class="chip">${esc(STANCE_TEXT[bot.member.stance] || "wacht")}</span><small>${esc(bot.member.status || "—")} · ${esc(bot.member.headline || "")}</small></li></ul></article>`).join("")}</section>
-    <section class="bv-card"><h3>Onderzoeksuitkomst per bot</h3><div class="bv-table-scroll"><table class="bv-table"><thead><tr><th>Bot</th><th>Besluit</th><th>Rol</th><th>Reden</th><th>Stem</th><th>Journaal</th><th>Staat van dienst 1u</th><th>Paperreview</th></tr></thead><tbody>
+    <section class="bv-card"><h3>Onderzoeksuitkomst per bot</h3><div class="bv-table-scroll"><table class="bv-table bv-mobile-cards bv-research-table"><thead><tr><th>Bot</th><th>Besluit</th><th>Rol</th><th>Reden</th><th>Stem</th><th>Journaal</th><th>Staat van dienst 1u</th><th>Paperreview</th></tr></thead><tbody>
       ${research.assignments.map((row) => {
         const track = row.track ? `${row.track.n}× · ${fmtPct(row.track.hitRate)}${row.track.calibration ? ` · ${esc(row.track.calibration.replace("-", " "))}` : ""}` : "—";
         const review = row.review ? `steunde ${row.review.supported.right}/${row.review.supported.n} goed · blokkeerde ${row.review.blocked.right}/${row.review.blocked.n} goed` : "—";
-        return `<tr><td><b style="color:${esc(row.color)}">${esc(row.name)}</b></td><td>${esc(row.decision)}</td><td>${esc(row.role)}</td><td class="bv-wrap">${esc(row.reason)}</td><td>${esc(STANCE_TEXT[row.stance] || "wacht")}</td><td>${row.activity.total} (${row.activity.recent24h} in 24u)</td><td>${esc(track)}</td><td class="bv-wrap">${esc(review)}</td></tr>`;
+        return `<tr><td data-label="Bot"><b style="color:${esc(row.color)}">${esc(row.name)}</b></td><td data-label="Besluit">${esc(row.decision)}</td><td data-label="Rol">${esc(row.role)}</td><td class="bv-wrap bv-mobile-wide" data-label="Reden">${esc(row.reason)}</td><td data-label="Stem">${esc(STANCE_TEXT[row.stance] || "wacht")}</td><td data-label="Journaal">${row.activity.total} (${row.activity.recent24h} in 24u)</td><td data-label="Staat van dienst 1u">${esc(track)}</td><td class="bv-wrap bv-mobile-wide" data-label="Paperreview">${esc(review)}</td></tr>`;
       }).join("")}</tbody></table></div></section>`;
   const agreement = isNum(collaboration.agreementPct) ? collaboration.agreementPct : null;
   const activeStems = (Number(totals.support) || 0) + (Number(totals.block) || 0) + (Number(totals.caution) || 0);
@@ -290,16 +352,22 @@ function adviceCard(row, trigger = null) {
   const tone = row.advice === "KOOP" ? "positive" : row.advice === "VERKOOP" ? "negative" : row.advice === "GEBLOKKEERD" || row.advice === "AANHOUDEN" ? "warning" : "neutral";
   const people = (list, prefix = "") => (list || []).length ? `<div class="bv-people">${list.map((bot) => `<span class="cons-chip ${esc(bot.stance || "support")}" style="--bot:${esc(bot.color)}"><strong>${prefix}${esc(bot.name)}</strong></span>`).join("")}</div>` : "";
   const blocker = row.blocker ? `<p class="bv-blocker"><b>${esc(row.blocker.label)}</b> ${esc(row.blocker.detail)}<span>Wat moet er veranderen: ${esc(row.blocker.fix)}</span></p>` : "";
-  const paperbot = row.paperbot ? `<p class="bv-paperbot ${row.paperbot.differs ? "differs" : ""}"><b>Paperbot:</b> ${esc(row.paperbot.label)}${row.paperbot.differs ? " · REGIE en paperbot verschillen" : ""} — ${esc(row.paperbot.text || row.paperbot.reason || "")}</p>` : "";
-  return `<article class="bv-advice-card ${tone}">
-    <header><span class="bv-advice-badge ${tone}">${esc(row.advice)}</span><button type="button" class="bv-symbol sym-link" data-symbol="${esc(row.symbol)}">${esc(row.symbol)}/EUR</button><span class="bv-advice-price">${fmtPrice(row.price)}</span></header>
-    <div class="bv-advice-meta"><span>Advieskracht <b>${row.score}/100</b></span><span>Overeenstemming <b>${row.confidence}%</b></span><span>${esc(row.evidence || "")}</span></div>
-    ${blocker}${row.needs ? `<p class="bv-next">${esc(row.needs)}</p>` : ""}${paperbot}${triggerLine(trigger)}
-    <p class="bv-bot-headline">${esc(row.reason)}</p><p class="bv-bot-summary">${esc(row.summary || "")}</p>
+    const paperbot = row.paperbot ? `<p class="bv-paperbot ${row.paperbot.differs ? "differs" : ""}"><b>Paperbot:</b> ${esc(row.paperbot.label)}${row.paperbot.differs ? " · REGIE en paperbot verschillen" : ""} — ${esc(row.paperbot.text || row.paperbot.reason || "")}</p>` : "";
+  const extra = `${paperbot}${triggerLine(trigger)}
+    <p class="bv-bot-summary">${esc(row.summary || "")}</p>
     ${levelList(row.levels)}
     ${row.pnl !== null && row.pnl !== undefined ? `<p class="bv-note">Open resultaat: <b class="${row.pnl >= 0 ? "positive" : "negative"}">${fmtEur(row.pnl)} (${fmtPct(row.pnlPct, true)})</b></p>` : ""}
     ${people(row.contributors)}${people(row.blockers, "Let op: ")}
-    <p class="bv-advice-note">${esc(row.note || "")}</p></article>`;
+    <p class="bv-advice-note">${esc(row.note || "")}</p>`;
+  const more = moreOpenByDefault()
+    ? `<div class="bv-more-body">${extra}</div>`
+    : `<details class="bv-more"><summary>Meer over ${esc(row.symbol)}/EUR</summary><div class="bv-more-body">${extra}</div></details>`;
+  return `<article class="bv-advice-card ${tone}">
+    <header><span class="bv-advice-badge ${tone}">${esc(row.advice)}</span><button type="button" class="bv-symbol sym-link" data-symbol="${esc(row.symbol)}">${esc(row.symbol)}/EUR</button><span class="bv-advice-price">${fmtPrice(row.price)}</span></header>
+    <div class="bv-advice-meta"><span>Advieskracht <b>${row.score}/100</b></span><span>Overeenstemming <b>${row.confidence}%</b></span><span>${esc(row.evidence || "")}</span></div>
+    ${blocker}${row.needs ? `<p class="bv-next">${esc(row.needs)}</p>` : ""}
+    <p class="bv-bot-headline">${esc(row.reason)}</p>
+    ${more}</article>`;
 }
 
 function scoreCell(cell) {
@@ -311,8 +379,8 @@ function scoreCell(cell) {
 
 function scoreboardTable(rows, horizons) {
   const head = horizons.map((horizon) => `<th>${esc(horizon.label)}</th>`).join("");
-  const body = rows.map((row) => `<tr><td><b>${esc(row.name)}</b>${row.hint ? `<br><small>${esc(row.hint)}</small>` : ""}</td>${horizons.map((horizon) => `<td>${scoreCell(row.horizons?.[horizon.key])}</td>`).join("")}</tr>`).join("");
-  return `<div class="bv-table-scroll"><table class="bv-table bv-score-table"><thead><tr><th>Advies of team</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const body = rows.map((row) => `<tr><td data-label="Advies of team"><b>${esc(row.name)}</b>${row.hint ? `<br><small>${esc(row.hint)}</small>` : ""}</td>${horizons.map((horizon) => `<td data-label="${esc(horizon.label)}">${scoreCell(row.horizons?.[horizon.key])}</td>`).join("")}</tr>`).join("");
+  return `<div class="bv-table-scroll"><table class="bv-table bv-score-table bv-mobile-cards bv-scoreboard-table"><thead><tr><th>Advies of team</th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function scoreboardHtml(board) {
@@ -323,7 +391,7 @@ function scoreboardHtml(board) {
   const recent = (board.recent || []).slice(0, 8);
   const pending = board.pending ? `Nog ${board.pending} ${board.pending === 1 ? "meting" : "metingen"} in afwachting van uitslag. ` : "";
   const levels = (board.levels?.advice || []).filter((row) => row.n > 0);
-  const levelsTable = levels.length ? `<div class="bv-table-scroll"><table class="bv-table bv-score-table"><thead><tr><th>Advies</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels.map((row) => `<tr><td><b>${esc(row.key)}</b></td><td>${row.target}×${row.targetRatePct === null ? "" : ` · ${fmtPct(row.targetRatePct)}%`}</td><td>${row.invalidated}×</td><td>${row.unresolved}×</td><td class="${row.avgTargetNetPct > 0 ? "positive" : row.avgTargetNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgTargetNetPct, true)}</td><td class="${row.avgInvalidatedNetPct > 0 ? "positive" : row.avgInvalidatedNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgInvalidatedNetPct, true)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="bv-empty">Nog geen advies met geldige stop en doel gemeten.</p>';
+  const levelsTable = levels.length ? `<div class="bv-table-scroll"><table class="bv-table bv-score-table bv-mobile-cards bv-levels-table"><thead><tr><th>Advies</th><th>Doel eerst</th><th>Stop eerst</th><th>Open</th><th>Netto bij doel</th><th>Netto bij stop</th></tr></thead><tbody>${levels.map((row) => `<tr><td data-label="Advies"><b>${esc(row.key)}</b></td><td data-label="Doel eerst">${row.target}×${row.targetRatePct === null ? "" : ` · ${fmtPct(row.targetRatePct)}%`}</td><td data-label="Stop eerst">${row.invalidated}×</td><td data-label="Open">${row.unresolved}×</td><td data-label="Netto bij doel" class="${row.avgTargetNetPct > 0 ? "positive" : row.avgTargetNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgTargetNetPct, true)}</td><td data-label="Netto bij stop" class="${row.avgInvalidatedNetPct > 0 ? "positive" : row.avgInvalidatedNetPct < 0 ? "negative" : ""}">${fmtPct(row.avgInvalidatedNetPct, true)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="bv-empty">Nog geen advies met geldige stop en doel gemeten.</p>';
   return `<p class="bv-note">Per advies en per team leggen we de middenprijs van de munt vast en meten daarna de koersbeweging na 15 minuten, 1 uur, 4 uur en 24 uur. “Goed” telt bij koop-, verkoop- en volgadviezen en bij een teamrichting omhoog of omlaag; AANHOUDEN, WACHT en GEBLOKKEERD krijgen alleen een koersuitkomst.</p>
     <div class="bv-grid-two"><div><h4>Adviezen van REGIE</h4>${scoreboardTable(adviceRows, horizons)}</div>
       <div><h4>Teams van ORKEST</h4>${scoreboardTable(teamRows, horizons)}</div></div>
@@ -335,25 +403,25 @@ function scoreboardHtml(board) {
 
 const REGIE_ACTION_LABEL = { buy: "gekocht", sell: "verkocht", hold: "aanhouden" };
 const REGIE_REASON_LABEL = { advies: "VERKOOP-advies", stop: "stop geraakt", doel: "doel bereikt", "72u": "72 uur", "KOOP-advies": "KOOP-advies" };
+const REGIE_SKIP_LABEL = { geen_verse_koers: "geen verse koers", ongeldige_niveaus: "ongeldige niveaus", te_weinig_cash: "te weinig cash" };
 
 function regieHtml(regie) {
   if (!regie) return '<p class="bv-empty">REGIE-proefportefeuille is niet beschikbaar.</p>';
   const positions = Array.isArray(regie.positions) ? regie.positions : regie.position ? [regie.position] : [];
   const paper = regie.benchmark?.paperbot || null;
   const last = regie.lastAction;
-  const row = (name, pnl, roi, extra) => `<tr><td><b>${esc(name)}</b></td><td class="${isNum(pnl) ? pnl > 0 ? "positive" : pnl < 0 ? "negative" : "" : ""}">${fmtEur(pnl)}</td><td>${isNum(roi) ? fmtPct(roi, true) : "—"}</td><td>${esc(extra || "—")}</td></tr>`;
+  const row = (name, pnl, roi, extra) => `<tr><td data-label="Portefeuille"><b>${esc(name)}</b></td><td data-label="Netto" class="${isNum(pnl) ? pnl > 0 ? "positive" : pnl < 0 ? "negative" : "" : ""}">${fmtEur(pnl)}</td><td data-label="Rendement">${isNum(roi) ? fmtPct(roi, true) : "—"}</td><td data-label="Afgeronde trades">${esc(extra || "—")}</td></tr>`;
   return `<p class="bv-note">${esc(regie.rule || "")} Alleen fictief: REGIE oefent met papieren orders in een eigen proefportefeuille. Het officiële papierregister en echte handel blijven ongewijzigd${regie.persistent === false ? ". Zonder blijvende opslag wordt deze proef niet bewaard." : "."}</p>
     <div class="bv-tiles"><div class="bv-tile"><span>Waarde</span><strong>${fmtEur(regie.equity)}</strong><small>start ${fmtEur(regie.initialCash)} · cash ${fmtEur(regie.cash)}</small></div>
       <div class="bv-tile"><span>Netto resultaat</span><strong class="${isNum(regie.netPnl) ? regie.netPnl > 0 ? "positive" : regie.netPnl < 0 ? "negative" : "" : ""}">${fmtEur(regie.netPnl)}</strong><small>${fmtPct(regie.roiPct, true)} rendement</small></div>
       <div class="bv-tile"><span>Afgeronde trades</span><strong>${regie.closedTrades || 0}</strong><small>${regie.wins || 0} winst · ${regie.losses || 0} verlies${isNum(regie.winRatePct) ? ` · ${fmtPct(regie.winRatePct)} treffers` : ""}</small></div>
       <div class="bv-tile"><span>Open posities</span><strong>${positions.length}/${regie.maxPositions || 3}</strong><small>${positions.length ? positions.map((position) => `${position.symbol}/EUR aanhouden`).join(" · ") : "Geen open positie; wacht op een KOOP-advies"}</small></div></div>
     ${positions.length ? `<div class="bv-regie-positions">${positions.map((position) => `<article class="bv-regie-position"><header><b>${esc(position.symbol)}/EUR</b><span class="chip positive">aanhouden</span></header><p>Instap ${fmtPrice(position.entry)} · stop ${fmtPrice(position.stop)} · doel ${fmtPrice(position.target)}</p><small>Inzet ${fmtEur(position.allocation)} · resultaat <b class="${isNum(position.openPnl) ? position.openPnl > 0 ? "positive" : position.openPnl < 0 ? "negative" : "" : ""}">${fmtPct(position.openPnlPct, true)}</b>${isNum(position.expectedMovePct) ? ` · verwacht ${fmtPct(position.expectedMovePct, true)}` : ""}</small></article>`).join("")}</div>` : ""}
-    <div class="bv-table-scroll"><table class="bv-table bv-score-table"><thead><tr><th>Portefeuille</th><th>Netto</th><th>Rendement</th><th>Afgeronde trades</th></tr></thead><tbody>
+    <div class="bv-table-scroll"><table class="bv-table bv-score-table bv-mobile-cards bv-regie-table"><thead><tr><th>Portefeuille</th><th>Netto</th><th>Rendement</th><th>Afgeronde trades</th></tr></thead><tbody>
       ${row("REGIE-proef", regie.netPnl, regie.roiPct, `${regie.closedTrades || 0} trades${isNum(regie.avgNetEur) ? ` · gem. ${fmtEur(regie.avgNetEur)}` : ""}`)}
       ${row("Paperbot", paper?.netPnl ?? null, paper?.roiPct ?? null, paper ? `${paper.closedTrades ?? "—"} trades` : "—")}
       ${row("Contant", 0, 0, "geen trades")}</tbody></table></div>
     ${last ? `<p class="bv-note">Laatste REGIE-actie: <b>${esc(REGIE_ACTION_LABEL[last.type] || last.type)} ${esc(last.symbol)}/EUR</b>${isNum(last.price) ? ` tegen ${fmtPrice(last.price)}` : ""}${last.reason ? ` · ${esc(REGIE_REASON_LABEL[last.reason] || last.reason)}` : ""} · ${esc(fmtShort(last.at))}.</p>` : ""}
-    ${regie.lastSkip ? `<p class="bv-note">Laatste overgeslagen KOOP-advies: ${esc(regie.lastSkip.symbol || "—")}/EUR · ${esc(regie.lastSkip.reason || "")} · ${esc(fmtShort(regie.lastSkip.at))}.</p>` : ""}
     ${(regie.trades || []).length ? `<h4>Laatste REGIE-trades</h4><ul class="bv-history">${regie.trades.slice(0, 8).map((trade) => `<li><time>${esc(fmtShort(trade.closedAt))}</time><b>${esc(trade.symbol)}/EUR</b><span>${fmtPrice(trade.entry)} → ${fmtPrice(trade.exit)} · ${esc(REGIE_REASON_LABEL[trade.reason] || trade.reason)}</span><small class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEur(trade.net)}</small></li>`).join("")}</ul>` : ""}`;
 }
 
@@ -389,6 +457,21 @@ function regieAccountHtml(data) {
     : provenCount > 0
       ? `De bewezen staat van dienst weegt mee in het REGIE-advies${weighted?.horizon ? ` (${String(weighted.horizon)})` : ""}.`
       : "Nog geen bewezen staat van dienst; alle stemmen wegen gelijk en de score wordt niet aangepast.";
+  const held = positions.map((position) => String(position?.symbol || "").toUpperCase()).filter(Boolean);
+  const sellRows = Array.isArray(advice.sellAdvices) ? advice.sellAdvices : [];
+  const sellingNow = sellRows
+    .filter((row) => row?.advice === "VERKOOP" && held.includes(String(row.symbol || "").toUpperCase()))
+    .map((row) => String(row.symbol || "").toUpperCase());
+  const roomState = free > 0
+    ? `REGIE heeft ${free} van ${maxPositions} ${free === 1 ? "positie" : "posities"} vrij.`
+    : sellingNow.length
+      ? `REGIE is vol (${used}/${maxPositions}) en verkoopt ${sellingNow.map((symbol) => `${symbol}/EUR`).join(", ")} bij het huidige VERKOOP-advies; daarna is er weer ruimte.`
+      : `REGIE is vol (${used}/${maxPositions}). Een nieuwe koop wacht tot er een VERKOOP-advies komt voor ${held.length ? held.map((symbol) => `${symbol}/EUR`).join(", ") : "een open positie"} (of tot stop, doel of 72 uur).`;
+  const proofState = provenCount > 0
+    ? `${provenCount} van ${speakerCount} stemmende ${speakerCount === 1 ? "bot is" : "bots zijn"} bewezen; alleen bewezen bots wegen zwaarder dan 1×.`
+    : "Nog geen bewezen bots: alle stemmen wegen gelijk.";
+  const scoreState = learning && adjust !== 0 ? ` De score wordt met ${adjust > 0 ? "+" : ""}${adjust} punten aangepast.` : "";
+  const summaryLine = `${roomState} ${proofState}${scoreState}`;
   const weightedBlock = weighted
     ? `<p class="bv-account-lead"><strong>${esc(weighted.title || "Gewogen oordeel")}</strong><small>${provenCount} bewezen van ${speakerCount} stemmende bots</small></p>
       <p class="bv-note">${esc(weighted.summary || "")}</p>
@@ -398,17 +481,20 @@ function regieAccountHtml(data) {
   const accountBlock = regie
     ? `<div class="bv-account-count"><strong>${used}/${maxPositions}</strong><span>${free === 1 ? "1 positie vrij" : `${free} posities vrij`}</span></div>
       <div class="bv-bar-track" role="img" aria-label="${used} van ${maxPositions} REGIE-posities gebruikt"><i class="bv-bar-fill" style="width:${usedPct.toFixed(1)}%;background:#f472b6"></i></div>
-      <p class="bv-note">${free > 0 ? `REGIE heeft nog ${free} van ${maxPositions} posities vrij voor een KOOP-advies.` : `REGIE gebruikt het maximum van ${maxPositions} posities; nieuwe KOOP-adviezen wachten.`}</p>
+      <p class="bv-note">${free > 0 ? `REGIE heeft nog ${free} van ${maxPositions} posities vrij voor een KOOP-advies.` : roomState}</p>
       <p class="bv-note">${risk.paperbotPositionOnlyVeto ? "RISK blokkeert alleen de paperbot (maximale positie); de REGIE-proef houdt eigen ruimte." : "De REGIE-proef heeft een eigen portefeuille en eigen ruimte, naast de ene positie van de paperbot."}</p>
-      <p class="bv-note">${positions.length ? `Open in REGIE: ${positions.map((position) => `${esc(position?.symbol || "?")}/EUR`).join(", ")}.` : "Geen open REGIE-posities; wacht op een KOOP-advies."}</p>`
+      <p class="bv-note">${positions.length ? `Open in REGIE: ${positions.map((position) => `${esc(position?.symbol || "?")}/EUR`).join(", ")}.` : "Geen open REGIE-posities; wacht op een KOOP-advies."}</p>
+      ${regie.lastSkip ? `<p class="bv-note">Laatste overgeslagen KOOP-advies: ${esc(regie.lastSkip.symbol || "—")}/EUR · ${esc(REGIE_SKIP_LABEL[regie.lastSkip.reason] || regie.lastSkip.reason || "")} · ${esc(fmtShort(regie.lastSkip.at))}.</p>` : ""}`
     : '<p class="bv-empty">REGIE-proefportefeuille is niet beschikbaar.</p>';
   return `<section class="bv-card bv-regie-account-card" id="regie-account" aria-label="Gewogen staat van dienst en eigen positieruimte">
     <h3>Gewogen staat van dienst en eigen positieruimte</h3>
+    ${regie ? `<p class="bv-account-summary" id="regie-account-summary">${esc(summaryLine)}</p>` : ""}
     <div class="bv-regie-account">
       <article class="bv-account-panel" id="regie-learning-summary">
         <h4>Gewogen staat van dienst</h4>
         ${weightedBlock}
         <p class="bv-account-result">${esc(learningLine)}</p>
+        <details class="desk-explainer"><summary>Wat betekent “bewezen”?</summary><p>Een bot heet bewezen als hij op deze termijn minimaal 20 gevallen heeft en de onderkant van zijn 95%-band boven kans ligt. Alleen zo'n bot weegt zwaarder dan 1× in het gewogen oordeel.</p></details>
         ${weighted?.fairness?.note ? `<small class="bv-account-note">${esc(weighted.fairness.note)}</small>` : ""}
       </article>
       <article class="bv-account-panel" id="regie-position-room">
@@ -430,7 +516,15 @@ function renderAdvice(data) {
   const triggers = data.priceTriggers?.items || [];
   const triggerFor = (row) => triggers.find((item) => item.origin === "regie" && item.symbol === row.symbol && item.side === row.side) || null;
   const paperTriggers = triggers.filter((item) => item.origin === "paperbot");
-  target.innerHTML = `<section class="bv-hero"><p class="eyebrow">HANDELSADVIES · REGIE</p><h2>Koop- en verkoopadvies uit alle bots</h2>
+  target.innerHTML = `<nav class="bv-jumpnav" aria-label="Spring naar onderdeel">
+      <a href="#regie-account">Staat van dienst</a>
+      <a href="#advice-scoreboard">Scorebord</a>
+      <a href="#advice-regie-portfolio">Portefeuille</a>
+      <a href="#advice-trade-cards">Koop en verkoop</a>
+      <a href="#advice-inputs">Invoer</a>
+      <a href="#advice-next">Extra kaarten</a>
+    </nav>
+    <section class="bv-hero"><p class="eyebrow">HANDELSADVIES · REGIE</p><h2>Koop- en verkoopadvies uit alle bots</h2>
     <div class="bv-coordinator"><div class="bv-bot-head">${orb(advisor.color)}<div><h3>${esc(advisor.name)} <span class="chip">${esc(advisor.role)}</span></h3>
       <p class="bv-bot-character">${esc(advisor.character)}</p></div><span class="bv-status ${toneClass(advisor.tone)}">${esc(advisor.status)} · ${esc(advice.verdict)}</span></div>
       <p class="bv-bot-headline">${esc(advice.headline)}</p><p class="bv-bot-summary">${esc(advice.summary)}</p>
@@ -444,13 +538,13 @@ function renderAdvice(data) {
     <section class="bv-grid-two"><article class="bv-card"><h3>Advieskracht in de tijd</h3>${historyChart(history)}
       <p class="bv-note">Elk punt is een vastgelegd advies met de advieskracht (0–100). Groen = koop, rood = verkoop, amber = geblokkeerd, blauw = wachten of kans.${advice.historyUpdatedAt ? ` Bijgewerkt ${esc(fmtShort(advice.historyUpdatedAt))}.` : ""}</p></article>
       <article class="bv-card"><h3>Laatste adviezen</h3>${history.length ? `<ul class="bv-history">${history.slice(-12).reverse().map((point) => `<li><time>${esc(fmtShort(point.at))}</time><b>${esc(point.verdict)}</b>${point.symbol ? `<span>${esc(point.symbol)}/EUR</span>` : ""}<small>score ${point.score ?? "—"} · ${point.confidence ?? "—"}%</small></li>`).join("")}</ul>` : '<p class="bv-empty">Nog geen adviezen vastgelegd.</p>'}</article></section>
-    <section class="bv-card"><h3>Scorebord · koers na het advies</h3>${scoreboardHtml(data.scoreboard)}</section>
-    <section class="bv-card"><h3>REGIE-proefportefeuille · koopt, houdt aan en verkoopt</h3>${regieHtml(data.regiePortfolio)}</section>
-    <section class="bv-grid-two"><article class="bv-card"><h3>Koopadviezen</h3>${buys.length ? buys.map((row) => adviceCard(row, triggerFor(row))).join("") : '<p class="bv-empty">Geen koopadvies nu.</p>'}</article>
+    <section class="bv-card" id="advice-scoreboard"><h3>Scorebord · koers na het advies</h3>${scoreboardHtml(data.scoreboard)}</section>
+    <section class="bv-card" id="advice-regie-portfolio"><h3>REGIE-proefportefeuille · koopt, houdt aan en verkoopt</h3>${regieHtml(data.regiePortfolio)}</section>
+    <section class="bv-grid-two" id="advice-trade-cards"><article class="bv-card"><h3>Koopadviezen</h3>${buys.length ? buys.map((row) => adviceCard(row, triggerFor(row))).join("") : '<p class="bv-empty">Geen koopadvies nu.</p>'}</article>
       <article class="bv-card"><h3>Verkoopadviezen</h3>${sells.length ? sells.map((row) => adviceCard(row, triggerFor(row))).join("") : `<p class="bv-empty">${esc(advice.sellNote || "Geen verkoopadvies nu.")}</p>`}
         ${sells.length ? `<p class="bv-note">${esc(advice.sellNote)}</p>` : ""}</article></section>
     ${paperTriggers.length ? `<section class="bv-card"><h3>Papieren voorwaardelijke orders van de paperbot</h3><ul class="bv-history">${paperTriggers.map((item) => `<li><b>${esc(item.symbol)}/EUR</b><span>${esc(item.triggerText)}</span><small>${esc(TRIGGER_STATUS[item.status] || item.status || "")}${isNum(item.distancePct) ? ` · afstand ${fmtPct(Math.abs(item.distancePct))}` : ""}${item.near ? " · NADERT" : ""}</small></li>`).join("")}</ul><p class="bv-note">Deze papieren voorwaardelijke orders staan in het fictieve register; er wordt niets op de beurs geplaatst.</p></section>` : ""}
-    <section class="bv-card"><h3>Invoer van de tien bots</h3><p class="bv-note">${esc(advice.inputsNote)}</p>
+    <section class="bv-card" id="advice-inputs"><h3>Invoer van de tien bots</h3><p class="bv-note">${esc(advice.inputsNote)}</p>
       <div class="bv-table-scroll"><table class="bv-table bv-mobile-cards bv-inputs-table"><thead><tr><th>Bot</th><th>Bijdrage</th><th>Status</th><th>Oordeel</th><th>Munt</th><th>Gezondheid</th><th>Wat de bot ziet</th></tr></thead><tbody>
         ${(advice.inputs || []).map((row) => `<tr><td data-label="Bot"><b style="color:${esc(row.color)}">${esc(row.name)}</b><br><small>${esc(row.role)}</small></td><td data-label="Bijdrage">${esc(row.contribution)}</td><td data-label="Status">${esc(row.status)}</td><td data-label="Oordeel">${esc(row.verdict)}</td><td data-label="Munt">${row.symbol ? `${esc(row.symbol)}/EUR` : "—"}</td><td data-label="Gezondheid">${row.health ? `${healthBadge(row.health)}${(row.health.issues || []).length ? `<br><small>${esc(row.health.issues.map((issue) => issue.text).join(" "))}</small>` : ""}` : "—"}</td><td class="bv-wrap bv-mobile-wide" data-label="Wat de bot ziet">${esc(row.headline)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }

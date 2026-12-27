@@ -5,6 +5,7 @@ const pct = new Intl.NumberFormat("nl-NL", { signDisplay: "always", maximumFract
 const EXECUTION_COST_RATE = 0.0025;
 let latestLedger = null;
 let latestMarket = null;
+let priceChartGeom = null, priceChartPick = null, equityChartGeom = null, equityChartPick = null;
 let coingeckoDemoConfigured = false;
 let liveLogLoadedAt = 0;
 
@@ -72,7 +73,10 @@ function renderPriceChart(market, ledger) {
     return `<path stroke="${buy ? '#4fea9a' : '#ff6b6b'}" d="M${x} ${y}V${labelY - (buy ? 13 : -3)}"/><rect fill="${buy ? '#2bbf6d' : '#d84646'}" x="${x - 20}" y="${labelY - 14}" width="40" height="18" rx="4"/><text fill="#07100d" font-size="10" font-weight="800" text-anchor="middle" x="${x}" y="${labelY - 1}">${buy ? "BUY" : "SELL"}</text>`;
   }).join("");
   const current = quote ? `<path class="chart-price" d="M${left} ${scale.y(quote.bid)}H${width - right}"/><text class="chart-axis" x="${width - right}" y="${scale.y(quote.bid) - 6}" text-anchor="end">Nu ${euro.format(quote.bid)}</text>` : "";
-  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="${escapeHtml(chart.symbol)} koerskaarsen met fictieve koop- en verkoopmarkers"><title>${escapeHtml(chart.symbol)} · 1 uur koerskaarsen</title>${grid}${current}${bars}${markers}<text class="chart-axis" x="${left}" y="${height - 10}">${new Date(candles[0].timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short" })}</text><text class="chart-axis" x="${width - right}" y="${height - 10}" text-anchor="end">${new Date(candles.at(-1).timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short", hour: "2-digit" })}</text></svg>`;
+  const pickIdx = priceChartPick?.symbol === chart.symbol ? candles.findIndex(candle => candle.timestamp === priceChartPick.at) : -1;
+  const pickLine = pickIdx >= 0 ? `<line class="chart-pick" x1="${left + (pickIdx + .5) * (plotWidth / candles.length)}" x2="${left + (pickIdx + .5) * (plotWidth / candles.length)}" y1="${top}" y2="${height - bottom}"/>` : "";
+  priceChartGeom = { candles, left, plotWidth, width, symbol: chart.symbol };
+  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="${escapeHtml(chart.symbol)} koerskaarsen met fictieve koop- en verkoopmarkers"><title>${escapeHtml(chart.symbol)} · 1 uur koerskaarsen</title>${grid}${current}${pickLine}${bars}${markers}<text class="chart-axis" x="${left}" y="${height - 10}">${new Date(candles[0].timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short" })}</text><text class="chart-axis" x="${width - right}" y="${height - 10}" text-anchor="end">${new Date(candles.at(-1).timestamp).toLocaleString("nl-NL", { day: "2-digit", month: "short", hour: "2-digit" })}</text></svg>`;
 }
 
 function renderEquityChart(market, ledger) {
@@ -86,7 +90,52 @@ function renderEquityChart(market, ledger) {
   const scale = chartScale(points.map(point => point.value), top, plotHeight);
   const path = points.map((point, index) => `${index ? "L" : "M"}${left + index * (plotWidth / Math.max(1, points.length - 1))} ${scale.y(point.value)}`).join(" ");
   const labels = [scale.low, (scale.low + scale.high) / 2, scale.high].map(value => `<text class="chart-axis" x="4" y="${scale.y(value) + 4}">${euro.format(value)}</text>`).join("");
-  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="Vermogenscurve van fictieve handel"><title>Vermogenscurve</title><path class="chart-grid" d="M${left} ${top}V${height - bottom}H${width - right}"/>${labels}<path class="chart-equity" d="${path}"/><circle fill="#4fea9a" cx="${left + plotWidth}" cy="${scale.y(points.at(-1).value)}" r="5"/><text class="chart-axis" x="${width - right}" y="${height - 9}" text-anchor="end">${euro.format(points.at(-1).value)}</text></svg>`;
+  const eqX = pointIndex => left + pointIndex * (plotWidth / Math.max(1, points.length - 1));
+  const pickIdx = Number.isInteger(equityChartPick?.index) && equityChartPick.index < points.length ? equityChartPick.index : -1;
+  const pickMark = pickIdx >= 0 ? `<line class="chart-pick" x1="${eqX(pickIdx)}" x2="${eqX(pickIdx)}" y1="${top}" y2="${height - bottom}"/><circle fill="#4fea9a" cx="${eqX(pickIdx)}" cy="${scale.y(points[pickIdx].value)}" r="5"/>` : "";
+  equityChartGeom = { points, left, plotWidth, width };
+  target.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="Vermogenscurve van fictieve handel"><title>Vermogenscurve</title><path class="chart-grid" d="M${left} ${top}V${height - bottom}H${width - right}"/>${labels}<path class="chart-equity" d="${path}"/>${pickMark}<circle fill="#4fea9a" cx="${left + plotWidth}" cy="${scale.y(points.at(-1).value)}" r="5"/><text class="chart-axis" x="${width - right}" y="${height - 9}" text-anchor="end">${euro.format(points.at(-1).value)}</text></svg>`;
+}
+
+function renderPriceReadout() {
+  const target = document.querySelector("#price-chart-readout");
+  if (!target) return;
+  const candle = priceChartPick && priceChartGeom?.symbol === priceChartPick.symbol ? priceChartGeom.candles.find(item => item.timestamp === priceChartPick.at) : null;
+  if (!candle) { target.textContent = "Tik op de grafiek om een candle te lezen."; return; }
+  const clock = new Date(candle.timestamp).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  target.textContent = `${clock} · open ${euro.format(candle.open)} · hoog ${euro.format(candle.high)} · laag ${euro.format(candle.low)} · slot ${euro.format(candle.close)}`;
+}
+
+function renderEquityReadout() {
+  const target = document.querySelector("#equity-chart-readout");
+  if (!target) return;
+  const point = Number.isInteger(equityChartPick?.index) ? equityChartGeom?.points[equityChartPick.index] : null;
+  if (!point) { target.textContent = "Tik op de grafiek om een punt te lezen."; return; }
+  target.textContent = `${dateTime(point.at)} · fictief vermogen ${euro.format(point.value)}`;
+}
+
+function pickLegacyPriceChart(clientX) {
+  const geom = priceChartGeom, svg = document.querySelector("#price-chart svg");
+  if (!geom || !geom.candles.length || !svg || !latestMarket || !latestLedger) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const x = ((clientX - rect.left) / rect.width) * geom.width;
+  const index = Math.max(0, Math.min(geom.candles.length - 1, Math.floor((x - geom.left) / (geom.plotWidth / geom.candles.length))));
+  priceChartPick = { symbol: geom.symbol, at: geom.candles[index].timestamp };
+  renderPriceChart(latestMarket, latestLedger);
+  renderPriceReadout();
+}
+
+function pickLegacyEquityChart(clientX) {
+  const geom = equityChartGeom, svg = document.querySelector("#equity-chart svg");
+  if (!geom || geom.points.length < 2 || !svg || !latestMarket || !latestLedger) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const x = ((clientX - rect.left) / rect.width) * geom.width;
+  const index = Math.max(0, Math.min(geom.points.length - 1, Math.round(((x - geom.left) / geom.plotWidth) * (geom.points.length - 1))));
+  equityChartPick = { index };
+  renderEquityChart(latestMarket, latestLedger);
+  renderEquityReadout();
 }
 
 function renderTradingMonitor(market, ledger) {
@@ -103,8 +152,11 @@ function renderTradingMonitor(market, ledger) {
   document.querySelector("#paper-trade-status").textContent = position ? "Fictief gekocht" : pending ? "Koopzone actief" : ledger.reviewedAt ? "Proef afgerond" : "Wachten";
   document.querySelector("#paper-trade-detail").textContent = position ? `${position.symbol} · doel ${euro.format(position.target)}` : pending ? `${pending.symbol} · wacht op instap` : "Alleen bevestigde signalen";
   document.querySelector("#paper-activity").textContent = market.chart?.candles?.length ? `${market.chart.symbol} · gesloten ${market.chart.interval}-kaarsen` : "Koersgrafiek niet beschikbaar";
+  latestLedger = ledger;
   renderPriceChart(market, ledger);
   renderEquityChart(market, ledger);
+  renderPriceReadout();
+  renderEquityReadout();
 }
 
 document.querySelector('#export-ledger').addEventListener('click', async () => {
@@ -457,6 +509,8 @@ async function load() {
   }
 }
 
+document.querySelector("#price-chart")?.addEventListener("click", event => pickLegacyPriceChart(event.clientX));
+document.querySelector("#equity-chart")?.addEventListener("click", event => pickLegacyEquityChart(event.clientX));
 document.querySelector("#refresh").addEventListener("click", load);
 document.querySelector("#mode-paper").addEventListener("click", () => setMode("paper"));
 document.querySelector("#mode-live").addEventListener("click", () => setMode("live"));
@@ -494,13 +548,13 @@ function renderHistory(ledger) {
     ' · ' + (ledger.position ? '1 open fictieve positie' : 'geen open fictieve positie');
   const trades = historyTrades(events);
   document.querySelector('#trade-rows').innerHTML = trades.length ? trades.slice().reverse().map(t =>
-    '<tr><td>' + escapeHtml(t.symbol) + '</td><td>' + dateTime(t.openedAt) + '</td><td>' + dateTime(t.closedAt) +
-    '</td><td>' + (Number.isFinite(t.units) ? t.units.toLocaleString('nl-NL', {maximumFractionDigits: 8}) : '—') +
-    '</td><td>' + amount(t.entry) + '</td><td>' + amount(t.exit) + '</td><td class="' +
+    '<tr><td data-label="Munt">' + escapeHtml(t.symbol) + '</td><td data-label="Ingekocht">' + dateTime(t.openedAt) + '</td><td data-label="Verkocht">' + dateTime(t.closedAt) +
+    '</td><td data-label="Aantal">' + (Number.isFinite(t.units) ? t.units.toLocaleString('nl-NL', {maximumFractionDigits: 8}) : '—') +
+    '</td><td data-label="Koopkoers">' + amount(t.entry) + '</td><td data-label="Verkoopkoers">' + amount(t.exit) + '</td><td data-label="Netto winst/verlies" class="' +
     (t.net > 0 ? 'positive' : t.net < 0 ? 'negative' : '') + '">' +
-    (t.closedAt ? amount(t.net) : 'Nog niet gerealiseerd') + '</td><td>' +
+    (t.closedAt ? amount(t.net) : 'Nog niet gerealiseerd') + '</td><td data-label="Status / reden">' +
     escapeHtml(t.closedAt ? (reasons[t.reason] || t.reason || 'Verkocht') : 'Open · fictief') + '</td></tr>'
-  ).join('') : '<tr><td colspan="8">Nog geen fictieve aankopen of verkopen geregistreerd.</td></tr>';
+  ).join('') : '<tr><td data-label="Munt" colspan="8">Nog geen fictieve aankopen of verkopen geregistreerd.</td></tr>';
   const labels = {'sources-updated':'Bronnenuitbreiding geactiveerd', 'trial-started':'Proef gestart', published:'Koopzone gepubliceerd (nog geen aankoop)',
     opened:'Fictief ingekocht', closed:'Fictief verkocht', expired:'Koopzone verlopen',
     invalidated:'Koopzone ongeldig geworden', 'trial-finished':'Proef gepauzeerd voor beoordeling'};

@@ -67,16 +67,20 @@ test('an untrusted fallback call keeps the compact cadence between two trusted m
     assert.equal(trustedCadence.streak, 6);
     assert.ok(trustedCadence.lastAt >= now - 1000);
 
+    const ledgerBeforeFallback = db.get(STATE_KEY);
     const fallback = await runFallback();
     await done();
     assert.equal(fallback.code, 200);
     assert.equal(fallback.body.trusted, false);
     assert.equal(fallback.body.skipped, true);
+    assert.equal(fallback.body.lightFallback, true);
     const afterFallback = decodeStoredJson(db.get(schedulerKey));
     assert.equal(afterFallback.cadence.lastAt, trustedCadence.lastAt, 'fallback does not restore the older ledger cadence');
     assert.equal(afterFallback.cadence.streak, 6);
     assert.equal(afterFallback.cadence.ready, true);
-    assert.equal(decodeStoredJson(db.get(STATE_KEY)).cadence.lastAt, trustedCadence.lastAt);
+    assert.equal(db.get(STATE_KEY), ledgerBeforeFallback, 'a light fallback does not rewrite the full ledger');
+    const merged = await loadState(() => { throw Error('missing'); });
+    assert.equal(merged.cadence.lastAt, trustedCadence.lastAt, 'readers still see the live cadence');
 
     const second = await run();
     await done();

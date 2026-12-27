@@ -4,6 +4,8 @@ import { createConnection } from 'node:net';
 export function redisTestCommand(parts) {
   const port = Number(process.env.REDIS_TEST_PORT);
   if (!Number.isInteger(port) || port < 1) throw Error('test_redis_not_configured');
+  const database = Number(process.env.REDIS_TEST_DB ?? 15);
+  if (!Number.isInteger(database) || database < 0 || database > 15) throw Error('test_redis_database_invalid');
   const encode = args => '*' + args.length + '\r\n' + args.map(x=>{
     const s=String(x);return '$'+Buffer.byteLength(s)+'\r\n'+s+'\r\n';
   }).join('');
@@ -20,7 +22,7 @@ export function redisTestCommand(parts) {
     const socket=createConnection({host:'127.0.0.1',port});let buffer=Buffer.alloc(0), selected=false;
     socket.setTimeout(5000,()=>socket.destroy(Error('redis_test_timeout')));
     socket.on('error',reject);
-    socket.on('connect',()=>socket.write(encode(['SELECT',15])+encode(parts)));
+    socket.on('connect',()=>socket.write(encode(['SELECT',database])+encode(parts)));
     socket.on('data',chunk=>{
       buffer=Buffer.concat([buffer,chunk]);
       for(;;){let result;try{result=parse(buffer);}catch(e){socket.destroy();reject(e);return;}if(!result)return;

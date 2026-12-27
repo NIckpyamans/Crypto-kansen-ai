@@ -236,7 +236,7 @@ test("the cron scan stores the coin dossiers in the paper register", async () =>
     const { code, body } = await run();
     assert.equal(code, 200);
     assert.equal(body.mode, "paper");
-    const saved = decodeStoredJson(db.get(STATE_KEY));
+    const saved = { ...decodeStoredJson(db.get(STATE_KEY)), ...(db.get(STATE_KEY + ':cold') ? decodeStoredJson(db.get(STATE_KEY + ':cold')) : {}) };
     assert.equal(saved.coinDossiers.version, 1);
     assert.ok(saved.coinDossiers.items.BTC, "BTC dossier is saved even without complete candles");
     assert.equal(saved.coinDossiers.items.BTC.verdict, "geen-data");

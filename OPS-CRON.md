@@ -33,6 +33,13 @@ Het gratis cron-job.org-account ondersteunt eenmaal per minuut en toont de laats
 
 Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en werkelijke tijd, vertraging), niet als permanent register: maximaal de laatste 50. Haal die geschiedenis niet elke minuut op. Het duurzame handelsregister staat in Redis; lees de beveiligde paper-review alleen op aanvraag of eenmaal daags. Na een herstart verifieer zes opeenvolgende minuutaanroepen, verse context en minstens één daadwerkelijke vijfminutenscan voordat de proef als operationeel wordt aangeduid. Geen fictieve trade wordt achteraf toegevoegd.
 
+## Opslag- en budgetverbeteringen (26 december 2026)
+
+- **Gesplitst register:** de actieve papierkern staat in `paper-state:v2`; optionele analyses, oude gebeurtenissen en vorige proeven staan begrensd in `paper-state:v2:cold`. Alleen de kern wordt iedere scan gelezen en geschreven.
+- **Compacte context:** scans lezen `sources:v1:context-compact` in dezelfde MGET als de kern; volledige context en nieuws blijven voor uurverversing, review en desk.
+- **Rollend budget en onderdelen:** naast de daglimieten geldt een hard rollend 31-dagenplafond van 8,37 GB en een eigen bytesplafond per onderdeel, zodat een grote analyse nooit de papierkern of positiebewaking blokkeert. Zie `docs/BANDWIDTH_POLICY.md`.
+- **Minder vaste kosten:** analyses en koude laag lopen iedere vijftien minuten; de minuutheartbeat gebruikt een gecombineerde Lua-aanroep met een eenmalig geladen script; de uurlijkse GitHub-fallback is licht zolang de vertrouwde planner recent is. Grote waarden gebruiken gzip-niveau 9 en begrensde retentie.
+
 ## Uitstapbevestiging, spaarmodus en reservekopie
 
 - **Stop en doel bevestigen:** een minuuttrigger voor stop of doel closeert pas na een bevestigende Kraken-koers of na een tweede opeenvolgende Bitvavo-meting. De eerste meting staat als `confirming` in `minuteWatch` en in de compacte watch; de bevestiging verdwijnt bij herstel van de koers. De volledige vijfminutenscan blijft de paper- en REGIE-positie sluiten.

@@ -1,6 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
-import { SCAN_INTERVAL_MS, adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
+import { SCAN_INTERVAL_MS, PLANNER_STALE_MS, schedulerDay, adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
 import { advancePaperTrial } from "../lib/engine.js";
 import { blockerOutcomeCandleSymbols, fetchBlockerOutcomeCandles } from "../lib/blocker-outcomes.js";
 import { syncLive, liveCaps, stopLive } from "../lib/live.js";
@@ -29,7 +29,7 @@ import { normalizeOrderDrills, runOrderDrills } from "../lib/order-drills.js";
 import { updatePromotionPlan } from "../lib/trial-promotion-plan.js";
 import { applyExecutionBrake } from "../lib/live-execution-report.js";
 import { isTrustedScheduler, requirePaperCheck } from "../lib/security.js";
-import { beginPaperCycle, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, readSchedulerSnapshot, readSource, readSources, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes, writeSource } from "../lib/store.js";
+import { beginPaperCycle, beginSchedulerMinute, beginSchedulerTick, commitPaperCycle, commitSchedulerTick, mergeSchedulerSnapshot, mergePaperState, readPaperColdState, readSchedulerSnapshot, readSource, readSources, schedulerSnapshotFor, storeAvailable, releasePaperLock, stopOkFor, storedPayloadBytes, writeSource, ANALYSIS_INTERVAL_MS } from "../lib/store.js";
 import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
 import { regieWatchFor, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { buildBackup, verifyBackup } from "../lib/backup.js";
@@ -79,8 +79,26 @@ export default async function handler(request, response) {
     let minuteWatch = null;
     let sparse = false;
     if (schedulerRequest) {
-      const tick = await beginSchedulerTick(now);
+      const idleMinuteCheck = { at: now, symbols: [], checked: 0, status: 'idle', trigger: null, symbol: null,
+        bid: null, ask: null, quoteAgeMs: null, reason: null };
+      const tick = trustedScheduler
+        ? await beginSchedulerMinute(now, { day: schedulerDay(now), idleMinuteCheck })
+        : await beginSchedulerTick(now);
       if (!tick) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
+      if (tick.done) {
+        const doneSnapshot = tick.snapshot || {};
+        const cadence = doneSnapshot.cadence || null;
+        const awaitingScheduler = Boolean(doneSnapshot.awaitingScheduler);
+        const budget = paperBudgetStatus(tick.budget, now);
+        if (trustedScheduler && cadence?.alert?.at === now) console.warn('paper_scheduler_alert', JSON.stringify(cadence.alert));
+        if (trustedScheduler && budget?.nearLimit) console.warn('paper_budget_warning', JSON.stringify(budget));
+        return response.status(200).json({ executionOk: true,
+          status: doneSnapshot.lastCheckOk === false ? 'degraded' : 'healthy', mode: 'paper',
+          trusted: trustedScheduler, liveTrading: false, tradingMode: 'paper', skipped: true,
+          contextRefresh: { status: 'deferred_to_scan' }, cadence, awaitingScheduler,
+          dataHealthy: doneSnapshot.lastCheckOk ?? null, budget,
+          minuteCheck: doneSnapshot.minuteCheck || idleMinuteCheck, stopOk: doneSnapshot.stopOk ?? null });
+      }
       lock = tick.token;
       snapshot = tick.snapshot;
       tickBudget = tick.budget;
@@ -126,38 +144,80 @@ export default async function handler(request, response) {
       cycle = await beginPaperCycle(now, { lockToken: lock });
       if (!cycle) { await releasePaperLock(lock).catch(() => {}); lock = null; return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null}); }
     } else {
+      // De uurlijkse GitHub-fallback is alleen een volledige scan als de
+      // vertrouwde minuutplanner ontbreekt. Zolang die recent draait, leest
+      // de fallback alleen de compacte status en verbruikt geen volledige
+      // registercyclus.
+      if (!trustedScheduler) {
+        let recent = null;
+        try { recent = await readSchedulerSnapshot({ lane: 'dashboard' }); }
+        catch { recent = null; }
+        const lastHeartbeat = Number(recent?.cadence?.lastAt);
+        if (recent && Number.isFinite(lastHeartbeat) && now - lastHeartbeat <= PLANNER_STALE_MS) {
+          return response.status(200).json({ executionOk: true, status: recent.lastCheckOk === false ? 'degraded' : 'healthy',
+            ok: recent.lastCheckOk !== false, mode: 'paper', trusted: false, liveTrading: false, tradingMode: 'paper',
+            skipped: true, dataHealthy: recent.lastCheckOk ?? null, at: new Date(now).toISOString(),
+            cadence: recent.cadence, awaitingScheduler: Boolean(recent.awaitingScheduler),
+            contextRefresh: { status: 'deferred_to_trusted_scheduler' }, budget: null,
+            minuteCheck: recent.minuteCheck || null, stopOk: recent.stopOk ?? null, lightFallback: true });
+        }
+      }
       cycle = await beginPaperCycle(now);
       if (!cycle) return response.status(200).json({mode:'paper',trusted:trustedScheduler,liveTrading:false,skipped:true,status:'busy',dataHealthy:null});
       lock = cycle.token;
       snapshot = await readSchedulerSnapshot();
     }
     if (snapshot?.cadence) cycle.state = mergeSchedulerSnapshot(cycle.state, snapshot);
-    const state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
+    let state = heartbeat(adoptBudget(extendCurrentTrial(continuePaper(cycle.state, now), now), now), now, trustedScheduler);
     state.ruleVersions = updateRuleVersions(state.ruleVersions, now).ruleVersions;
     if (trustedScheduler && state.cadence?.alert?.at === now) console.warn('paper_scheduler_alert',JSON.stringify(state.cadence.alert));
+    // Optionele analyses en koude historie worden niet bij iedere scan geladen.
+    // Iedere vijftien minuten lezen we de koude laag, werken we de analyses bij
+    // en slaan we die apart op. De officiële papierkern loopt elke scan door.
+    const analysisDue = !sparse && (!Number.isFinite(state.analysisAt) || now - state.analysisAt >= ANALYSIS_INTERVAL_MS);
+    let runAnalysis = analysisDue;
+    if (analysisDue && !cycle.coldLoaded) {
+      try {
+        const { cold } = await readPaperColdState({ component: 'analysis' });
+        if (cold) {
+          state = mergePaperState(state, cold);
+          cycle.coldLoaded = true;
+        }
+      } catch (error) {
+        if (!error?.budget?.reason) throw error;
+        runAnalysis = false;
+      }
+    }
     if (!minuteTrigger && !scanDue(state, now)) {
       state.storageBudget = cycle.budget;
       await commitPaperCycle(state, cycle, { schedulerSnapshot: schedulerSnapshotFor(state, now, { minuteCheck }) }); lock = null;
       const contextRefresh = {status:'deferred_to_scan'};
       return response.status(200).json({ executionOk: true, status: state.lastCheck?.ok ? 'healthy' : 'degraded', mode: 'paper', trusted: trustedScheduler, liveTrading: false, health: state.lastCheck, skipped: true, contextRefresh, cadence: state.cadence, awaitingScheduler: state.awaitingScheduler, dataHealthy: state.lastCheck?.ok, budget: paperBudgetStatus(cycle.budget, now), minuteCheck, stopOk: stopOkFor(state) });
     }
-    const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol;
-    const shadowSymbols = shadowTrackedSymbols(state.shadowPortfolios);
-    const trialSymbols = [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial), ...scaleOutTrialTrackedSymbols(state.scaleOutTrial)];
+    const analysisTrack = state.analysisTrack || {};
+    const shadowSymbol = state.research?.episodes?.findLast(e=>e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol ?? analysisTrack.shadowSymbol ?? null;
+    const shadowSymbols = state.shadowPortfolios ? shadowTrackedSymbols(state.shadowPortfolios)
+      : (Array.isArray(analysisTrack.shadowSymbols) ? analysisTrack.shadowSymbols : []);
+    const trialSymbols = state.limitOrderTrial || state.multiPositionTrial || state.scaleOutTrial
+      ? [...limitTrialTrackedSymbols(state.limitOrderTrial), ...multiTrialTrackedSymbols(state.multiPositionTrial), ...scaleOutTrialTrackedSymbols(state.scaleOutTrial)]
+      : (Array.isArray(analysisTrack.trialSymbols) ? analysisTrack.trialSymbols : []);
     const regieSymbols = (Array.isArray(state.regieWatch) ? state.regieWatch : []).map((row) => row?.symbol).filter(Boolean);
-    const trialsNeedMarket = limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial) || scaleOutTrialNeedsMarket(state.scaleOutTrial);
-    const trackedOnly = Boolean(state.position || state.pending) && !shadowNeedsMarket(state.shadowPortfolios) && !trialsNeedMarket;
+    const trialsNeedMarket = state.limitOrderTrial || state.multiPositionTrial || state.scaleOutTrial
+      ? (limitTrialNeedsMarket(state.limitOrderTrial) || multiTrialNeedsMarket(state.multiPositionTrial) || scaleOutTrialNeedsMarket(state.scaleOutTrial))
+      : Boolean(analysisTrack.trialsNeedMarket);
+    const shadowNeeds = state.shadowPortfolios ? shadowNeedsMarket(state.shadowPortfolios) : Boolean(analysisTrack.shadowNeedsMarket);
+    const trackedOnly = Boolean(state.position || state.pending) && !shadowNeeds && !trialsNeedMarket;
     const market = await collectMarket(now, [state.position?.symbol, state.pending?.symbol, ...regieSymbols, ...shadowSymbols, ...trialSymbols].filter(Boolean),
       {storageLane:'sources',contextSnapshot:cycle.context,trackedOnly,researchSymbols:state.position || state.pending ? [] : [...new Set([...FOCUS_SYMBOLS,...(shadowSymbol?[shadowSymbol]:[])])]});
     if (state.awaitingScheduler && state.cadence.ready && market.health.entryReady) state.awaitingScheduler = false;
     const evaluatedAt = Date.now();
-    const blockerSymbols = blockerOutcomeCandleSymbols(state.blockerOutcomes, evaluatedAt);
+    const blockerSymbols = runAnalysis ? blockerOutcomeCandleSymbols(state.blockerOutcomes, evaluatedAt) : [];
     const blockerCandles = blockerSymbols.length ? await fetchBlockerOutcomeCandles(blockerSymbols) : null;
-    const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles });
+    const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles, observations: runAnalysis });
     // Selectieve spaarmodus slaat alleen optionele research, proefvarianten en
     // nieuwe instappen over. Bestaande posities, stops en live-afwikkeling
     // blijven actief; de paperkern hierboven beslist dus nog steeds over uitstap.
-    if (!sparse) {
+    if (runAnalysis) {
       // Bewaar de muntdossiers van SNIPER in het papierregister. Een volledige
       // marktscan vervangt de set; een positiecontrole vult alleen bij.
       if (market.coinDossiers) {
@@ -180,7 +240,7 @@ export default async function handler(request, response) {
       updateFocusResearch(next, market, evaluatedAt);
     }
     const entryAllowed = !sparse && !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
-    if (!sparse) {
+    if (runAnalysis) {
       next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
       next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
       next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
@@ -202,7 +262,7 @@ export default async function handler(request, response) {
     let scanSources = null;
     let scanSourcesError = null;
     try {
-      const rows = await readSources(scanSourceKeys);
+      const rows = await readSources(scanSourceKeys, { component: 'scan' });
       scanSources = Object.fromEntries(scanSourceKeys.map((key, index) => [key, rows[index]]));
     } catch (error) {
       scanSourcesError = String(error?.message || "source_read_failed").slice(0, 120);
@@ -249,7 +309,7 @@ export default async function handler(request, response) {
     // Uitvoeringsproef, orderquarantaine en de live-spiegelmodus draaien vóór
     // de echte livehandel. De dry-run verstuurt nooit een order. In de
     // spaarmodus slaan we de optionele uitvoeringsproef en dry-run over.
-    if (!sparse) {
+    if (runAnalysis) {
       const activeSymbol = next.position?.symbol || next.pending?.symbol || next.live?.position?.symbol || next.executionTrial?.pending?.symbol || null;
       let orderBook = null;
       if (activeSymbol) {
@@ -259,12 +319,26 @@ export default async function handler(request, response) {
         quote: market.quotes?.[activeSymbol] || null, orderBook, market, now: evaluatedAt, env: process.env }).trial;
       next.liveDryRun = (await updateLiveDryRun(next.liveDryRun, { state: next, market, orderBook, env: process.env, fetcher: fetch, now: evaluatedAt })).state;
     }
+    if (runAnalysis) {
+      const latestShadow = next.research?.episodes?.findLast(e => e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol || null;
+      next.analysisTrack = {
+        shadowSymbol: latestShadow,
+        shadowSymbols: shadowTrackedSymbols(next.shadowPortfolios),
+        trialSymbols: [...limitTrialTrackedSymbols(next.limitOrderTrial), ...multiTrialTrackedSymbols(next.multiPositionTrial), ...scaleOutTrialTrackedSymbols(next.scaleOutTrial)],
+        shadowNeedsMarket: shadowNeedsMarket(next.shadowPortfolios),
+        shadowActive: Object.values(next.shadowPortfolios?.items || {}).some((item) => item?.position || item?.pending),
+        trialsNeedMarket: limitTrialNeedsMarket(next.limitOrderTrial) || multiTrialNeedsMarket(next.multiPositionTrial) || scaleOutTrialNeedsMarket(next.scaleOutTrial)
+      };
+      next.analysisAt = evaluatedAt;
+      cycle.coldDirty = true;
+      cycle.coldLoaded = true;
+    }
     const journalAudit = await auditOrderJournal({ state: next, env: process.env, fetcher: fetch, now: evaluatedAt,
       prefetched: scanSources ? scanSources["order-journal"] : undefined, prefetchError: scanSourcesError });
     if (journalAudit.blocked && next.tradingMode === "live") stopLive(next, "order_journal_quarantine", evaluatedAt, liveCaps(process.env, next.live?.limitOverride));
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
-    recordCheck(next, market, now, state);
+    if (runAnalysis) recordCheck(next, market, now, state);
     next.lastCheck = market.health;
     if (next.sourceVersion !== 'sources-1') next.events.push({type:'sources-updated',at:evaluatedAt,version:'sources-1',reason:'Dynamic universe, cached context and independent public sources; no trial reset'});
     next.sourceVersion = "sources-1";
@@ -302,11 +376,18 @@ export default async function handler(request, response) {
     // UTC-dag. Alleen een volledige scan komt hier, dus hoogstens elke 5 min.
     if (next.backup?.day !== backupDay && (!lastBackupAttempt || evaluatedAt - lastBackupAttempt >= 60000)) {
       try {
-        const regieForBackup = regieCurrent || normalizeRegiePortfolio(await readSource("regie-portfolio"));
-        const copy = buildBackup({ ledger: next, regiePortfolio: regieForBackup, now: evaluatedAt });
+        let backupLedger = next;
+        if (!cycle.coldLoaded) {
+          try {
+            const { cold } = await readPaperColdState({ component: 'backup' });
+            if (cold) backupLedger = mergePaperState(next, cold);
+          } catch (error) { if (!error?.budget?.reason) throw error; }
+        }
+        const regieForBackup = regieCurrent || normalizeRegiePortfolio(await readSource("regie-portfolio", { component: 'backup' }));
+        const copy = buildBackup({ ledger: backupLedger, regiePortfolio: regieForBackup, now: evaluatedAt });
         const proof = verifyBackup(copy, { now: evaluatedAt });
         if (proof.ok) {
-          await writeSource("backup-daily", copy, { lane: "paper" });
+          await writeSource("backup-daily", copy, { lane: "paper", component: "backup" });
           next.backup = { day: backupDay, at: evaluatedAt, ok: true, digest: copy.digest,
             ledgerCash: proof.summary?.ledger?.cash ?? null, ledgerEvents: proof.summary?.ledger?.events ?? 0,
             regiePositions: proof.summary?.regie?.positions?.length ?? 0, regieTrades: proof.summary?.regie?.trades ?? 0 };
@@ -324,7 +405,7 @@ export default async function handler(request, response) {
       ? { ...(minuteCheck || { at: now, symbols: [], checked: 0 }), at: evaluatedAt, status: 'triggered', trigger: minuteTrigger.trigger, symbol: minuteTrigger.symbol, reason: minuteTrigger.reason, confirmedBy: minuteTrigger.confirmedBy || null }
       : (minuteCheck || snapshot?.minuteCheck || null);
     if (finalMinuteCheck) next.minuteCheck = finalMinuteCheck;
-    await commitPaperCycle(next, cycle, { schedulerSnapshot: schedulerSnapshotFor(next, evaluatedAt, { minuteCheck: finalMinuteCheck }) }); lock = null;
+    await commitPaperCycle(next, cycle, { schedulerSnapshot: schedulerSnapshotFor(next, evaluatedAt, { minuteCheck: finalMinuteCheck }), coldChanged: cycle.coldDirty }); lock = null;
     // Prices/positions are evaluated and persisted before any slow context/news work.
     let contextRefresh = {status:'not_due',reason:'cached_attempt_is_recent'};
     if (!market.health.contextAt || evaluatedAt-market.health.contextAt >= 3600000) {

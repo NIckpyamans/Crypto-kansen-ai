@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { refreshContext } from "../lib/source-context.js";
 import { SCAN_INTERVAL_MS, PLANNER_STALE_MS, schedulerDay, adoptBudget, continuePaper, extendCurrentTrial, heartbeat, scanDue } from "../lib/cadence.js";
@@ -34,6 +35,26 @@ import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
 import { regieWatchFor, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { buildBackup, verifyBackup } from "../lib/backup.js";
 import { mergeCoinDossiers, updateCoinDossierTracking } from "../lib/coin-dossiers.js";
+
+// Light fingerprint of the inputs that change the optional analyses. Raw
+// ticks are excluded on purpose: they move every scan, while the regime,
+// candidate set, open position and ledger totals often stay the same.
+function analysisDigestFor(state, market) {
+  const candidates = (market?.candidates || []).map((row) => [row.symbol, row.confirmed ? 1 : 0,
+    row.entryRule?.action || "", row.plan?.valid ? 1 : 0, row.status || ""]);
+  const decisions = (market?.universe?.decisions || []).map((row) => [row.symbol, (row.reasons || []).join(",")]);
+  const events = Array.isArray(state?.events) ? state.events : [];
+  const lastEvent = events[events.length - 1];
+  return createHash('sha1').update(JSON.stringify({
+    mode: state?.mode, paused: Boolean(state?.paused), awaitingScheduler: Boolean(state?.awaitingScheduler),
+    regime: market?.regime || null, entryReady: market?.health?.entryReady ?? null, scanMode: market?.health?.scanMode || null,
+    position: state?.position ? [state.position.symbol, state.position.entry, state.position.stop, state.position.target, state.position.units] : null,
+    pending: state?.pending ? [state.pending.symbol, state.pending.entry, state.pending.stop, state.pending.target] : null,
+    cash: state?.cash, realized: state?.realized, wins: state?.wins, losses: state?.losses,
+    events: events.length, lastEventAt: lastEvent?.at ?? null, live: state?.live?.position?.symbol || null,
+    candidates, decisions
+  })).digest("hex");
+}
 
 const cleanSchedulerId = (value) => {
   const id = String(value || "").trim().toLowerCase();
@@ -178,11 +199,11 @@ export default async function handler(request, response) {
     let runAnalysis = analysisDue;
     if (analysisDue && !cycle.coldLoaded) {
       try {
-        const { cold } = await readPaperColdState({ component: 'analysis' });
-        if (cold) {
-          state = mergePaperState(state, cold);
-          cycle.coldLoaded = true;
-        }
+        const { cold, rawParts, legacyExists } = await readPaperColdState({ component: 'analysis' });
+        cycle.coldRawParts = rawParts;
+        cycle.coldLegacyExists = legacyExists;
+        cycle.coldLoaded = true;
+        if (cold) state = mergePaperState(state, cold);
       } catch (error) {
         if (!error?.budget?.reason) throw error;
         runAnalysis = false;
@@ -214,10 +235,17 @@ export default async function handler(request, response) {
     const blockerSymbols = runAnalysis ? blockerOutcomeCandleSymbols(state.blockerOutcomes, evaluatedAt) : [];
     const blockerCandles = blockerSymbols.length ? await fetchBlockerOutcomeCandles(blockerSymbols) : null;
     const next = advancePaperTrial(state, market, evaluatedAt, { blockerCandles, observations: runAnalysis });
+    // Sla een analyseronde over als regime, kandidaten, positie en tellingen
+    // gelijk zijn aan de vorige ronde. Forceer na een uur toch een ronde zodat
+    // dossiers en validatie niet te oud worden.
+    const analysisDigest = runAnalysis ? analysisDigestFor(state, market) : null;
+    const skipAnalysis = Boolean(runAnalysis && state.analysisDigest === analysisDigest &&
+      Number.isFinite(state.analysisRanAt) && evaluatedAt - state.analysisRanAt < 60 * 60000);
+    const optionalAnalysis = runAnalysis && !skipAnalysis;
     // Selectieve spaarmodus slaat alleen optionele research, proefvarianten en
     // nieuwe instappen over. Bestaande posities, stops en live-afwikkeling
     // blijven actief; de paperkern hierboven beslist dus nog steeds over uitstap.
-    if (runAnalysis) {
+    if (optionalAnalysis) {
       // Bewaar de muntdossiers van SNIPER in het papierregister. Een volledige
       // marktscan vervangt de set; een positiecontrole vult alleen bij.
       if (market.coinDossiers) {
@@ -240,7 +268,7 @@ export default async function handler(request, response) {
       updateFocusResearch(next, market, evaluatedAt);
     }
     const entryAllowed = !sparse && !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
-    if (runAnalysis) {
+    if (optionalAnalysis) {
       next.shadowPortfolios = updateShadowPortfolios(next.shadowPortfolios, market, evaluatedAt, { entryAllowed });
       next.limitOrderTrial = updateLimitOrderTrial(next.limitOrderTrial, { market, now: evaluatedAt, entryAllowed });
       next.multiPositionTrial = updateMultiPositionTrial(next.multiPositionTrial, { market, now: evaluatedAt, entryAllowed });
@@ -309,7 +337,7 @@ export default async function handler(request, response) {
     // Uitvoeringsproef, orderquarantaine en de live-spiegelmodus draaien vóór
     // de echte livehandel. De dry-run verstuurt nooit een order. In de
     // spaarmodus slaan we de optionele uitvoeringsproef en dry-run over.
-    if (runAnalysis) {
+    if (optionalAnalysis) {
       const activeSymbol = next.position?.symbol || next.pending?.symbol || next.live?.position?.symbol || next.executionTrial?.pending?.symbol || null;
       let orderBook = null;
       if (activeSymbol) {
@@ -319,7 +347,7 @@ export default async function handler(request, response) {
         quote: market.quotes?.[activeSymbol] || null, orderBook, market, now: evaluatedAt, env: process.env }).trial;
       next.liveDryRun = (await updateLiveDryRun(next.liveDryRun, { state: next, market, orderBook, env: process.env, fetcher: fetch, now: evaluatedAt })).state;
     }
-    if (runAnalysis) {
+    if (optionalAnalysis) {
       const latestShadow = next.research?.episodes?.findLast(e => e.openedAt && !e.finishedAt && !e.variants?.structuralExit?.closedAt)?.symbol || null;
       next.analysisTrack = {
         shadowSymbol: latestShadow,
@@ -329,16 +357,23 @@ export default async function handler(request, response) {
         shadowActive: Object.values(next.shadowPortfolios?.items || {}).some((item) => item?.position || item?.pending),
         trialsNeedMarket: limitTrialNeedsMarket(next.limitOrderTrial) || multiTrialNeedsMarket(next.multiPositionTrial) || scaleOutTrialNeedsMarket(next.scaleOutTrial)
       };
+    }
+    if (runAnalysis) {
+      next.analysisDigest = analysisDigest;
       next.analysisAt = evaluatedAt;
-      cycle.coldDirty = true;
-      cycle.coldLoaded = true;
+      if (skipAnalysis) next.analysisSkippedAt = evaluatedAt;
+      else {
+        next.analysisRanAt = evaluatedAt;
+        cycle.coldDirty = true;
+        cycle.coldLoaded = true;
+      }
     }
     const journalAudit = await auditOrderJournal({ state: next, env: process.env, fetcher: fetch, now: evaluatedAt,
       prefetched: scanSources ? scanSources["order-journal"] : undefined, prefetchError: scanSourcesError });
     if (journalAudit.blocked && next.tradingMode === "live") stopLive(next, "order_journal_quarantine", evaluatedAt, liveCaps(process.env, next.live?.limitOverride));
     market.health.completedAt = evaluatedAt;
     market.health.durationMs = evaluatedAt - now;
-    if (runAnalysis) recordCheck(next, market, now, state);
+    if (optionalAnalysis) recordCheck(next, market, now, state);
     next.lastCheck = market.health;
     if (next.sourceVersion !== 'sources-1') next.events.push({type:'sources-updated',at:evaluatedAt,version:'sources-1',reason:'Dynamic universe, cached context and independent public sources; no trial reset'});
     next.sourceVersion = "sources-1";

@@ -112,7 +112,11 @@ test("the cron stores volatility-brake observations and decision evidence in the
     const { code, body } = await run();
     assert.equal(code, 200);
     assert.equal(body.mode, "paper");
-    const saved = { ...decodeStoredJson(db.get(STATE_KEY)), ...(db.get(STATE_KEY + ':cold') ? decodeStoredJson(db.get(STATE_KEY + ':cold')) : {}) };
+    const cold = {};
+    for (const [key, value] of db) {
+      if (key === STATE_KEY + ':cold' || key.startsWith(STATE_KEY + ':cold:')) Object.assign(cold, decodeStoredJson(value));
+    }
+    const saved = { ...decodeStoredJson(db.get(STATE_KEY)), ...cold };
     assert.ok(saved.volatilityBrake && typeof saved.volatilityBrake === "object");
     assert.ok(saved.decisionEvidence && Array.isArray(saved.decisionEvidence.items));
   });

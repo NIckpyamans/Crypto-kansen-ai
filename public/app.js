@@ -318,11 +318,13 @@ async function runModeAction(kind) {
   } catch (error) { if (status) status.textContent = error.message; }
 }
 
-async function loadStatus() {
-  const response = await fetch("/api/status", { headers: { Accept: "application/json" } });
+async function loadStatus({ compact = false } = {}) {
+  const response = await fetch(compact ? "/api/status?compact=1" : "/api/status", { headers: { Accept: "application/json" } });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "Paperregister niet beschikbaar.");
-  const ledger = data.ledger;
+  // A compact poll carries only the active ledger. Keep cold fields (for
+  // example diagnostics and timing audit) from the last full load.
+  const ledger = data.compact && latestLedger ? { ...latestLedger, ...data.ledger } : data.ledger;
   coingeckoDemoConfigured=Boolean(data.integrations?.coingeckoDemoConfigured);
   const diag = ledger.diagnostics;
   const labels = {awaiting_scheduler:'Wacht op minuutplanner',market_regime:'Markt ongunstig/onbekend',missing_candles:'Koersdata ontbreekt',trend_not_aligned:'Trends niet uitgelijnd',no_breakout_or_retest:'Geen uitbraak/retest',volume_not_confirmed:'Volume onvoldoende',vertical_move:'Te snelle stijging',momentum_not_aligned:'Momentum onvoldoende',cross_exchange_divergence:'Kraken wijkt af',market_data_incomplete:'Marktdata onvolledig',cost_or_risk_limit:'Kosten/risico',trial_ended:'Proef afgelopen'};
@@ -368,7 +370,7 @@ async function loadStatus() {
   }).join('');
   if (ledger.timingAudit) document.querySelector('#data-status').textContent += ' · Gemeten sinds ' + dateTime(ledger.timingAudit.since) + ': ' + ledger.timingAudit.checks + ' scans, ' + ledger.timingAudit.missed + ' gemiste verwachte scans (geen uitgevoerde controles).';
   renderHistory(ledger);
-  renderResearch(data.research);
+  if (data.research) renderResearch(data.research);
   document.querySelector("#paper-cash").textContent = euro.format(ledger.cash);
   document.querySelector("#bot-status").textContent = data.ready
     ? ledger.awaitingScheduler ? "Nieuwe fictieve week voorbereid; wacht op zes servercontroles met maximaal 75 seconden tussenruimte." : ledger.reviewedAt ? "Proefweek afgerond en automatisch gepauzeerd voor beoordeling." : ledger.startedAt ? (delayed ? "Papercontrole achterstallig · planner controleren." : "Autonome papercontrole actief · geen echte orders.") : "Klaar; de eerste geplande controle start de proefweek."
@@ -387,7 +389,7 @@ async function loadStatus() {
 async function runPaperCheck() {
   // The authenticated minute scheduler owns execution. An open browser tab
   // must not add duplicate full ledger read/write cycles.
-  await loadStatus();
+  await loadStatus({ compact: true });
 }
 
 async function loadAccount() {
@@ -461,7 +463,7 @@ document.querySelector("#mode-live").addEventListener("click", () => setMode("li
 document.querySelector("#mode-recover-order")?.addEventListener("click", () => runModeAction("recover_order"));
 document.querySelector("#mode-emergency-exit")?.addEventListener("click", () => runModeAction("emergency_exit"));
 load();
-setInterval(() => { if (!document.hidden) loadStatus().catch(() => { document.querySelector('#data-status').textContent = 'Status tijdelijk niet beschikbaar of leesbudget bereikt. Automatische schermverversing elke 15 minuten; zie tijd van laatste controle.'; }); }, 15 * 60000);
+setInterval(() => { if (!document.hidden) loadStatus({ compact: true }).catch(() => { document.querySelector('#data-status').textContent = 'Status tijdelijk niet beschikbaar of leesbudget bereikt. Automatische schermverversing elke 15 minuten; zie tijd van laatste controle.'; }); }, 15 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) runPaperCheck().catch(() => {}); });
 runPaperCheck().catch(() => {});
 

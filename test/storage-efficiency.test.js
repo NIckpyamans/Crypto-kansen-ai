@@ -53,7 +53,7 @@ test('real Redis: combined minute heartbeat matches the JS heartbeat and avoids 
     let lastSnapshot = null;
     for (let i = 0; i < times.length; i++) {
       const now = times[i];
-      const beat = heartbeat(previous, now, true);
+      const beat = heartbeat(previous, now, true, { hot: true });
       const check = { at: now, symbols: [], checked: 0, status: 'idle', trigger: null, symbol: null,
         bid: null, ask: null, quoteAgeMs: null, reason: null };
       const tick = await beginSchedulerMinute(now, { day: schedulerDay(now), idleMinuteCheck: check });
@@ -122,14 +122,14 @@ test('real Redis: combined minute heartbeat matches the JS heartbeat and avoids 
     };
     const retentionSnapshot = { ...seededSnapshot, cadence: retentionCadence };
     await redisTestCommand(['SET', SCHEDULER_KEY, JSON.stringify(retentionSnapshot)]);
-    const retentionBeat = heartbeat({ cadence: retentionCadence, awaitingScheduler: false }, off(0), true);
+    const retentionBeat = heartbeat({ cadence: retentionCadence, awaitingScheduler: false }, off(0), true, { hot: true });
     const retained = await beginSchedulerMinute(off(0), { day: schedulerDay(off(0)) });
     assert.equal(retained.done, true, 'seeded cadence uses the combined path');
-    assert.deepEqual(retained.snapshot.cadence, retentionBeat.cadence, 'daily retention and recent long gaps match JS');
-    assert.equal(Object.keys(retained.snapshot.cadence.daily).length, 14);
-    assert.equal(retained.snapshot.cadence.daily['2026-12-11'], undefined);
-    assert.equal(retained.snapshot.cadence.recentLongGaps.length, 50);
-    assert.equal(retained.snapshot.cadence.recentLongGaps[0].at, 1);
+    assert.deepEqual(retained.snapshot.cadence, retentionBeat.cadence, 'hot daily and recent long gaps match JS');
+    assert.equal(Object.keys(retained.snapshot.cadence.daily).length, 1, 'hot snapshot keeps only today');
+    assert.ok(retained.snapshot.cadence.daily[schedulerDay(off(0))]);
+    assert.equal(retained.snapshot.cadence.recentLongGaps.length, 5, 'hot snapshot keeps the last five long gaps');
+    assert.equal(retained.snapshot.cadence.recentLongGaps[0].at, 46);
     assert.equal(retained.snapshot.cadence.recentLongGaps.at(-1).at, off(0));
 
     // A legacy gzip snapshot is not read by Lua as JSON, so it safely takes the
@@ -165,9 +165,8 @@ test('real Redis: rolling 31-day budget prunes old days and refuses when the lim
     assert.equal(first.budget.rollingLimitBytes, MAX_31_DAY_BYTES);
     const rolling = JSON.parse(await redisTestCommand(['GET', ROLLING_BUDGET_KEY]));
     assert.equal(rolling.days[oldDay], undefined, 'a day outside the 31-day window is pruned');
-    assert.equal(rolling.days[previousDay].bytes, 100);
-    assert.equal(rolling.days['2026-11-16'].bytes, charge);
-    assert.equal(rolling.days['2026-11-16'].components['dashboard:review'].bytes, charge);
+    assert.equal(rolling.days[previousDay], 100, 'legacy detail rows are reduced to a byte total');
+    assert.equal(rolling.days['2026-11-16'], charge);
     assert.equal(rolling.totalBytes, 100 + charge);
     const meter = JSON.parse(await redisTestCommand(['GET', budgetKey(now)]));
     assert.equal(meter.dashboard.bytes, charge);
@@ -248,9 +247,6 @@ test('real Redis: component caps block only their own component and meter measur
     assert.equal(paperMeter.paper.components.heartbeat.commands, 7);
     assert.equal(paperMeter.paper.components.heartbeat.calls, 1);
     assert.equal(paperMeter.paper.components.analysis.bytes, analysisCap - 100, 'denied analysis stays untouched');
-    const rolling = JSON.parse(await redisTestCommand(['GET', ROLLING_BUDGET_KEY]));
-    assert.equal(rolling.days['2026-11-16'].components['paper:heartbeat'].bytes, charge);
-    assert.equal(rolling.days['2026-11-16'].components['paper:heartbeat'].commands, 7);
 
     const contextCap = COMPONENT_LIMITS.sources.context;
     paperMeter.sources = { bytes: 0, commands: 0, components: { context: { bytes: contextCap - 100, commands: 0, calls: 1 } } };

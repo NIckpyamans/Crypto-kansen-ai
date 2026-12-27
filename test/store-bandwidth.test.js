@@ -11,7 +11,7 @@ const ledger = {
 
 test('large ledger is compressed without losing any history or changing the logical state',()=>{
   const encoded=encodeStoredJson(ledger);
-  assert.ok(encoded.startsWith('gzip:v1:'));
+  assert.match(encoded, /^(gzip|br):v1:/);
   assert.deepEqual(decodeStoredJson(encoded),ledger);
   assert.deepEqual(decodeStoredJson(JSON.stringify(ledger)),ledger);
   assert.ok(storedPayloadBytes(ledger)<Buffer.byteLength(JSON.stringify(ledger))/4);
@@ -56,11 +56,11 @@ test('same ledger and source keys survive a legacy read and compressed write und
     assert.ok(lock);
     const next={...ledger,cash:4.75};
     await saveState(next,lock);
-    assert.ok(data.get(key).startsWith('gzip:v1:'));
+    assert.match(data.get(key), /^(gzip|br):v1:/);
     assert.deepEqual(await loadState(()=>{throw Error('unexpected_missing');}),next);
     await writeSource('context',{data:ledger.timingAudit});
     assert.deepEqual(await readSource('context'),{data:ledger.timingAudit});
-    assert.ok(data.get('crypto-kansen-ai:sources:v1:context').startsWith('gzip:v1:'));
+    assert.match(data.get('crypto-kansen-ai:sources:v1:context'), /^(gzip|br):v1:/);
     await releasePaperLock(lock);
     assert.equal(data.has(key+':lock'),false);
     assert.equal(calls.filter(parts=>parts[0]==='SET'&&parts[1]===key).length,0);

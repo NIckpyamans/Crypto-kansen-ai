@@ -35,7 +35,7 @@ Gebruik cron-job.org geschiedenis voor een korte diagnose (status, geplande en w
 
 ## Opslag- en budgetverbeteringen (26 december 2026)
 
-- **Gesplitst register:** de actieve papierkern staat in `paper-state:v2`; optionele analyses, oude gebeurtenissen en vorige proeven staan begrensd in `paper-state:v2:cold`. Alleen de kern wordt iedere scan gelezen en geschreven.
+- **Gesplitst register:** de actieve papierkern staat in `paper-state:v2`; optionele analyses, oude gebeurtenissen en vorige proeven staan begrensd in de koude domeinen `paper-state:v2:cold:archive`, `:research`, `:dossiers` en `:trials`. Alleen de kern wordt iedere scan gelezen en geschreven; een analyse schrijft alleen gewijzigde domeinen. De oude `paper-state:v2:cold` blijft leesbaar en wordt na migratie verwijderd.
 - **Compacte context:** scans lezen `sources:v1:context-compact` in dezelfde MGET als de kern; volledige context en nieuws blijven voor uurverversing, review en desk.
 - **Rollend budget en onderdelen:** naast de daglimieten geldt een hard rollend 31-dagenplafond van 8,37 GB en een eigen bytesplafond per onderdeel, zodat een grote analyse nooit de papierkern of positiebewaking blokkeert. Zie `docs/BANDWIDTH_POLICY.md`.
 - **Minder vaste kosten:** analyses en koude laag lopen iedere vijftien minuten; de minuutheartbeat gebruikt een gecombineerde Lua-aanroep met een eenmalig geladen script; de uurlijkse GitHub-fallback is licht zolang de vertrouwde planner recent is. Grote waarden gebruiken gzip-niveau 9 en begrensde retentie.

@@ -82,7 +82,7 @@ async function stopRedis(server) {
 test("GET /api/status?action=live-log serves JSON and CSV from filled compressed storage for the owner only", async () => {
   const stored = encodeStoredJson({ ...initialLedger(), ...liveLogFixture({ buyOrderId: 'ck;"2"', sellOrderId: "=cmd" }),
     archive: [{ note: "x".repeat(1200) }] });
-  assert.ok(stored.startsWith("gzip:v1:"), "the fixture is stored compressed like a large ledger");
+  assert.match(stored, /^(gzip|br):v1:/, "the fixture is stored compressed like a large ledger");
   const db = new Map([[STATE_KEY, stored]]);
   const redis = await startFakeRedis(db);
   const port = await freePort();

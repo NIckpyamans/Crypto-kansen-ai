@@ -45,7 +45,7 @@ jobs:
             'cadence': {k: cadence.get(k) for k in ('ready','streak','lastAt','lastGapMs','lastAlertDay')},
             'today': today, 'awaitingScheduler': d.get('awaitingScheduler'),
             'lastCheckAt': d.get('lastCheckAt'), 'position': d.get('position'), 'pending': d.get('pending'),
-            'storageBudget': {k: budget.get(k) for k in ('day','used','rolling31Days','measuredCosts','limits','componentLimits','dailyBytes','max31DayBytes')}
+            'storageBudget': {k: budget.get(k) for k in ('day','used','projected','rolling31Days','measuredCosts','limits','componentLimits','dailyBytes','max31DayBytes')}
           }))
           print('PAPER_REVIEW='+json.dumps({k:d.get(k) for k in keys}))
           PY

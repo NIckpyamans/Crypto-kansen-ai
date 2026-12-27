@@ -76,6 +76,11 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   assert.match(advice, /Invoer van de tien bots/);
   assert.match(advice, /Advieskracht in de tijd/);
   assert.match(advice, /Geen open positie/);
+  assert.match(advice, /Gewogen staat van dienst en eigen positieruimte/);
+  assert.match(advice, /Nog geen bewezen staat van dienst; alle stemmen wegen gelijk/);
+  assert.match(advice, /0\/3/);
+  assert.match(advice, /3 posities vrij/);
+  assert.match(advice, /Geen open REGIE-posities; wacht op een KOOP-advies\./);
   assert.match(advice, /Scorebord · koers na het advies/);
   assert.match(advice, /Adviezen van REGIE/);
   assert.match(advice, /Teams van ORKEST/);
@@ -92,4 +97,34 @@ test("the bots, collaboration and advice tabs render from the desk data without 
   assert.match(advice, /Papieren voorwaardelijke order/);
   assert.match(advice, /Gezondheid/);
   assert.match(advice, /<th>Gezondheid<\/th>/);
+});
+
+test("the REGIE tab shows the weighted track record and its own three-position room", () => {
+  const consensus = buildConsensus(agents, { selected: "SOL" });
+  const weighted = {
+    horizon: "4h", verdict: "STEUN", title: "Gewogen oordeel: steun overheerst",
+    summary: "1 van 2 stemmende bots heeft een bewezen staat van dienst op 4 uur.",
+    provenCount: 1, speakerCount: 2, counts: { support: 2.45, block: 0, caution: 0, wait: 1 },
+    rows: [
+      { agentId: "chief", name: "CHIEF", stance: "support", weight: 1.45, proven: true, n: 34, lower: 58.2 },
+      { agentId: "risk", name: "RISK", stance: "wait", weight: 1, proven: false, n: 0, lower: null }
+    ],
+    fairness: { note: "Ondergrens 95% (Wilson), minimaal 20 gevallen." }, note: "Alleen observatie."
+  };
+  const paperPosition = { symbol: "SOL", entry: 53, stop: 52.5, target: 56, mark: 54, openPnl: 0.2, openPnlPct: 1 };
+  const built = buildAdvice({ agents, consensus, markets, selectedMarket: markets[0], selected: "SOL",
+    portfolio: { position: paperPosition, pending: null }, now: NOW, weightedConsensus: weighted, regiePositions: 2 });
+  const regiePortfolio = { ...summarizeRegiePortfolio(null, { quotes: new Map(), paperPortfolio: { equity: 50, netPnl: 0, roiPct: 0, closedTrades: 0 }, now: NOW }),
+    positions: [{ symbol: "BTC" }, { symbol: "ETH" }] };
+  const data = { agents, consensus, advice: built.advice, weightedConsensus: weighted, regiePortfolio, scoreboard: null, priceTriggers: [] };
+  renderBotViews(data);
+  const advice = elements.get("#advice-overview").innerHTML;
+  assert.match(advice, /Gewogen staat van dienst en eigen positieruimte/);
+  assert.match(advice, /1 bewezen van 2 stemmende bots/);
+  assert.match(advice, /CHIEF[\s\S]*1\.45× bewezen[\s\S]*34 gevallen[\s\S]*95%-ondergrens 58,2%/);
+  assert.match(advice, /REGIE-score: \+\d+ punten door de bewezen staat van dienst/);
+  assert.match(advice, /Ondergrens 95% \(Wilson\), minimaal 20 gevallen\./);
+  assert.match(advice, /2\/3[\s\S]*1 positie vrij/);
+  assert.match(advice, /Open in REGIE: BTC\/EUR, ETH\/EUR\./);
+  assert.match(advice, /naast de ene positie van de paperbot/);
 });

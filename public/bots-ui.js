@@ -357,6 +357,68 @@ function regieHtml(regie) {
     ${(regie.trades || []).length ? `<h4>Laatste REGIE-trades</h4><ul class="bv-history">${regie.trades.slice(0, 8).map((trade) => `<li><time>${esc(fmtShort(trade.closedAt))}</time><b>${esc(trade.symbol)}/EUR</b><span>${fmtPrice(trade.entry)} → ${fmtPrice(trade.exit)} · ${esc(REGIE_REASON_LABEL[trade.reason] || trade.reason)}</span><small class="${trade.net > 0 ? "positive" : trade.net < 0 ? "negative" : ""}">${fmtEur(trade.net)}</small></li>`).join("")}</ul>` : ""}`;
 }
 
+function regieAccountHtml(data) {
+  const advice = data?.advice || {};
+  const regie = data?.regiePortfolio || null;
+  const weighted = data?.weightedConsensus || null;
+  const learning = advice.learning || null;
+  const risk = advice.regieRisk || {};
+  const positions = Array.isArray(regie?.positions) ? regie.positions : regie?.position ? [regie.position] : [];
+  const maxPositions = isNum(Number(risk.maxPositions)) && Number(risk.maxPositions) > 0 ? Number(risk.maxPositions)
+    : isNum(Number(regie?.maxPositions)) && Number(regie.maxPositions) > 0 ? Number(regie.maxPositions) : 3;
+  const used = regie && Array.isArray(regie.positions) ? positions.length : Math.max(0, Math.floor(Number(risk.regiePositions) || 0));
+  const free = Math.max(0, maxPositions - used);
+  const usedPct = Math.min(100, Math.max(0, (used / maxPositions) * 100));
+  const numOrNull = (value) => { const number = Number(value); return value !== null && value !== undefined && Number.isFinite(number) ? number : null; };
+  const label = { support: "steunt", block: "bezwaar", caution: "let op", wait: "wacht" };
+  const rows = Array.isArray(weighted?.rows) ? weighted.rows : [];
+  const provenRows = rows.filter((row) => row?.proven);
+  const provenCount = numOrNull(weighted?.provenCount) ?? provenRows.length;
+  const speakerCount = numOrNull(weighted?.speakerCount) ?? rows.length;
+  const chips = rows.map((row) => {
+    const stance = ["support", "block", "caution", "wait"].includes(row?.stance) ? row.stance : "wait";
+    const n = numOrNull(row?.n), lower = numOrNull(row?.lower);
+    const details = row?.proven
+      ? `${n !== null && n > 0 ? ` · ${n} gevallen` : ""}${lower !== null ? ` · 95%-ondergrens ${fmtPct(lower)}` : ""}`
+      : n !== null && n > 0 ? ` · ${n} gevallen` : "";
+    return `<span class="weighted-chip ${esc(stance)}${row?.proven ? " proven" : ""}"><b>${esc(row?.name || row?.agentId || "?")}</b> ${esc(label[stance])} · ${esc(String(row?.weight ?? 1))}×${row?.proven ? " bewezen" : ""}${esc(details)}</span>`;
+  }).join("");
+  const adjust = learning ? Number(learning.scoreAdjustment) || 0 : 0;
+  const learningLine = learning
+    ? `REGIE-score: ${adjust === 0 ? "geen aanpassing" : `${adjust > 0 ? "+" : ""}${adjust} punten`} door de bewezen staat van dienst${learning.downgraded ? "; een KOOP-advies is verlaagd naar KOOPKANDIDAAT" : ""}.`
+    : provenCount > 0
+      ? `De bewezen staat van dienst weegt mee in het REGIE-advies${weighted?.horizon ? ` (${String(weighted.horizon)})` : ""}.`
+      : "Nog geen bewezen staat van dienst; alle stemmen wegen gelijk en de score wordt niet aangepast.";
+  const weightedBlock = weighted
+    ? `<p class="bv-account-lead"><strong>${esc(weighted.title || "Gewogen oordeel")}</strong><small>${provenCount} bewezen van ${speakerCount} stemmende bots</small></p>
+      <p class="bv-note">${esc(weighted.summary || "")}</p>
+      ${chips ? `<div class="weighted-chips">${chips}</div>` : ""}
+      <p class="bv-note">Gewogen steun ${esc(String(weighted.counts?.support ?? 0))} · bezwaar ${esc(String(weighted.counts?.block ?? 0))} · let op ${esc(String(weighted.counts?.caution ?? 0))} · wacht ${esc(String(weighted.counts?.wait ?? 0))}.</p>`
+    : '<p class="bv-empty">Gewogen staat van dienst is niet beschikbaar.</p>';
+  const accountBlock = regie
+    ? `<div class="bv-account-count"><strong>${used}/${maxPositions}</strong><span>${free === 1 ? "1 positie vrij" : `${free} posities vrij`}</span></div>
+      <div class="bv-bar-track" role="img" aria-label="${used} van ${maxPositions} REGIE-posities gebruikt"><i class="bv-bar-fill" style="width:${usedPct.toFixed(1)}%;background:#f472b6"></i></div>
+      <p class="bv-note">${free > 0 ? `REGIE heeft nog ${free} van ${maxPositions} posities vrij voor een KOOP-advies.` : `REGIE gebruikt het maximum van ${maxPositions} posities; nieuwe KOOP-adviezen wachten.`}</p>
+      <p class="bv-note">${risk.paperbotPositionOnlyVeto ? "RISK blokkeert alleen de paperbot (maximale positie); de REGIE-proef houdt eigen ruimte." : "De REGIE-proef heeft een eigen portefeuille en eigen ruimte, naast de ene positie van de paperbot."}</p>
+      <p class="bv-note">${positions.length ? `Open in REGIE: ${positions.map((position) => `${esc(position?.symbol || "?")}/EUR`).join(", ")}.` : "Geen open REGIE-posities; wacht op een KOOP-advies."}</p>`
+    : '<p class="bv-empty">REGIE-proefportefeuille is niet beschikbaar.</p>';
+  return `<section class="bv-card bv-regie-account-card" id="regie-account" aria-label="Gewogen staat van dienst en eigen positieruimte">
+    <h3>Gewogen staat van dienst en eigen positieruimte</h3>
+    <div class="bv-regie-account">
+      <article class="bv-account-panel" id="regie-learning-summary">
+        <h4>Gewogen staat van dienst</h4>
+        ${weightedBlock}
+        <p class="bv-account-result">${esc(learningLine)}</p>
+        ${weighted?.fairness?.note ? `<small class="bv-account-note">${esc(weighted.fairness.note)}</small>` : ""}
+      </article>
+      <article class="bv-account-panel" id="regie-position-room">
+        <h4>Eigen REGIE-positieruimte</h4>
+        ${accountBlock}
+      </article>
+    </div>
+  </section>`;
+}
+
 function renderAdvice(data) {
   const target = $("#advice-overview");
   if (!target) return;
@@ -378,6 +440,7 @@ function renderAdvice(data) {
       <p class="bv-next"><b>Eerst nodig:</b> ${esc(advice.nextStep)}</p>
       ${advice.blocker ? `<p class="bv-blocker"><b>Belangrijkste blokkade: ${esc(advice.blocker.label)}</b> ${esc(advice.blocker.detail)}<span>Wat moet er veranderen: ${esc(advice.blocker.fix)}</span></p>` : ""}
       ${(advice.disagreements || []).length ? `<div class="bv-disagree"><b>REGIE en paperbot verschillen:</b><ul>${advice.disagreements.map((item) => `<li>${esc(item.symbol)}/EUR · REGIE ${esc(item.advice)} · paperbot: ${esc(item.paperbot)} — ${esc(item.text || "")}</li>`).join("")}</ul></div>` : ""}</div></section>
+    ${regieAccountHtml(data)}
     <section class="bv-grid-two"><article class="bv-card"><h3>Advieskracht in de tijd</h3>${historyChart(history)}
       <p class="bv-note">Elk punt is een vastgelegd advies met de advieskracht (0–100). Groen = koop, rood = verkoop, amber = geblokkeerd, blauw = wachten of kans.${advice.historyUpdatedAt ? ` Bijgewerkt ${esc(fmtShort(advice.historyUpdatedAt))}.` : ""}</p></article>
       <article class="bv-card"><h3>Laatste adviezen</h3>${history.length ? `<ul class="bv-history">${history.slice(-12).reverse().map((point) => `<li><time>${esc(fmtShort(point.at))}</time><b>${esc(point.verdict)}</b>${point.symbol ? `<span>${esc(point.symbol)}/EUR</span>` : ""}<small>score ${point.score ?? "—"} · ${point.confidence ?? "—"}%</small></li>`).join("")}</ul>` : '<p class="bv-empty">Nog geen adviezen vastgelegd.</p>'}</article></section>
@@ -388,8 +451,8 @@ function renderAdvice(data) {
         ${sells.length ? `<p class="bv-note">${esc(advice.sellNote)}</p>` : ""}</article></section>
     ${paperTriggers.length ? `<section class="bv-card"><h3>Papieren voorwaardelijke orders van de paperbot</h3><ul class="bv-history">${paperTriggers.map((item) => `<li><b>${esc(item.symbol)}/EUR</b><span>${esc(item.triggerText)}</span><small>${esc(TRIGGER_STATUS[item.status] || item.status || "")}${isNum(item.distancePct) ? ` · afstand ${fmtPct(Math.abs(item.distancePct))}` : ""}${item.near ? " · NADERT" : ""}</small></li>`).join("")}</ul><p class="bv-note">Deze papieren voorwaardelijke orders staan in het fictieve register; er wordt niets op de beurs geplaatst.</p></section>` : ""}
     <section class="bv-card"><h3>Invoer van de tien bots</h3><p class="bv-note">${esc(advice.inputsNote)}</p>
-      <div class="bv-table-scroll"><table class="bv-table"><thead><tr><th>Bot</th><th>Bijdrage</th><th>Status</th><th>Oordeel</th><th>Munt</th><th>Gezondheid</th><th>Wat de bot ziet</th></tr></thead><tbody>
-        ${(advice.inputs || []).map((row) => `<tr><td><b style="color:${esc(row.color)}">${esc(row.name)}</b><br><small>${esc(row.role)}</small></td><td>${esc(row.contribution)}</td><td>${esc(row.status)}</td><td>${esc(row.verdict)}</td><td>${row.symbol ? `${esc(row.symbol)}/EUR` : "—"}</td><td>${row.health ? `${healthBadge(row.health)}${(row.health.issues || []).length ? `<br><small>${esc(row.health.issues.map((issue) => issue.text).join(" "))}</small>` : ""}` : "—"}</td><td class="bv-wrap">${esc(row.headline)}</td></tr>`).join("")}</tbody></table></div></section>`;
+      <div class="bv-table-scroll"><table class="bv-table bv-mobile-cards bv-inputs-table"><thead><tr><th>Bot</th><th>Bijdrage</th><th>Status</th><th>Oordeel</th><th>Munt</th><th>Gezondheid</th><th>Wat de bot ziet</th></tr></thead><tbody>
+        ${(advice.inputs || []).map((row) => `<tr><td data-label="Bot"><b style="color:${esc(row.color)}">${esc(row.name)}</b><br><small>${esc(row.role)}</small></td><td data-label="Bijdrage">${esc(row.contribution)}</td><td data-label="Status">${esc(row.status)}</td><td data-label="Oordeel">${esc(row.verdict)}</td><td data-label="Munt">${row.symbol ? `${esc(row.symbol)}/EUR` : "—"}</td><td data-label="Gezondheid">${row.health ? `${healthBadge(row.health)}${(row.health.issues || []).length ? `<br><small>${esc(row.health.issues.map((issue) => issue.text).join(" "))}</small>` : ""}` : "—"}</td><td class="bv-wrap bv-mobile-wide" data-label="Wat de bot ziet">${esc(row.headline)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 
 export function renderBotViews(data) {

@@ -376,8 +376,11 @@ function renderDossiers(data) {
     return;
   }
   const frameKeys = ["5m", "15m", "1u", "4u", "1d"];
-  const frameCell = (frame) => {
-    if (!frame?.available) return '<span class="dossier-frame dossier-none">geen data</span>';
+  const frameCell = (frame, key, item) => {
+    const ownPatterns = item?.patternsByFrame?.[key];
+    const ownBits = ownPatterns ? [...(ownPatterns.setups || []), ...(ownPatterns.patterns || [])].map((name) => patternLabels[name] || name) : [];
+    const patternHtml = ownBits.length ? `<small class="dossier-patterns">${escapeHtml(ownBits.join(" · "))}</small>` : "";
+    if (!frame?.available) return `<span class="dossier-frame dossier-none">geen data</span>${patternHtml}`;
     const bits = [];
     if (isNum(frame.rsi)) bits.push(`RSI ${fmtNum(frame.rsi, 1)}`);
     if (isNum(frame.volumeRatio)) bits.push(`${fmtNum(frame.volumeRatio, 1)}× vol`);
@@ -385,8 +388,9 @@ function renderDossiers(data) {
     else if (frame.retest) bits.push("terugtest");
     const above = isNum(frame.close) && isNum(frame.ema20) && frame.close > frame.ema20;
     const tone = frame.bullish || above ? "positive" : frame.trend === "omlaag" || frame.trend === "onder EMA20" ? "negative" : "warning";
-    return `<span class="dossier-frame ${tone}">${escapeHtml(frame.trend)}</span>${bits.length ? `<small>${escapeHtml(bits.join(" · "))}</small>` : ""}`;
+    return `<span class="dossier-frame ${tone}">${escapeHtml(frame.trend)}</span>${bits.length ? `<small>${escapeHtml(bits.join(" · "))}</small>` : ""}${patternHtml}`;
   };
+  const patternLabels = { trendFollowing: "trendvolgend", breakout: "uitbraak", pullback: "terugtest", meanReversion: "mean-reversion", momentum: "momentum", hammer: "hamer", bullishEngulfing: "bullish engulfing", bearishEngulfing: "bearish engulfing", threeInsideUp: "three inside up" };
   const outcomeText = (outcomes) => {
     const summary = outcomes?.summary;
     if (!summary) return "";
@@ -394,7 +398,8 @@ function renderDossiers(data) {
     if (isNum(summary.avg1u)) bits.push(`1u ${fmtPct(summary.avg1u, true)}`);
     if (isNum(summary.avg4u)) bits.push(`4u ${fmtPct(summary.avg4u, true)}`);
     if (isNum(summary.avg24h)) bits.push(`24u ${fmtPct(summary.avg24h, true)}`);
-    return bits.length ? `Uitkomst gemiddeld: ${bits.join(" · ")} (${summary.up}↑/${summary.down}↓)` : "Uitkomst nog niet gemeten; horizons lopen.";
+    if (isNum(summary.avg72u)) bits.push(`72u ${fmtPct(summary.avg72u, true)}`);
+    return bits.length ? `Uitkomst gemiddeld: ${bits.join(" · ")} (${summary.up}↑/${summary.down}↓ · netto na kosten)` : "Uitkomst nog niet gemeten; horizons lopen.";
   };
   const rows = items.map((item) => {
     const plan = item.plan;
@@ -424,7 +429,12 @@ function renderDossiers(data) {
     const conditionChanges = (history.conditionChanges || []).slice(-3).map((row) => `${row.condition} ${row.met ? "weg" : "terug"}`);
     const link = item.paperbotLink;
     const linkText = link ? `${link.decision}${isNum(link.at) ? ` (${dossierTime(link.at)} geleden)` : ""}${isNum(link.net) ? ` · netto ${fmtEurSigned(link.net)}` : ""}` : "geen paperbotbeslissing voor deze munt";
+    const confluence = (item.confluence || []).map((row) => `${patternLabels[row.key] || row.key} (${row.frames.join("+")})`);
+    const patternsText = (item.patterns || []).map((name) => patternLabels[name] || name);
     const more = [
+      patternsText.length || confluence.length || item.fallback?.used
+        ? `<span><b>Patronen:</b> ${escapeHtml([...patternsText, ...(confluence.length ? [`samenloop ${confluence.join(", ")}`] : []), ...(item.fallback?.used ? [`terugval ${item.fallback.frame} (5m ontbreekt)`] : []), ...(item.bearish ? ["bearish"] : []), ...(item.emaBreak ? ["EMA-breuk"] : [])].join(" · "))}</span>`
+        : "",
       contextBits.length ? `<span><b>Marktcontext:</b> ${escapeHtml(contextBits.join(" · "))}</span>` : "",
       `<span><b>Paperbot:</b> ${escapeHtml(linkText)}</span>`,
       `<span><b>Uitkomsten:</b> ${escapeHtml(outcomeText(item.outcomes))}</span>`,
@@ -435,20 +445,20 @@ function renderDossiers(data) {
     ].filter(Boolean).join("");
     const changeTone = item.change24h > 0 ? "positive" : item.change24h < 0 ? "negative" : "";
     const change = isNum(item.change24h) ? fmtPct(item.change24h, true) : "—";
-    const outcomeBits = item.outcomes?.summary ? [item.outcomes.summary.avg1u, item.outcomes.summary.avg4u, item.outcomes.summary.avg24h] : [];
+    const outcomeBits = item.outcomes?.summary ? [item.outcomes.summary.avg1u, item.outcomes.summary.avg4u, item.outcomes.summary.avg24h, item.outcomes.summary.avg72u] : [];
     const outcomeShort = [isNum(outcomeBits[0]) ? `1u ${fmtPct(outcomeBits[0], true)}` : null, isNum(outcomeBits[1]) ? `4u ${fmtPct(outcomeBits[1], true)}` : null].filter(Boolean).join(" · ");
     return `<tr title="${escapeHtml(item.readout || "")}">
       <td class="dossier-coin"><button type="button" class="sym-link${item.symbol === data.selected ? " current" : ""}" data-symbol="${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}/EUR</button><small>${fmtPrice(item.price)} · <span class="${changeTone}">${change}</span>${history.since ? ` · status sinds ${dossierTime(history.since)}` : ""}</small></td>
       <td class="dossier-status"><span class="chip ${verdictTone[item.verdict] || ""}">${escapeHtml(item.verdictLabel || item.verdict)}</span>${outcomeShort ? `<small class="dossier-outcome">${escapeHtml(outcomeShort)}</small>` : ""}${link ? `<small class="dossier-link">papierbot: ${escapeHtml(link.decision)}</small>` : ""}${qualityHtml}</td>
-      ${frameKeys.map((key) => `<td class="dossier-frame-cell" data-label="${key}">${frameCell(item.frames?.[key])}</td>`).join("")}
-      <td class="dossier-needed">${neededHtml}<small class="dossier-context">${escapeHtml(contextBits.slice(0, 3).join(" · "))}</small>${more ? `<details class="dossier-more"><summary>context, historie & uitkomst</summary><span>${more}</span></details>` : ""}</td>
+      ${frameKeys.map((key) => `<td class="dossier-frame-cell" data-label="${key}">${frameCell(item.frames?.[key], key, item)}</td>`).join("")}
+      <td class="dossier-needed">${neededHtml}<small class="dossier-context">${escapeHtml([...(item.fallback?.used ? [`terugval ${item.fallback.frame}`] : []), ...(item.bearish ? ["bearish patroon"] : []), ...(item.emaBreak ? ["EMA-breuk"] : []), ...contextBits].slice(0, 4).join(" · "))}</small>${more ? `<details class="dossier-more"><summary>patronen, context, historie & uitkomst</summary><span>${more}</span></details>` : ""}</td>
     </tr>`;
   }).join("");
   target.innerHTML = `<div class="bv-table-scroll"><table class="bv-table dossier-table"><thead><tr><th>Munt</th><th>Status</th>${frameKeys.map((key) => `<th>${key}</th>`).join("")}<th>Wat is er nodig om te traden?</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 
-const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE", regie_sell: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER", planner_stale: "PLANNER", open_without_stop: "STOP", live_stopped: "LIVE", recovery_pause: "LIVE", daily_loss_near: "RISK", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", setup_ready: "SNIPER", paper_published: "PAPERBOT", setup_retracted: "SNIPER", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE", regie_sell: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER", planner_stale: "PLANNER", open_without_stop: "STOP", live_stopped: "LIVE", recovery_pause: "LIVE", daily_loss_near: "RISK", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
 
 // Elke melding krijgt een vast sprongdoel: pagina, sectie en eventueel tabblad.
 function notificationRoute(item) {

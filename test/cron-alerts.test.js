@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { initialLedger } from "../lib/paper.js";
+import { cronAlertItems } from "../lib/alert-delivery.js";
 import { schedulerDay } from "../lib/cadence.js";
 import { decodeStoredJson, encodeStoredJson } from "../lib/store.js";
 import { STATE_KEY, withCronFixture } from "./cron-harness.js";
 
 const ALERT_ENV = { ALERT_WEBHOOK_URL: "https://hooks.example.test/alert", ALERT_WEBHOOK_TOKEN: "secret-token", LIVE_DAILY_LOSS_EUR: "5" };
+const NOW = Date.parse("2026-12-28T12:00:00Z");
 const CLEAR_ENV = ["RESEND_API_KEY", "ALERT_EMAIL_TO", "ALERT_EMAIL_FROM", "COINGECKO_DEMO_API_KEY"];
 
 async function seededCron(options, fn) {
@@ -58,6 +60,21 @@ test("the minute cron posts urgent alerts to the configured webhook and stores a
     assert.equal(second.body.executionOk, true);
     assert.equal(hookCalls.length, 0, "a stored alertState prevents the same alert from being sent twice");
   });
+});
+
+test("paperbot open and close events become immediate deduplicated alerts", () => {
+  const state = { ...initialLedger(), events: [
+    { type: "opened", at: NOW - 60000, symbol: "SOL", price: 101.25 },
+    { type: "closed", at: NOW - 30000, symbol: "SOL", reason: "target", net: 4.2 },
+    { type: "opened", at: NOW - 60 * 60000, symbol: "BTC", price: 40000 }
+  ] };
+  const first = cronAlertItems(state, { env: {}, now: NOW, preferences: null });
+  const kinds = first.items.map((item) => item.kind);
+  assert.deepEqual(kinds.sort(), ["paper_closed", "paper_opened"]);
+  assert.match(first.items.find((item) => item.kind === "paper_opened").text, /Fictieve positie geopend/);
+  assert.match(first.items.find((item) => item.kind === "paper_closed").text, /doel bereikt.*4,20/);
+  const second = cronAlertItems({ ...state, alertState: first.alertState }, { env: {}, now: NOW + 60000, preferences: null });
+  assert.equal(second.items.some((item) => ["paper_opened", "paper_closed"].includes(item.kind)), false);
 });
 
 test("a failing webhook never blocks the minute cron and keeps no delivered alertState", async () => {

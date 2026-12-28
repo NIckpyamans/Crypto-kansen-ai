@@ -914,6 +914,13 @@ label { color: var(--muted); font-size: .85rem; }
   .bv-status, .bv-advice-price, .desk-ohlc, .mkt-symbol strong { white-space: normal; }
 }
 
+@media (max-width: 420px) {
+  .desk-topbar { gap: 6px; padding: 8px; }
+  .desk-topbar .desk-brand { gap: 6px; }
+  .desk-topbar .desk-brand-text strong { font-size: .84rem; letter-spacing: -.01em; }
+  .desk-topbar #refresh { padding: 8px 9px; }
+}
+
 @media (max-width: 380px) {
   .live-pill { display: none; }
   .desk-topbar { padding: 8px; }
@@ -994,4 +1001,26 @@ label { color: var(--muted); font-size: .85rem; }
 @media (max-width: 380px) {
   .desk-topbar .desk-brand { gap: 7px; }
   .desk-topbar .desk-brand-text strong { font-size: .82rem; }
+}
+/* Controlelijst, patroonmeting en vaste beslisregel */
+.checklist-list { list-style: none; padding-left: 0; display: grid; gap: 7px; }
+.checklist-row { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
+.checklist-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; margin-top: 1px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .68rem; font-weight: 900; }
+.checklist-icon.positive { color: #86efac; border-color: rgba(134, 239, 172, .45); background: rgba(34, 197, 94, .1); }
+.checklist-icon.warning { color: #fcd34d; border-color: rgba(252, 211, 77, .45); background: rgba(245, 158, 11, .1); }
+.checklist-icon.negative { color: #fda4af; border-color: rgba(253, 164, 175, .45); background: rgba(244, 63, 94, .1); }
+.checklist-row strong { color: var(--text); }
+.checklist-row em { color: #cbd5e1; font-style: normal; font-weight: 700; }
+.checklist-row small { color: var(--muted); }
+.pattern-study-table { width: 100%; font-size: .7rem; }
+.pattern-study-table th, .pattern-study-table td { padding: 5px 6px; text-align: right; white-space: nowrap; }
+.pattern-study-table th:first-child, .pattern-study-table td:first-child { text-align: left; white-space: normal; }
+.pattern-study-table small { color: var(--muted); font-size: .62rem; }
+.dossier-patterns { color: #c4b5fd; font-weight: 700; }
+.insight-card-checklist, .insight-card-pattern { align-self: start; }
+.insight-meta { display: flex; justify-content: flex-end; margin: -2px 0 6px; color: var(--muted); font-size: .62rem; font-weight: 600; }
+.insight-meta small { white-space: normal; }
+.insight-rule { margin: 0 0 8px; line-height: 1.55; }
+@media (max-width: 760px) {
+  .pattern-study-table th, .pattern-study-table td { padding: 4px 5px; font-size: .66rem; }
 }

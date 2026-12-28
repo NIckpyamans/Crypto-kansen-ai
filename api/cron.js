@@ -35,6 +35,7 @@ import { paperBudgetStatus, scanBudgetDecision } from "../lib/budget-guard.js";
 import { regieWatchFor, runMinuteWatch, withWatchConfirmations } from "../lib/minute-check.js";
 import { buildBackup, verifyBackup } from "../lib/backup.js";
 import { mergeCoinDossiers, updateCoinDossierTracking } from "../lib/coin-dossiers.js";
+import { buildScanChecklist } from "../lib/scan-checklist.js";
 
 // Light fingerprint of the inputs that change the optional analyses. Raw
 // ticks are excluded on purpose: they move every scan, while the regime,
@@ -406,6 +407,11 @@ export default async function handler(request, response) {
       alertDelivery = recordAlertDelivery(alertDelivery, regieAlertRecord.delivery, regieAlertRecord.items, evaluatedAt);
     }
     next.alertDelivery = recordAlertDelivery(alertDelivery, alerted.delivery, alerted.items, evaluatedAt);
+    next.scanChecklist = buildScanChecklist({ market: { health: market.health, selectedMarket: market.selectedMarket
+      || (market.universeMarkets || []).find((row) => row.symbol === (next.position?.symbol || next.pending?.symbol))
+      || market.universeMarkets?.[0] || null, universeMarkets: market.universeMarkets, quotes: market.quotes,
+      coinDossiers: next.coinDossiers || market.coinDossiers }, state: next, now: evaluatedAt,
+      alertItems: alerted.items, delivery: alerted.delivery });
     // Dagelijkse reservekopie van het papierregister en de REGIE-portefeuille.
     // De kopie valt onder de papierlaag, zodat de bronlaag-tempogrens de
     // reservekopie nooit kan blokkeren. De terugzetproef draait vóór de

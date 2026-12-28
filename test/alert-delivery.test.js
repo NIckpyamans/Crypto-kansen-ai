@@ -24,6 +24,7 @@ test("channels stay off without configuration and enable only https webhooks and
   assert.equal(alertChannels({ NTFY_TOPIC: "x" }).ntfy, false, "short ntfy topics are rejected");
   assert.ok(URGENT_KINDS.includes("regie_buy") && URGENT_KINDS.includes("regie_sell"));
   assert.ok(URGENT_KINDS.includes("live_stopped") && URGENT_KINDS.includes("daily_loss_near") && URGENT_KINDS.includes("strong_advice"));
+  assert.ok(URGENT_KINDS.includes("paper_opened") && URGENT_KINDS.includes("paper_closed"));
 });
 
 test("without channels nothing is fetched and quiet notifications are never sent", async () => {
@@ -34,7 +35,7 @@ test("without channels nothing is fetched and quiet notifications are never sent
   assert.equal(none.sent.length, 0);
   assert.equal(none.skipped.length, 1);
 
-  const quiet = [{ id: "paper_opened|1", kind: "paper_opened", tone: "warning", title: "Papier", text: "Fictief", at: NOW }];
+  const quiet = [{ id: "dossier_status|1", kind: "dossier_status", tone: "warning", title: "Dossier", text: "Observatie", at: NOW }];
   const onlyQuiet = await deliverAlerts({ items: quiet, env: ENV, fetcher: async () => { calls += 1; return json(); }, now: NOW });
   assert.equal(calls, 0, "quiet updates stay in the archive and daily digest");
   assert.equal(onlyQuiet.skipped.length, 1);
@@ -42,7 +43,7 @@ test("without channels nothing is fetched and quiet notifications are never sent
 
 test("webhook and e-mail are posted with only the urgent kinds and optional token", async () => {
   const calls = [];
-  const items = [urgent(), { id: "paper_opened|1", kind: "paper_opened", title: "Rustig", text: "Mag niet mee", at: NOW }];
+  const items = [urgent(), { id: "dossier_status|1", kind: "dossier_status", title: "Rustig", text: "Mag niet mee", at: NOW }];
   const env = { ...ENV, ALERT_WEBHOOK_TOKEN: "secret-token" };
   const result = await deliverAlerts({ items, env, now: NOW, fetcher: async (url, init) => {
     calls.push({ url, init }); return json();

@@ -171,8 +171,73 @@ function opsHtml(ops) {
   </div>`;
 }
 
+function checklistHtml(checklist) {
+  const c = checklist && typeof checklist === "object" ? checklist : null;
+  if (!c || !Array.isArray(c.checks) || !c.checks.length) {
+    return `<div class="insight-meta"><small>wacht op scan</small></div><p class="shadow-note">De volgende volledige scan vult de controlelijst met data, datagaten, leeftijd, spread en meldingslatentie.</p>`;
+  }
+  const toneClass = { ok: "positive", warn: "warning", fail: "negative", info: "" };
+  const icon = { ok: "✓", warn: "!", fail: "×", info: "i" };
+  const rows = c.checks.map((check) => `<li class="checklist-row"><span class="checklist-icon ${toneClass[check.status] || ""}">${icon[check.status] || "·"}</span><span><strong>${esc(check.label)}</strong> <em>${esc(check.value)}</em><br><small>${esc(check.detail || "")}</small></span>`).join("");
+  return `<div class="insight-meta"><small class="${toneClass[c.status] || ""}">${esc(c.status === "ok" ? "alles in orde" : c.status === "fail" ? "actie nodig" : "aandacht")} · ${when(c.checkedAt)}</small></div>
+    <ul class="extra-list checklist-list">${rows}</ul><small>${esc(c.note || "")}</small>`;
+}
+
+function patternStudyHtml(study) {
+  const s = study && typeof study === "object" ? study : null;
+  if (!s || !s.count) {
+    return `<div class="insight-meta"><small>nog geen metingen</small></div><p class="shadow-note">De eerste patroonmetingen verschijnen zodra volledige scans patronen op gevolgde munten vastleggen. Netto is na het kostenmodel; alleen observatie.</p>`;
+  }
+  const horizons = Array.isArray(s.horizons) ? s.horizons : [1, 4, 24, 72];
+  const metric = (source, h) => source?.[h] ?? source?.[String(h)];
+  const head = `<tr><th>Groep</th>${horizons.map((h) => `<th>${h}u</th>`).join("")}</tr>`;
+  const row = (label, source) => {
+    const hasAny = horizons.some((h) => metric(source, h)?.count > 0);
+    if (!hasAny) return "";
+    return `<tr><td>${esc(label)}</td>${horizons.map((h) => {
+      const m = metric(source, h);
+      if (!m || !m.count) return `<td>${m?.missed ? `<small>${m.missed} gemist</small>` : "—"}</td>`;
+      const tone = m.averageNetPercent > 0 ? "positive" : m.averageNetPercent < 0 ? "negative" : "";
+      return `<td class="${tone}">${pctFmt(m.averageNetPercent, true)} <small>${m.count}×</small>${m.missed ? ` <small>${m.missed} gemist</small>` : ""}</td>`;
+    }).join("")}</tr>`;
+  };
+  const setupLabels = { trendFollowing: "trendvolgend", breakout: "uitbraak", pullback: "terugtest", meanReversion: "mean-reversion", momentum: "momentum", hammer: "hamer", bullishEngulfing: "bullish engulfing", bearishEngulfing: "bearish engulfing", threeInsideUp: "three inside up" };
+  const setupRows = [...Object.entries(s.setups || {}), ...Object.entries(s.patterns || {})].map(([key, value]) => row(setupLabels[key] || key, value)).join("");
+  const regimeRows = Object.entries(s.regimes || {}).map(([key, value]) => row(`regime ${key}`, value)).join("");
+  const frameRows = Object.entries(s.frames || {}).map(([key, value]) => row(`timeframe ${key}`, value)).join("");
+  const extraRows = [...row("bearish patroon", s.bearish), ...row("EMA-breuk", s.emaBreaks)].join("");
+  const confluence = (s.confluence || []).map((item) => {
+    const m4 = metric(item, 4), m24 = metric(item, 24);
+    return `<li>${esc(setupLabels[item.key] || item.key)} op ${esc(item.frames.join("+"))}: ${m4?.count ? `${pctFmt(m4.averageNetPercent, true)} (${m4.count}× 4u)` : "nog geen 4u-uitkomst"}${m24?.count ? ` · ${pctFmt(m24.averageNetPercent, true)} (${m24.count}× 24u)` : ""}</li>`;
+  }).join("");
+  const perFrame = Object.entries(s.patternFrames || {}).flatMap(([pattern, frames]) => Object.entries(frames || {})
+    .map(([frame, value]) => { const m = metric(value, 4); return m?.count ? `${setupLabels[pattern] || pattern} ${frame}: ${pctFmt(m.averageNetPercent, true)} (${m.count}×)` : null; })
+    .filter(Boolean)).slice(0, 12);
+  return `<div class="insight-meta"><small>${s.count} metingen · netto na ${numFmt(s.feeRoundTripPct || 1, 1)}% kosten</small></div>
+    <div class="table-scroll"><table class="bv-table pattern-study-table"><thead>${head}</thead><tbody>${row("alle metingen", s.baseline)}${setupRows}${extraRows}${regimeRows}${frameRows}</tbody></table></div>
+    ${confluence ? `<p><strong>Samenloop over timeframes</strong></p><ul class="extra-list">${confluence}</ul>` : ""}
+    ${perFrame.length ? `<details class="dossier-more"><summary>Patronen per timeframe (4u netto)</summary><small>${esc(perFrame.join(" · "))}</small></details>` : ""}
+    <small>Prospectieve meting op gevolgde munten. Elke horizon telt alleen waargenomen verse biedprijzen; gemiste peilingen tellen apart. Geen bewijs van toekomstig rendement.</small>`;
+}
+
+function decisionGateHtml(gate) {
+  const g = gate && typeof gate === "object" ? gate : null;
+  if (!g) return `<div class="insight-meta"><small>wacht op data</small></div><p class="shadow-note">De beslisregel verschijnt zodra de proefvarianten en patroonmetingen geladen zijn.</p>`;
+  const p = g.promotion || {}, pat = g.patterns || {};
+  const rule = String(g.rule || "").replace(/^Vaste regel:\s*/i, "");
+  return `<div class="insight-meta"><small class="positive">officiële regels staan vast</small></div>
+    <p class="insight-rule"><strong>Vaste regel:</strong> ${esc(rule)}</p>
+    <ul class="extra-list"><li>Proefvarianten: ${p.promote || 0} klaar voor promotie · ${p.measure || 0} meer meten · ${p.stop || 0} stop · ${p.unknown || 0} onbeslist (${p.total || 0} varianten).</li>
+      <li>Patronen: ${pat.observations || 0} observaties · ${pat.measuredAt4u || 0} afgeronde 4u-metingen (minimaal ${pat.minimumSamples || 30} nodig voor beoordeling) · ${esc(pat.costNote || "netto na kosten")}.</li>
+      <li>Status: ${g.readyToReview ? "genoeg data voor handmatige beoordeling; er wijzigt nog niets automatisch." : "meer meten nodig; geen officiële regel wijzigt."}</li></ul>
+    <small>${esc(g.note || "")}</small>`;
+}
+
 export function renderInsights(data) {
   if (!data) return;
+  set("#scan-checklist", checklistHtml(data.scanChecklist));
+  set("#pattern-study", patternStudyHtml(data.patternStudy));
+  set("#decision-gate", decisionGateHtml(data.decisionGate));
   set("#paper-forensics", forensicsHtml(data.forensics));
   set("#advice-calibration", calibrationHtml(data.scoreboard));
   set("#blocker-outcomes", blockerOutcomesHtml(data.blockerOutcomes));

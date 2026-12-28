@@ -568,14 +568,16 @@ function renderSetupStudy(study) {
   if (!study?.count) return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Nog geen meetpunten met gezonde marktdata.</p>';
   const labels={allowed:'Door het nieuwe filter',blocked:'Alleen door het oude filter',trendFollowing:'Trend volgen',breakout:'Uitbraak',pullback:'Terugval in trend',meanReversion:'Terug naar gemiddelde',
     momentum:'Momentum',hammer:'Hammer',bullishEngulfing:'Bullish engulfing',bearishEngulfing:'Bearish engulfing',threeInsideUp:'Three inside up'};
-  const values = horizons => [1,4,24].map(h=>{
-    const value=horizons?.[h];
+  const hs = Array.isArray(study.horizons) && study.horizons.length ? study.horizons : [1,4,24,72];
+  const values = horizons => hs.map(h=>{
+    const value=horizons?.[h] ?? horizons?.[String(h)];
     return h+'u: '+(value?.count ? pct.format(value.averageNetPercent)+'% (n='+value.count+')' : 'nog geen data')+(value?.missed ? ', '+value.missed+' gemist' : '');
   }).join(' · ');
   const row = (label,horizons) => '<p><strong>'+escapeHtml(label)+'</strong> · '+escapeHtml(values(horizons))+'</p>';
   const group = (title,rows,suffix='') => '<h4>'+title+'</h4>'+Object.entries(rows||{}).map(([k,v])=>row((labels[k]||k)+suffix,v)).join('');
-  return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Netto koersbeweging bij later ontvangen koersen voor maximaal drie liquide kandidaten per scan, na spread en 0,5% gesimuleerde kosten per kant. Geen orders; labels kunnen overlappen. Ook rode patronen worden alleen als observatie gemeten. Kleine aantallen zijn geen conclusie.</p>'+
-    row('Alle meetpunten (referentie)',study.baseline)+group('Strategieën',study.setups)+group('Kaarspatronen',study.patterns)+group('Nederlandse tijd',study.blocks,' uur')+group('Nieuw instapfilter versus eerdere regels',study.entryComparison);
+  return '<h3>Strategieën, kaarspatronen en tijdsblokken</h3><p>Netto koersbeweging bij later ontvangen koersen voor alle gevolgde munten, per 15m/1u/4u-timeframe en per regime, na spread en 0,5% gesimuleerde kosten per kant. Geen orders; labels kunnen overlappen. Ook rode patronen en EMA-breuken worden alleen als observatie gemeten. Kleine aantallen zijn geen conclusie.</p>'+
+    row('Alle meetpunten (referentie)',study.baseline)+group('Strategieën',study.setups)+group('Kaarspatronen',study.patterns)+group('Bearish patroon',{bearish:study.bearish})+group('EMA-breuk',{emaBreak:study.emaBreaks})+
+    group('Timeframes',study.frames)+group('Marktregime',study.regimes)+group('Nederlandse tijd',study.blocks,' uur')+group('Nieuw instapfilter versus eerdere regels',study.entryComparison);
 }
 
 function renderResearch(research) {

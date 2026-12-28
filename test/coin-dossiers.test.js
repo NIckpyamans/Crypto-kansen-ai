@@ -51,7 +51,8 @@ function marketFixture() {
   const dotQuote = quote("DOT", 1, 1.001);
   return {
     tracked: {
-      SUI: { technical: technical(), candles: candles(100, 101.2, 250), quote: suiQuote },
+      SUI: { technical: technical(), candles: candles(100, 101.2, 250), quote: suiQuote,
+        setupStudy: { setups: ["trendFollowing", "breakout"], patterns: ["hammer"], volumeRatio: 2.2 } },
       ETH: { technical: technical({ available: true, aligned: false, structure: false, volumeConfirmed: false,
         fiveMinute: flatFrame(), fifteenMinute: flatFrame(), oneHour: flatFrame(), fourHour: flatFrame(), oneDay: flatFrame() }),
         candles: [], quote: ethQuote },
@@ -87,6 +88,9 @@ test("SNIPER builds a candle dossier for every watched coin with what the candle
   assert.equal(sui.frames["5m"].rsi, 58);
   assert.match(sui.readout, /5m: opwaarts/);
   assert.match(sui.readout, /1d: opwaarts/);
+  assert.deepEqual(sui.setups, ["trendFollowing", "breakout"]);
+  assert.deepEqual(sui.patterns, ["hammer"]);
+  assert.match(sui.readout, /patronen: trendvolgend, uitbraak, hamer/);
   assert.equal(sui.checks.aligned, true);
   assert.equal(sui.verdict, "klaar");
   assert.deepEqual(sui.needed, []);
@@ -127,8 +131,11 @@ test("the dossier briefing goes to all ten bots and summary sorting puts ready c
     assert.ok(summary.botBriefs[key].length > 20);
   }
   assert.match(summary.botBriefs.sniper, /SUI/);
+  assert.match(summary.botBriefs.sniper, /trendvolgend: SUI/);
   assert.match(summary.botBriefs.sniper, /Papierbot klaar: SUI/);
   assert.match(summary.botBriefs.scout, /SUI/);
+  assert.match(summary.botBriefs.signal, /uitbraak: SUI/);
+  assert.match(summary.botBriefs.signal, /hamer: SUI/);
   assert.match(summary.botBriefs.chief, /boven EMA20 op 1d/);
   assert.match(summary.note, /Alleen observatie/);
   const stale = summarizeCoinDossiers(dossiers, { now: NOW + 20 * 60000 });
@@ -153,10 +160,12 @@ test("empty dossiers stay explicit and normalising and merging keep the latest c
   assert.equal(merged.updatedAt, NOW + 60000);
   assert.equal(merged.items.SUI.frames["5m"].trend, "boven EMA20/50");
   assert.ok(merged.items.ETH, "older coins stay in the set when a single coin is refreshed");
-  const normalized = normalizeCoinDossiers({ items: { "b@d": { verdict: "klaar" }, "sui-eur": { symbol: "sui", verdict: "klaar", needed: "x" } } });
+  const normalized = normalizeCoinDossiers({ items: { "b@d": { verdict: "klaar" }, "sui-eur": { symbol: "sui", verdict: "klaar", needed: "x", setups: ["breakout", "onbekend"], patterns: ["hammer", "onbekend"] } } });
   assert.deepEqual(Object.keys(normalized.items), ["SUI"]);
   assert.equal(normalized.items.SUI.verdict, "geen-data");
   assert.deepEqual(normalized.items.SUI.needed, []);
+  assert.deepEqual(normalized.items.SUI.setups, ["breakout"]);
+  assert.deepEqual(normalized.items.SUI.patterns, ["hammer"]);
   assert.equal(normalized.count, 1);
 });
 

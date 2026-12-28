@@ -357,6 +357,134 @@ function nowJumpButton(jump, label) {
   return `<button type="button" class="now-jump" data-now-jump="${esc(jump)}">${esc(label)}</button>`;
 }
 
+const OPP_VERDICT_ORDER = { klaar: 0, "wacht-op-papiercontrole": 1, "technisch-klaar": 2, wacht: 3, geblokkeerd: 4, "geen-data": 5 };
+const OPP_EVIDENCE_LABEL = { insufficient: "nog geen bewijs", "low-coverage": "dekking te laag",
+  promising: "kansrijk bewijs", negative: "negatief bewijs", "below-baseline": "onder basislijn", neutral: "neutraal" };
+const oppEvidenceTone = (status) => status === "promising" ? "positive"
+  : ["negative", "below-baseline"].includes(status) ? "negative"
+    : ["insufficient", "low-coverage"].includes(status) ? "warning" : "";
+const oppVerdictTone = (verdict) => ["klaar", "technisch-klaar"].includes(verdict) ? "positive"
+  : ["geblokkeerd", "geen-data"].includes(verdict) ? "negative"
+    : ["wacht-op-papiercontrole", "wacht"].includes(verdict) ? "warning" : "";
+
+// Bovenkaart in gewone taal: is er een aankoop of koopzone, welke kansen
+// verdienen aandacht en hoeveel patroonbewijs is er? Alleen-lezen observatie.
+function opportunityHtml(data, now = Date.now()) {
+  if (!data) return "";
+  const portfolio = data.portfolio || {};
+  const position = portfolio.position || null, pending = portfolio.pending || null;
+  const markets = Array.isArray(data.markets) ? data.markets : [];
+  const markFor = (symbol) => {
+    const market = markets.find((row) => row.symbol === symbol);
+    return isNum(market?.mid) ? market.mid : isNum(market?.price) ? market.price : null;
+  };
+  const dossierItems = Array.isArray(data.coinDossiers?.items) ? data.coinDossiers.items : [];
+  const held = new Set([position?.symbol, pending?.symbol].filter(Boolean));
+  const chanceItems = dossierItems.filter((item) => item?.symbol && !held.has(item.symbol))
+    .sort((a, b) => (OPP_VERDICT_ORDER[a.verdict] ?? 9) - (OPP_VERDICT_ORDER[b.verdict] ?? 9)
+      || (a.evidence?.status === "promising" ? -1 : 0) - (b.evidence?.status === "promising" ? -1 : 0)
+      || (Number(b.paperbot?.score) || 0) - (Number(a.paperbot?.score) || 0)
+      || String(a.symbol).localeCompare(String(b.symbol))).slice(0, 3);
+
+  const status = position ? { key: "position", title: `Open positie ${position.symbol}/EUR`,
+    sub: `Papier · ${isNum(position.openPnlPct) ? pct(position.openPnlPct, true) : "—"} open resultaat`,
+    pill: "Open positie", tone: "warning", jump: "position-detail", action: "Bekijk positie" }
+    : pending ? { key: "pending", title: `Koopzone ${pending.symbol}/EUR`,
+      sub: `Wacht op instap ${eur(pending.entryLow ?? pending.entry)} – ${eur(pending.entry)}`,
+      pill: "Koopzone", tone: "warning", jump: "position-detail", action: "Bekijk koopzone" }
+      : { key: "none", title: "Geen aankoop", sub: "Geen open positie en geen actieve koopzone.",
+        pill: "Geen aankoop", tone: "positive", jump: "actions", action: "Bekijk acties" };
+
+  let buyHtml = `<p class="opp-empty">De paperbot wacht op een bevestigde setup.</p>`;
+  if (position) {
+    const mark = isNum(position.mark) ? position.mark : markFor(position.symbol);
+    buyHtml = `<dl class="opp-buy-grid">
+      <div><dt>Instap</dt><dd>${eur(position.entry)}</dd></div>
+      <div><dt>Nu</dt><dd>${mark === null ? "—" : eur(mark)}</dd></div>
+      <div><dt>Stop</dt><dd>${price(position.stop)}</dd></div>
+      <div><dt>Doel</dt><dd>${price(position.target)}</dd></div>
+    </dl>`;
+  } else if (pending) {
+    const mark = markFor(pending.symbol);
+    const expiry = isNum(pending.expiresAt) ? `Koopzone verloopt ${when(pending.expiresAt)} (${durationText(pending.expiresAt - now)})`
+      : "Koopzone zonder bekende afloop";
+    buyHtml = `<dl class="opp-buy-grid">
+      <div><dt>Koopzone</dt><dd>${eur(pending.entryLow ?? pending.entry)} – ${eur(pending.entry)}</dd></div>
+      <div><dt>Nu</dt><dd>${mark === null ? "—" : eur(mark)}</dd></div>
+      <div><dt>Stop</dt><dd>${price(pending.stop)}</dd></div>
+      <div><dt>Doel</dt><dd>${price(pending.target)}</dd></div>
+    </dl><p class="opp-subline">${esc(expiry)} · de paperbot koopt alleen binnen de zone.</p>`;
+  }
+
+  const chanceHtml = chanceItems.length ? `<ul class="opp-chance-list">${chanceItems.map((item) => {
+    const evidence = item.evidence;
+    const evidenceText = evidence
+      ? (["insufficient", "low-coverage"].includes(evidence.status)
+        ? `${OPP_EVIDENCE_LABEL[evidence.status]} (${evidence.samples || 0}/${evidence.minimumSamples || 30})`
+        : `${OPP_EVIDENCE_LABEL[evidence.status] || "bewijs"} (${evidence.samples || 0}×)`)
+      : "geen patroon";
+    const why = item.needed?.[0] || (item.entryRule?.action === "allow" ? "Instapregel staat open; wacht op de paperbot."
+      : "Wacht op bevestiging.");
+    const plan = item.plan?.valid && !["wacht", "geblokkeerd", "geen-data"].includes(item.verdict)
+      ? `<small class="opp-plan">Indicatief plan: instap ${eur(item.plan.entry)} · stop ${eur(item.plan.stop)} · doel ${eur(item.plan.target)}</small>` : "";
+    return `<li class="opp-chance">
+      <div class="opp-chance-top"><strong>${esc(item.symbol)}/EUR</strong>
+        <span class="opp-chip ${oppVerdictTone(item.verdict)}">${esc(item.verdictLabel || item.verdict || "wacht")}</span>
+        <span class="opp-chip ${oppEvidenceTone(evidence?.status)}">${esc(evidenceText)}</span></div>
+      <small class="opp-need">${esc(String(why).slice(0, 120))}</small>${plan}</li>`;
+  }).join("")}</ul>` : `<p class="opp-empty">Nog geen muntdossiers gescand. De volgende volledige scan vult de kansenlijst.</p>`;
+
+  const study = data.patternStudy && typeof data.patternStudy === "object" ? data.patternStudy : {};
+  const review = study.review || {}, ready = Array.isArray(review.readyGroups) ? review.readyGroups : [];
+  const next = review.next || null, coverage = study.coverage || {}, shadow = study.shadow || {};
+  const topReady = ready[0] || null;
+  let reviewTitle = "Nog geen bewijs", reviewLine = "0/30 metingen", reviewTone = "warning", progress = 0;
+  if (topReady) {
+    reviewTitle = `${ready.length} patroongroep${ready.length === 1 ? "" : "en"} review-gereed`;
+    reviewLine = `${topReady.label || topReady.id} · ${topReady.samples || 0}× · 4u ${pct(topReady.net4hPct, true)} netto`
+      + (isNum(topReady.edgePct) ? ` · ${pct(topReady.edgePct, true)} t.o.v. basis` : "")
+      + (isNum(topReady.lowPct) && isNum(topReady.highPct) ? ` · 95%-band ${pct(topReady.lowPct, true)} tot ${pct(topReady.highPct, true)}` : "");
+    reviewTone = topReady.status === "promising" ? "positive" : "warning";
+    progress = 100;
+  } else if (next) {
+    reviewLine = `${next.label || next.id} · ${next.samples || 0}/${next.needed ? (next.samples || 0) + next.needed : 30} metingen`
+      + (isNum(next.coveragePct) ? ` · dekking ${num(next.coveragePct, 0)}%` : "");
+    progress = Math.max(0, Math.min(100, Math.round((next.samples || 0) / 30 * 100)));
+  } else if (study.count) {
+    reviewLine = "Nog geen groep met afgeronde metingen; 30 metingen en 60% dekking nodig.";
+  }
+  const shadowLine = shadow.count
+    ? `${shadow.status || "onbekend"} · ${shadow.resolved4h || 0} 4u-metingen · ${shadow.differences || 0} verschillen`
+    : "nog geen waarnemingen.";
+  const coverageLine = coverage.rows
+    ? `${coverage.observations || 0} recent · ${coverage.pending || 0} wacht op uitkomst · ${coverage.archive || 0} archief · 72u-dekking ${isNum(coverage.coverage72Pct) ? `${num(coverage.coverage72Pct, 0)}%` : "—"}`
+    : "Meting start bij de volgende volledige scan.";
+  const reviewGroups = ready.length > 1 ? `<ul class="opp-ready-list">${ready.slice(1, 3).map((row) =>
+    `<li>${esc(row.label || row.id)} · ${row.samples || 0}× · ${esc(row.statusLabel || OPP_EVIDENCE_LABEL[row.status] || "")}</li>`).join("")}</ul>` : "";
+
+  return `<div class="opp-head">
+      <div><p class="eyebrow">KANSEN &amp; AANKOPEN</p><h3 class="opp-title ${status.tone}">${esc(status.title)}</h3><small class="opp-status-sub">${esc(status.sub)}</small></div>
+      <div class="opp-head-right"><span class="now-pill ${status.tone}">${esc(status.pill)}</span>${nowJumpButton(status.jump, status.action)}</div>
+    </div>
+    <div class="opp-buy">${buyHtml}</div>
+    <div class="opp-columns">
+      <article class="opp-col opp-chances">
+        <div class="opp-col-head"><strong>Top-kansen om te volgen</strong><small>${chanceItems.length ? `beste ${chanceItems.length} van ${dossierItems.length} munten` : "wacht op scan"}</small></div>
+        ${chanceHtml}
+      </article>
+      <article class="opp-col opp-evidence">
+        <div class="opp-col-head"><strong>Patroonbewijs</strong><small>${esc(study.patternVersion || "meting")} · min. 30 metingen</small></div>
+        <div class="opp-evidence-row"><span class="opp-evidence-label">Review</span><div><strong class="${reviewTone}">${esc(reviewTitle)}</strong><small>${esc(reviewLine)}</small></div></div>
+        <div class="opp-progress" role="img" aria-label="Voortgang naar 30 metingen: ${progress}%"><i style="width:${progress}%"></i></div>
+        ${reviewGroups}
+        <p class="opp-evidence-line"><strong>Schaduw</strong> ${esc(shadowLine)}</p>
+        <p class="opp-evidence-line"><strong>Dekking</strong> ${esc(coverageLine)}</p>
+        <div class="opp-actions">${nowJumpButton("dossiers", "Bekijk dossiers")}${nowJumpButton("insights", "Bekijk patroonbewijs")}</div>
+      </article>
+    </div>
+    <p class="opp-foot">Alleen observatie: de paperbot beslist volgens zijn vaste regels en plaatst geen echte order.</p>`;
+}
+
 // Compacte mobiele start: in een oogopslag is duidelijk of er actie nodig is.
 function deskNowHtml(data, now = Date.now()) {
   if (!data) return "";
@@ -487,6 +615,7 @@ function deskPositionsHtml(data, now = Date.now()) {
 }
 
 function renderDeskNow(data, now = Date.now()) {
+  set("#desk-opportunities", opportunityHtml(data, now));
   set("#desk-now", deskNowHtml(data, now));
   set("#desk-positions", deskPositionsHtml(data, now));
   const nowEl = document.querySelector("#desk-now");
@@ -496,6 +625,7 @@ function renderDeskNow(data, now = Date.now()) {
 function renderNextUiTop(data) {
   if (!data) return;
   lastData = data;
+  set("#desk-opportunities", opportunityHtml(data));
   set("#next-action-center", actionCenterHtml(data.actionCenter));
 }
 
@@ -596,4 +726,4 @@ document.addEventListener("click", async (event) => {
   const node = document.querySelector(map[target] || "#next-portfolio-risk");
   if (node) { node.scrollIntoView({ behavior: "smooth", block: "start" }); const focus = node.querySelector("summary,button"); if (focus) focus.focus?.(); }
 });
-export { renderNextUi, renderNextUiTop, renderNextUiMain, renderNextUiAdvice, renderDeskNow, deskNowHtml, deskPositionsHtml };
+export { renderNextUi, renderNextUiTop, renderNextUiMain, renderNextUiAdvice, renderDeskNow, deskNowHtml, deskPositionsHtml, opportunityHtml };

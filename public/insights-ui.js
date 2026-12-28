@@ -183,7 +183,7 @@ function checklistHtml(checklist) {
     <ul class="extra-list checklist-list">${rows}</ul><small>${esc(c.note || "")}</small>`;
 }
 
-function patternStudyHtml(study) {
+export function patternStudyHtml(study) {
   const s = study && typeof study === "object" ? study : null;
   if (!s || !s.count) {
     return `<div class="insight-meta"><small>nog geen metingen</small></div><p class="shadow-note">De eerste patroonmetingen verschijnen zodra volledige scans patronen op gevolgde munten vastleggen. Netto is na het kostenmodel; alleen observatie.</p>`;
@@ -213,14 +213,49 @@ function patternStudyHtml(study) {
   const perFrame = Object.entries(s.patternFrames || {}).flatMap(([pattern, frames]) => Object.entries(frames || {})
     .map(([frame, value]) => { const m = metric(value, 4); return m?.count ? `${setupLabels[pattern] || pattern} ${frame}: ${pctFmt(m.averageNetPercent, true)} (${m.count}×)` : null; })
     .filter(Boolean)).slice(0, 12);
+  const evidenceStatusLabels = { insufficient: "nog geen bewijs", "low-coverage": "dekking te laag", promising: "kansrijk bewijs", negative: "negatief bewijs", "below-baseline": "onder basislijn", neutral: "neutraal" };
+  const evidenceStatusTone = (status) => status === "promising" ? "positive"
+    : ["negative", "below-baseline"].includes(status) ? "negative"
+      : ["insufficient", "low-coverage"].includes(status) ? "warning" : "";
+  const evidenceEntries = Object.values(s.evidence && typeof s.evidence === "object" ? s.evidence : {})
+    .filter((entry) => entry && entry.horizons)
+    .sort((a, b) => (b.due || 0) - (a.due || 0) || (b.samples || 0) - (a.samples || 0)).slice(0, 8);
+  const evidenceHtml = evidenceEntries.length ? `<details class="dossier-more" open><summary>Bewijs per groep · 4u na kosten, 95%-band en pad</summary>
+    <div class="evidence-list">${evidenceEntries.map((entry) => {
+      const m = metric(entry.horizons, 4), st = m?.status || entry.status;
+      const path = m && m.pathCount ? ` · pad ${m.pathCount}×: hoog ${pctFmt(m.averageMfePct, true)} / laag ${pctFmt(m.averageMaePct, true)}${Number.isFinite(m.targetFirstPct) ? ` · doel eerst ${pctFmt(m.targetFirstPct)}` : ""}` : "";
+      const stab = entry.stability || {};
+      const stabText = Number.isFinite(stab.deltaPct) ? ` · 7d ${pctFmt(stab.recent4hPct, true)} vs vorige 7d ${pctFmt(stab.previous4hPct, true)}` : "";
+      return `<div class="evidence-row"><div><strong>${esc(entry.label || entry.id)}</strong> <span class="opp-chip ${evidenceStatusTone(st)}">${esc(evidenceStatusLabels[st] || st || "onbekend")}</span>
+        <small>${entry.samples || 0}/${entry.minimumSamples || 30} metingen · dekking ${Number.isFinite(entry.coveragePct) ? pctFmt(entry.coveragePct) : "—"}${Number.isFinite(m?.averageNetPercent) ? ` · 4u ${pctFmt(m.averageNetPercent, true)} netto` : ""}${Number.isFinite(entry.edgePct) ? ` · ${pctFmt(entry.edgePct, true)} t.o.v. basis` : ""}${Number.isFinite(m?.lowPct) && Number.isFinite(m?.highPct) ? ` · 95%-band ${pctFmt(m.lowPct, true)} tot ${pctFmt(m.highPct, true)}` : ""}${path}${stabText}</small></div>
+        <small>${m?.missed ? `${m.missed} gemist · ` : ""}${m?.due || 0} due</small></div>`;
+    }).join("")}</div></details>` : "";
+  const coverage = s.coverage || {}, review = s.review || {}, shadow = s.shadow || {};
+  const readyGroups = Array.isArray(review.readyGroups) ? review.readyGroups : [];
+  const reviewText = review.readyCount
+    ? `${review.readyCount} groep(en) review-gereed: ${readyGroups.slice(0, 3).map((row) => `${row.label || row.id} (${row.samples || 0}×, 4u ${pctFmt(row.net4hPct, true)})`).join("; ")}`
+    : review.next ? `nog geen bewijs; volgende groep ${review.next.label || review.next.id} (${review.next.samples || 0}/30).`
+      : "nog geen groep review-gereed.";
+  const shadowText = shadow.count
+    ? `${shadow.status || "onbekend"} · ${shadow.resolved4h || 0} van ${shadow.count} waarnemingen afgerond op 4u · ${shadow.differences || 0} verschillen · papierbot-koop ${pctFmt(shadow.officialBuys?.averageNet4hPct, true)} vs schaduw-koop ${pctFmt(shadow.shadowBuys?.averageNet4hPct, true)} (${shadow.officialBuys?.resolved || 0}/${shadow.shadowBuys?.resolved || 0} metingen)`
+    : "nog geen schaduwadvies vastgelegd.";
+  const shadowRecent = (Array.isArray(shadow.recent) ? shadow.recent : []).slice(0, 4).map((row) =>
+    `<li>${esc(row.symbol)} · papierbot ${esc(row.official)} → schaduw ${esc(row.shadow)}${Number.isFinite(row.net4hPct) ? ` · 4u ${pctFmt(row.net4hPct, true)}` : ""}${row.basis ? ` · ${esc(row.basis)}` : ""}</li>`).join("");
   return `<div class="insight-meta"><small>${s.count} metingen · netto na ${numFmt(s.feeRoundTripPct || 1, 1)}% kosten</small></div>
     <div class="table-scroll"><table class="bv-table pattern-study-table"><thead>${head}</thead><tbody>${row("alle metingen", s.baseline)}${setupRows}${extraRows}${regimeRows}${frameRows}</tbody></table></div>
     ${confluence ? `<p><strong>Samenloop over timeframes</strong></p><ul class="extra-list">${confluence}</ul>` : ""}
     ${perFrame.length ? `<details class="dossier-more"><summary>Patronen per timeframe (4u netto)</summary><small>${esc(perFrame.join(" · "))}</small></details>` : ""}
+    <div class="pattern-extra">
+      <p class="pattern-line"><strong>Dekking:</strong> ${coverage.observations || 0} recent · ${coverage.pending || 0} wacht op uitkomst · ${coverage.archive || 0} archief${coverage.droppedPending ? ` · ${coverage.droppedPending} oudste pending opgeschoond` : ""} · 72u ${coverage.measured72 || 0}/${coverage.due72 || 0} gemeten (${pctFmt(coverage.coverage72Pct)}) · ${coverage.missed72 || 0} gemist.</p>
+      <p class="pattern-line"><strong>Review (${esc(s.patternVersion || "versie")}):</strong> ${esc(reviewText)}</p>
+      ${evidenceHtml}
+      <p class="pattern-line"><strong>Schaduwadvies (observatie):</strong> ${esc(shadowText)}</p>
+      ${shadowRecent ? `<ul class="extra-list">${shadowRecent}</ul>` : ""}
+    </div>
     <small>Prospectieve meting op gevolgde munten. Elke horizon telt alleen waargenomen verse biedprijzen; gemiste peilingen tellen apart. Geen bewijs van toekomstig rendement.</small>`;
 }
 
-function decisionGateHtml(gate) {
+export function decisionGateHtml(gate) {
   const g = gate && typeof gate === "object" ? gate : null;
   if (!g) return `<div class="insight-meta"><small>wacht op data</small></div><p class="shadow-note">De beslisregel verschijnt zodra de proefvarianten en patroonmetingen geladen zijn.</p>`;
   const p = g.promotion || {}, pat = g.patterns || {};
@@ -229,6 +264,9 @@ function decisionGateHtml(gate) {
     <p class="insight-rule"><strong>Vaste regel:</strong> ${esc(rule)}</p>
     <ul class="extra-list"><li>Proefvarianten: ${p.promote || 0} klaar voor promotie · ${p.measure || 0} meer meten · ${p.stop || 0} stop · ${p.unknown || 0} onbeslist (${p.total || 0} varianten).</li>
       <li>Patronen: ${pat.observations || 0} observaties · ${pat.measuredAt4u || 0} afgeronde 4u-metingen (minimaal ${pat.minimumSamples || 30} nodig voor beoordeling) · ${esc(pat.costNote || "netto na kosten")}.</li>
+      ${pat.review ? `<li>Review: ${pat.review.readyCount || 0} groep(en) review-gereed${pat.review.next ? ` · volgende ${esc(pat.review.next.label || pat.review.next.id)} (${pat.review.next.samples || 0}/30)` : ""}.</li>` : ""}
+      ${pat.coverage ? `<li>Dekking: ${pat.coverage.observations || 0} recent · ${pat.coverage.pending || 0} wacht · ${pat.coverage.archive || 0} archief · 72u ${pat.coverage.measured72 || 0}/${pat.coverage.due72 || 0} gemeten (${pctFmt(pat.coverage.coverage72Pct)}) · ${pat.coverage.missed72 || 0} gemist.</li>` : ""}
+      ${pat.shadow ? `<li>Schaduwadvies: ${esc(pat.shadow.status || "onbekend")} · ${pat.shadow.resolved4h || 0} 4u-metingen · ${pat.shadow.differences || 0} verschillen · verschil ${pctFmt(pat.shadow.deltaPct, true)} (papierbot ${pctFmt(pat.shadow.officialNet4hPct, true)} vs schaduw ${pctFmt(pat.shadow.shadowNet4hPct, true)}).</li>` : ""}
       <li>Status: ${g.readyToReview ? "genoeg data voor handmatige beoordeling; er wijzigt nog niets automatisch." : "meer meten nodig; geen officiële regel wijzigt."}</li></ul>
     <small>${esc(g.note || "")}</small>`;
 }

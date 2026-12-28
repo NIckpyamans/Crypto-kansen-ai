@@ -58,7 +58,9 @@ test('uses later fresh bids, subtracts modeled costs, and excludes unobserved ho
   const study=setupStudySummary(state);
   assert.equal(study.baseline[1].count,1);
   assert.ok(Math.abs(study.setups.breakout[1].averageNetPercent - 100*(101*.995/(100*1.005)-1))<1e-10);
-  assert.deepEqual(study.patterns.hammer[4],{count:0,missed:1,averageNetPercent:null});
+  assert.equal(study.patterns.hammer[4].count,0);
+  assert.equal(study.patterns.hammer[4].missed,1);
+  assert.equal(study.patterns.hammer[4].averageNetPercent,null);
 });
 
 test('caps storage and records alongside untouched account state and old research',()=>{

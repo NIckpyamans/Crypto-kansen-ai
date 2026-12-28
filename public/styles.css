@@ -1024,3 +1024,76 @@ label { color: var(--muted); font-size: .85rem; }
 @media (max-width: 760px) {
   .pattern-study-table th, .pattern-study-table td { padding: 4px 5px; font-size: .66rem; }
 }
+
+/* Kansen & aankopen: één bovenkaart met status, kansen en patroonbewijs. */
+.opportunity-card { margin-bottom: 8px; border-color: rgba(74, 222, 128, .28); }
+.opp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.opp-head .eyebrow { margin: 0 0 2px; color: var(--green); font-size: .62rem; font-weight: 900; letter-spacing: .12em; }
+.opp-title { margin: 0; font-size: 1.18rem; letter-spacing: -.01em; color: var(--text); }
+.opp-title.positive { color: #86efac; }
+.opp-title.warning { color: #fcd34d; }
+.opp-title.negative { color: #fda4af; }
+.opp-status-sub { display: block; margin-top: 2px; color: #a9b6c8; font-size: .74rem; line-height: 1.4; }
+.opp-head-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+.opp-buy { padding: 9px 10px; margin-bottom: 8px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(255, 255, 255, .022); }
+.opp-buy-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 0; }
+.opp-buy-grid div { min-width: 0; padding: 7px 8px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(0, 0, 0, .12); }
+.opp-buy-grid dt { color: var(--muted); font-size: .62rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.opp-buy-grid dd { margin: 2px 0 0; color: var(--text); font-size: .8rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.opp-subline { margin: 6px 0 0; color: #a9b6c8; font-size: .72rem; line-height: 1.4; }
+.opp-empty { margin: 0; color: #a9b6c8; font-size: .76rem; line-height: 1.45; }
+.opp-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; }
+.opp-col { min-width: 0; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(0, 0, 0, .12); }
+.opp-col-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.opp-col-head strong { font-size: .82rem; }
+.opp-col-head small { color: var(--muted); font-size: .64rem; text-align: right; line-height: 1.3; }
+.opp-chance-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.opp-chance { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(255, 255, 255, .018); }
+.opp-chance-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.opp-chance-top strong { font-size: .82rem; }
+.opp-chip { display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .62rem; font-weight: 800; line-height: 1.3; }
+.opp-chip.positive { color: #86efac; border-color: rgba(74, 222, 128, .35); background: rgba(74, 222, 128, .08); }
+.opp-chip.warning { color: #fcd34d; border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); }
+.opp-chip.negative { color: #fda4af; border-color: rgba(251, 113, 133, .4); background: rgba(251, 113, 133, .08); }
+.opp-need { color: #a9b6c8; font-size: .7rem; line-height: 1.4; overflow-wrap: anywhere; }
+.opp-plan { color: #cbd5e1; font-size: .68rem; line-height: 1.4; overflow-wrap: anywhere; }
+.opp-evidence-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; align-items: start; }
+.opp-evidence-label { padding-top: 2px; color: var(--muted); font-size: .62rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.opp-evidence-row strong { display: block; font-size: .78rem; line-height: 1.3; }
+.opp-evidence-row strong.positive { color: #86efac; }
+.opp-evidence-row strong.warning { color: #fcd34d; }
+.opp-evidence-row strong.negative { color: #fda4af; }
+.opp-evidence-row small { display: block; color: #a9b6c8; font-size: .7rem; line-height: 1.42; overflow-wrap: anywhere; }
+.opp-progress { height: 5px; margin: 6px 0 0 66px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+.opp-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--green)); }
+.opp-ready-list { margin: 5px 0 0 66px; padding-left: 16px; color: #a9b6c8; font-size: .68rem; line-height: 1.45; }
+.opp-evidence-line { margin: 6px 0 0; color: #a9b6c8; font-size: .7rem; line-height: 1.45; overflow-wrap: anywhere; }
+.opp-evidence-line strong { color: #cbd5e1; font-weight: 800; }
+.opp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.opp-foot { margin: 8px 0 0; color: var(--muted); font-size: .66rem; line-height: 1.4; }
+/* Bewijs, dekking, review en schaduw in de patroonkaart. */
+.pattern-extra { display: grid; gap: 5px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.pattern-line { margin: 0; color: #a9b6c8; font-size: .7rem; line-height: 1.5; overflow-wrap: anywhere; }
+.pattern-line strong { color: #cbd5e1; }
+.evidence-list { display: grid; gap: 5px; margin-top: 6px; }
+.evidence-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: start; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(255, 255, 255, .018); }
+.evidence-row strong { font-size: .74rem; }
+.evidence-row small { display: block; margin-top: 2px; color: #a9b6c8; font-size: .67rem; line-height: 1.45; overflow-wrap: anywhere; }
+.evidence-row > small { margin-top: 0; color: var(--muted); white-space: nowrap; }
+@media (min-width: 761px) {
+  .now-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .now-row:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .opp-head { flex-direction: column; }
+  .opp-head-right { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+  .opp-head-right .now-jump { width: auto; min-height: 44px; }
+  .opp-buy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opp-columns { grid-template-columns: minmax(0, 1fr); }
+  .opp-actions .now-jump { flex: 1 1 auto; width: auto; min-height: 44px; }
+  .opp-progress, .opp-ready-list { margin-left: 0; }
+  .opp-ready-list { display: none; }
+  .opp-chance { padding: 5px 7px; gap: 2px; }
+  .evidence-row { grid-template-columns: minmax(0, 1fr); }
+  .evidence-row > small { white-space: normal; }
+}

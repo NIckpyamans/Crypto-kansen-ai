@@ -213,34 +213,94 @@ export function patternStudyHtml(study) {
   const perFrame = Object.entries(s.patternFrames || {}).flatMap(([pattern, frames]) => Object.entries(frames || {})
     .map(([frame, value]) => { const m = metric(value, 4); return m?.count ? `${setupLabels[pattern] || pattern} ${frame}: ${pctFmt(m.averageNetPercent, true)} (${m.count}×)` : null; })
     .filter(Boolean)).slice(0, 12);
-  const evidenceStatusLabels = { insufficient: "nog geen bewijs", "low-coverage": "dekking te laag", promising: "kansrijk bewijs", negative: "negatief bewijs", "below-baseline": "onder basislijn", neutral: "neutraal" };
-  const evidenceStatusTone = (status) => status === "promising" ? "positive"
+  const evidenceStatusLabels = { insufficient: "nog geen bewijs", "low-coverage": "dekking te laag", promising: "kansrijk bewijs", negative: "negatief bewijs", "below-baseline": "onder basislijn", neutral: "neutraal",
+    limited: "beperkte data", unconfirmed: "nog niet bevestigd", "regime-conflict": "niet in elk regime" };
+  const evidenceStatusTone = (status, decision = null) => decision?.action === "observe" ? ""
+    : status === "promising" ? "positive"
     : ["negative", "below-baseline"].includes(status) ? "negative"
-      : ["insufficient", "low-coverage"].includes(status) ? "warning" : "";
+      : ["insufficient", "low-coverage", "limited", "unconfirmed", "regime-conflict"].includes(status) ? "warning" : "";
   const evidenceEntries = Object.values(s.evidence && typeof s.evidence === "object" ? s.evidence : {})
     .filter((entry) => entry && entry.horizons)
     .sort((a, b) => (b.due || 0) - (a.due || 0) || (b.samples || 0) - (a.samples || 0)).slice(0, 8);
+  const reviewDecisions = Array.isArray(s.reviewDecisions) ? s.reviewDecisions : [];
+  const latestDecision = (groupId) => [...reviewDecisions].reverse().find((row) => row.groupId === groupId) || null;
+  const attentionItems = Array.isArray(s.review?.attention?.items) ? s.review.attention.items : [];
+  const attentionFor = (groupId) => attentionItems.filter((row) => row.groupId === groupId);
+  const snapshotAttr = (snapshot) => esc(JSON.stringify(snapshot));
+  const reviewActionKeys = [["continue", "Doorgaan"], ["observe", "Observeren"], ["trial", "Proef"]];
   const evidenceHtml = evidenceEntries.length ? `<details class="dossier-more" open><summary>Bewijs per groep · 4u na kosten, 95%-band en pad</summary>
     <div class="evidence-list">${evidenceEntries.map((entry) => {
       const m = metric(entry.horizons, 4), st = m?.status || entry.status;
       const path = m && m.pathCount ? ` · pad ${m.pathCount}×: hoog ${pctFmt(m.averageMfePct, true)} / laag ${pctFmt(m.averageMaePct, true)}${Number.isFinite(m.targetFirstPct) ? ` · doel eerst ${pctFmt(m.targetFirstPct)}` : ""}` : "";
+      const rulePath = m && m.rulePathCount ? ` · paperbotpad ${m.rulePathCount}× netto: hoog ${pctFmt(m.ruleAverageMfeNetPct, true)} / laag ${pctFmt(m.ruleAverageMaeNetPct, true)} · doel eerst ${pctFmt(m.ruleTargetFirstPct)}` : "";
       const stab = entry.stability || {};
       const stabText = Number.isFinite(stab.deltaPct) ? ` · 7d ${pctFmt(stab.recent4hPct, true)} vs vorige 7d ${pctFmt(stab.previous4hPct, true)}` : "";
-      return `<div class="evidence-row"><div><strong>${esc(entry.label || entry.id)}</strong> <span class="opp-chip ${evidenceStatusTone(st)}">${esc(evidenceStatusLabels[st] || st || "onbekend")}</span>
-        <small>${entry.samples || 0}/${entry.minimumSamples || 30} metingen · dekking ${Number.isFinite(entry.coveragePct) ? pctFmt(entry.coveragePct) : "—"}${Number.isFinite(m?.averageNetPercent) ? ` · 4u ${pctFmt(m.averageNetPercent, true)} netto` : ""}${Number.isFinite(entry.edgePct) ? ` · ${pctFmt(entry.edgePct, true)} t.o.v. basis` : ""}${Number.isFinite(m?.lowPct) && Number.isFinite(m?.highPct) ? ` · 95%-band ${pctFmt(m.lowPct, true)} tot ${pctFmt(m.highPct, true)}` : ""}${path}${stabText}</small></div>
-        <small>${m?.missed ? `${m.missed} gemist · ` : ""}${m?.due || 0} due</small></div>`;
+      const decision = latestDecision(entry.id) || entry.decision || null;
+      const readyForReview = (entry.samples || 0) >= (entry.minimumSamples || 30)
+        && (!Number.isFinite(entry.coveragePct) || entry.coveragePct >= 60)
+        && (entry.coins == null || entry.coins >= 6) && (entry.days == null || entry.days >= 5)
+        && entry.confirmed !== false && !["limited", "unconfirmed", "regime-conflict"].includes(st);
+      const decisionChip = decision?.action === "observe" ? ` <span class="opp-chip">alleen observeren</span>`
+        : decision?.action === "trial" ? ` <span class="opp-chip warning">verwijzing: aparte proef</span>` : "";
+      const reviewSnapshot = { status: st, samples: entry.samples || 0, coins: entry.coins ?? null, days: entry.days ?? null,
+        coveragePct: entry.coveragePct ?? null, net4hPct: m?.averageNetPercent ?? null, edgePct: entry.edgePct ?? null,
+        lowPct: m?.lowPct ?? null, highPct: m?.highPct ?? null, confirmed: entry.confirmed === true };
+      const reviewHtml = readyForReview
+        ? `<div class="pattern-review-actions" data-review-group="${esc(entry.id)}"><span>Reviewbesluit:</span>${reviewActionKeys.map(([action, label]) =>
+          `<button type="button" class="pattern-review-btn${decision?.action === action ? " current" : ""}" data-pattern-review="${esc(entry.id)}" data-pattern-label="${esc(entry.label || entry.id)}" data-pattern-version="${esc(s.patternVersion || "")}" data-pattern-action="${action}" data-pattern-snapshot="${snapshotAttr(reviewSnapshot)}">${label}</button>`).join("")}
+          <small class="pattern-review-last" aria-live="polite">${decision ? `Laatste besluit: ${esc(decision.actionLabel || decision.action)} · ${when(decision.at)}${decision.snapshot ? ` · bij besluit: ${esc(decision.snapshot.statusLabel || decision.snapshot.status || "onbekend")} (${decision.snapshot.samples || 0}×)` : ""}` : "Nog geen reviewbesluit."}</small></div>`
+        : `<small>Review pas mogelijk vanaf 30 metingen, 6 munten, 5 dagen en 60% dekking (${entry.samples || 0}/${entry.minimumSamples || 30}).</small>`;
+      const attentionHtml = attentionFor(entry.id).length
+        ? `<small class="pattern-attention">Aandacht: ${esc(attentionFor(entry.id).map((row) => row.detail).join("; "))}</small>` : "";
+      const confirmationText = entry.confirmation
+        ? ` · bevestiging ${entry.confirmation.samples || 0}/${entry.minimumSamples || 30} na eerste signaal` : "";
+      const limitedText = (entry.limitedReasons || []).length ? ` · beperkte data: ${entry.limitedReasons.join(", ")}` : "";
+      const paceText = entry.pace && Number.isFinite(entry.pace.samplesPerDay)
+        ? ` · tempo ${numFmt(entry.pace.samplesPerDay, 1)} metingen/dag${Number.isFinite(entry.pace.daysToMinimum) && (entry.samples || 0) < (entry.minimumSamples || 30) ? `, nog ${entry.pace.daysToMinimum} dagen tot ${entry.minimumSamples || 30}` : ""}` : "";
+      const cost = m?.costSensitivity;
+      const costText = cost && Number.isFinite(cost.breakEvenCostPct)
+        ? ` · kosten ${cost.scenarios.map((row) => `${numFmt(row.costPct, 1)}%→${pctFmt(row.averageNetPct, true)}`).join(" / ")} · omslagpunt ${pctFmt(cost.breakEvenCostPct)}` : "";
+      return `<div class="evidence-row"><div><strong>${esc(entry.label || entry.id)}</strong> <span class="opp-chip ${evidenceStatusTone(st, decision)}">${esc(evidenceStatusLabels[st] || st || "onbekend")}</span>${decisionChip}
+        <small>${entry.samples || 0}/${entry.minimumSamples || 30} metingen · tijdige dekking ${Number.isFinite(entry.coveragePct) ? pctFmt(entry.coveragePct) : "—"}${Number.isFinite(m?.averageNetPercent) ? ` · 4u ${pctFmt(m.averageNetPercent, true)} netto` : ""}${Number.isFinite(entry.edgePct) ? ` · ${pctFmt(entry.edgePct, true)} t.o.v. basis` : ""}${Number.isFinite(m?.lowPct) && Number.isFinite(m?.highPct) ? ` · 95%-band ${pctFmt(m.lowPct, true)} tot ${pctFmt(m.highPct, true)}` : ""}${Number.isFinite(m?.adjustedLowPct) && Number.isFinite(m?.adjustedHighPct) ? ` · gecorrigeerd ${pctFmt(m.adjustedLowPct, true)} tot ${pctFmt(m.adjustedHighPct, true)}` : ""}${m?.baselinePct !== undefined ? ` · basislijn ${pctFmt(m.baselinePct, true)} (munt+dag, anders regime)` : ""}${m?.coins !== undefined ? ` · ${m.coins} munten / ${m.days} dagen` : ""}${Number.isFinite(m?.effectiveSamples) ? ` · ${m.effectiveSamples}/${m.count} effectief, ${m.clusterCount} clusters` : ""}${confirmationText}${limitedText}${paceText}${costText}${path}${rulePath}${stabText}</small>${attentionHtml}${reviewHtml}</div>
+        <small>${m?.missed ? `${m.missed} gemist · ` : ""}${m?.lateCount ? `${m.lateCount} te laat · ` : ""}${m?.due || 0} due</small></div>`;
     }).join("")}</div></details>` : "";
   const coverage = s.coverage || {}, review = s.review || {}, shadow = s.shadow || {};
   const readyGroups = Array.isArray(review.readyGroups) ? review.readyGroups : [];
+  const decisionLabel = (row) => {
+    const decision = row.decision || latestDecision(row.id);
+    return decision?.action === "observe" ? " · alleen observeren"
+      : decision?.action === "trial" ? " · verwijzing: aparte proef" : "";
+  };
   const reviewText = review.readyCount
-    ? `${review.readyCount} groep(en) review-gereed: ${readyGroups.slice(0, 3).map((row) => `${row.label || row.id} (${row.samples || 0}×, 4u ${pctFmt(row.net4hPct, true)})`).join("; ")}`
+    ? `${review.readyCount} groep(en) review-gereed: ${readyGroups.slice(0, 3).map((row) => `${row.label || row.id} (${row.samples || 0}×, 4u ${pctFmt(row.net4hPct, true)})${decisionLabel(row)}`).join("; ")}`
     : review.next ? `nog geen bewijs; volgende groep ${review.next.label || review.next.id} (${review.next.samples || 0}/30).`
       : "nog geen groep review-gereed.";
+  const paired = shadow.paired || {};
+  const variants = Array.isArray(shadow.variants) ? shadow.variants : [];
+  const wait = shadow.wait || {};
+  const variantsText = variants.length ? ` · vaste varianten: ${variants.map((row) => `${row.label || row.key} (${row.paired?.count || 0} paren, ${row.status || "onbekend"})`).join(" | ")}` : "";
+  const waitText = shadow.count ? ` · wacht op ${wait.remainingPairs ?? Math.max(0, (wait.minimumPairs || 10) - (wait.pairs || 0))} paren${Number.isFinite(wait.estimatedDays) ? ` (±${numFmt(wait.estimatedDays, 1)} dagen)` : " (wachttijd nog onbekend)"}` : "";
   const shadowText = shadow.count
-    ? `${shadow.status || "onbekend"} · ${shadow.resolved4h || 0} van ${shadow.count} waarnemingen afgerond op 4u · ${shadow.differences || 0} verschillen · papierbot-koop ${pctFmt(shadow.officialBuys?.averageNet4hPct, true)} vs schaduw-koop ${pctFmt(shadow.shadowBuys?.averageNet4hPct, true)} (${shadow.officialBuys?.resolved || 0}/${shadow.shadowBuys?.resolved || 0} metingen)`
+    ? `${shadow.statusLabel || shadow.status || "onbekend"} · ${paired.count || 0} gepaarde paren (min. ${paired.minimumPairs || 10})${Number.isFinite(paired.deltaPct) ? ` · verschil ${pctFmt(paired.deltaPct, true)}` : ""}${Number.isFinite(paired.lowPct) && Number.isFinite(paired.highPct) ? ` · 95%-band ${pctFmt(paired.lowPct, true)} tot ${pctFmt(paired.highPct, true)}` : ""} · ${shadow.resolved4h || 0} van ${shadow.count} waarnemingen afgerond op 4u · ${shadow.differences || 0} verschillen · papierbot-koop ${pctFmt(shadow.officialBuys?.averageNet4hPct, true)} vs schaduw-koop ${pctFmt(shadow.shadowBuys?.averageNet4hPct, true)} (${shadow.officialBuys?.resolved || 0}/${shadow.shadowBuys?.resolved || 0} metingen)${variantsText}${waitText}`
     : "nog geen schaduwadvies vastgelegd.";
+  const studyPace = s.pace || {};
+  const paceText = Number.isFinite(studyPace.samplesPerDay)
+    ? `${numFmt(studyPace.samplesPerDay, 1)} metingen/dag over ${studyPace.days || 0} dagen${Number.isFinite(studyPace.daysToMinimum) && studyPace.daysToMinimum > 0 ? ` · nog ${studyPace.daysToMinimum} dagen tot ${s.minimumSamples || 30}` : " · grens van 30 bereikt"}`
+    : "tempo nog onbekend.";
+  const driftItems = Array.isArray(review.drift?.items) ? review.drift.items : [];
+  const driftText = driftItems.length ? driftItems.map((item) => `${item.label || item.id} (${item.detail || ""})`).join("; ") : "geen drift gemeld.";
+  const decisionsText = reviewDecisions.length
+    ? reviewDecisions.slice(-3).reverse().map((row) => `${row.label || row.groupId}: ${row.actionLabel || row.action} (${when(row.at)})`).join("; ")
+    : "nog geen reviewbesluit vastgelegd.";
+  const baselineText = `vergeleken op munt en dag, met marktregime als terugval · onzekerheid gecorrigeerd voor herhaling per munt en dag · minimaal effect ${numFmt(s.minimumEdgePct ?? 0.25, 2)}% · gecorrigeerd voor ${s.familySize || 0} groepen${s.patternBaselineAt ? ` · meetbasis sinds ${when(s.patternBaselineAt)}` : ""}`;
   const shadowRecent = (Array.isArray(shadow.recent) ? shadow.recent : []).slice(0, 4).map((row) =>
     `<li>${esc(row.symbol)} · papierbot ${esc(row.official)} → schaduw ${esc(row.shadow)}${Number.isFinite(row.net4hPct) ? ` · 4u ${pctFmt(row.net4hPct, true)}` : ""}${row.basis ? ` · ${esc(row.basis)}` : ""}</li>`).join("");
+  const botInput = s.botInput && typeof s.botInput === "object" ? s.botInput : null;
+  const botInputRows = (Array.isArray(botInput?.bots) ? botInput.bots : []).map((bot) => {
+    const states = (Array.isArray(bot.states) ? bot.states : []).map((row) =>
+      `${row.state} ${row.n}× (${pctFmt(row.hitRate)} raak, ${pctFmt(row.avgReturnPct, true)})`).join("; ");
+    return `<li><strong>${esc(bot.name || bot.id)}</strong>: ${esc(states || "nog geen uitkomsten")}</li>`;
+  }).join("");
   return `<div class="insight-meta"><small>${s.count} metingen · netto na ${numFmt(s.feeRoundTripPct || 1, 1)}% kosten</small></div>
     <div class="table-scroll"><table class="bv-table pattern-study-table"><thead>${head}</thead><tbody>${row("alle metingen", s.baseline)}${setupRows}${extraRows}${regimeRows}${frameRows}</tbody></table></div>
     ${confluence ? `<p><strong>Samenloop over timeframes</strong></p><ul class="extra-list">${confluence}</ul>` : ""}
@@ -248,9 +308,16 @@ export function patternStudyHtml(study) {
     <div class="pattern-extra">
       <p class="pattern-line"><strong>Dekking:</strong> ${coverage.observations || 0} recent · ${coverage.pending || 0} wacht op uitkomst · ${coverage.archive || 0} archief${coverage.droppedPending ? ` · ${coverage.droppedPending} oudste pending opgeschoond` : ""} · 72u ${coverage.measured72 || 0}/${coverage.due72 || 0} gemeten (${pctFmt(coverage.coverage72Pct)}) · ${coverage.missed72 || 0} gemist.</p>
       <p class="pattern-line"><strong>Review (${esc(s.patternVersion || "versie")}):</strong> ${esc(reviewText)}</p>
+      <p class="pattern-line"><strong>Reviewbesluiten:</strong> ${esc(decisionsText)}</p>
+      <p class="pattern-line"><strong>Tempo:</strong> ${esc(paceText)}</p>
+      <p class="pattern-line"><strong>Drift:</strong> ${esc(driftText)}</p>
+      ${attentionItems.length ? `<div class="pattern-attention-box"><strong>Aandacht · wijzigingen en herbeoordeling</strong><ul class="extra-list">${attentionItems.map((row) => `<li class="${esc(row.severity === "critical" ? "negative" : "warning")}"><strong>${esc(row.label || row.groupId)}</strong>: ${esc(row.detail || "")}</li>`).join("")}</ul></div>` : `<p class="pattern-line"><strong>Aandacht:</strong> geen wijziging die om herbeoordeling vraagt.</p>`}
       ${evidenceHtml}
+      <p class="pattern-line"><strong>Eerlijke basislijn:</strong> ${esc(baselineText)}</p>
+      <p class="pattern-line"><strong>Pad:</strong> paperbotpad volgt stop en doel netto na kosten; de vaste +2%/−1% bruto benchmark blijft apart zichtbaar.</p>
       <p class="pattern-line"><strong>Schaduwadvies (observatie):</strong> ${esc(shadowText)}</p>
       ${shadowRecent ? `<ul class="extra-list">${shadowRecent}</ul>` : ""}
+      ${botInputRows ? `<details class="dossier-more"><summary>Botinvoer en latere uitkomst (4u)</summary><ul class="extra-list">${botInputRows}</ul><small>${esc(botInput.note || "Uitkomst per bewijsstatus die de bot bij zijn oordeel zag.")}</small></details>` : ""}
     </div>
     <small>Prospectieve meting op gevolgde munten. Elke horizon telt alleen waargenomen verse biedprijzen; gemiste peilingen tellen apart. Geen bewijs van toekomstig rendement.</small>`;
 }
@@ -265,8 +332,12 @@ export function decisionGateHtml(gate) {
     <ul class="extra-list"><li>Proefvarianten: ${p.promote || 0} klaar voor promotie · ${p.measure || 0} meer meten · ${p.stop || 0} stop · ${p.unknown || 0} onbeslist (${p.total || 0} varianten).</li>
       <li>Patronen: ${pat.observations || 0} observaties · ${pat.measuredAt4u || 0} afgeronde 4u-metingen (minimaal ${pat.minimumSamples || 30} nodig voor beoordeling) · ${esc(pat.costNote || "netto na kosten")}.</li>
       ${pat.review ? `<li>Review: ${pat.review.readyCount || 0} groep(en) review-gereed${pat.review.next ? ` · volgende ${esc(pat.review.next.label || pat.review.next.id)} (${pat.review.next.samples || 0}/30)` : ""}.</li>` : ""}
-      ${pat.coverage ? `<li>Dekking: ${pat.coverage.observations || 0} recent · ${pat.coverage.pending || 0} wacht · ${pat.coverage.archive || 0} archief · 72u ${pat.coverage.measured72 || 0}/${pat.coverage.due72 || 0} gemeten (${pctFmt(pat.coverage.coverage72Pct)}) · ${pat.coverage.missed72 || 0} gemist.</li>` : ""}
-      ${pat.shadow ? `<li>Schaduwadvies: ${esc(pat.shadow.status || "onbekend")} · ${pat.shadow.resolved4h || 0} 4u-metingen · ${pat.shadow.differences || 0} verschillen · verschil ${pctFmt(pat.shadow.deltaPct, true)} (papierbot ${pctFmt(pat.shadow.officialNet4hPct, true)} vs schaduw ${pctFmt(pat.shadow.shadowNet4hPct, true)}).</li>` : ""}
+      ${pat.review?.attention?.count ? `<li>Aandacht: ${pat.review.attention.count} groep(en) vragen wijziging of herbeoordeling${(pat.review.attention.items || [])[0] ? ` · ${esc(pat.review.attention.items[0].label || pat.review.attention.items[0].groupId)}: ${esc(pat.review.attention.items[0].detail || "")}` : ""}.</li>` : ""}
+      ${pat.coverage ? `<li>Dekking: ${pat.coverage.observations || 0} recent · ${pat.coverage.pending || 0} wacht · ${pat.coverage.archive || 0} archief${pat.coverage.rollupRows ? ` · ${pat.coverage.rollupRows} dagrollups` : ""} · 72u ${pat.coverage.measured72 || 0}/${pat.coverage.due72 || 0} gemeten (${pctFmt(pat.coverage.coverage72Pct)}) · ${pat.coverage.missed72 || 0} gemist.</li>` : ""}
+      ${pat.pace ? `<li>Tempo: ${Number.isFinite(pat.pace.samplesPerDay) ? `${numFmt(pat.pace.samplesPerDay, 1)} metingen/dag${Number.isFinite(pat.pace.daysToMinimum) && pat.pace.daysToMinimum > 0 ? ` · nog ${pat.pace.daysToMinimum} dagen tot ${pat.minimumSamples || 30}` : " · grens van 30 bereikt"}` : "tempo nog onbekend"}.</li>` : ""}
+      ${pat.shadow ? `<li>Schaduwadvies: ${esc(pat.shadow.status || "onbekend")} · ${pat.shadow.paired?.count || 0} gepaarde paren (min. ${pat.shadow.minimumPairs || 10})${Number.isFinite(pat.shadow.paired?.deltaPct) ? ` · gepaard verschil ${pctFmt(pat.shadow.paired.deltaPct, true)}` : ""}${Number.isFinite(pat.shadow.paired?.lowPct) && Number.isFinite(pat.shadow.paired?.highPct) ? ` · 95%-band ${pctFmt(pat.shadow.paired.lowPct, true)} tot ${pctFmt(pat.shadow.paired.highPct, true)}` : ""} · ${pat.shadow.resolved4h || 0} 4u-metingen · ${pat.shadow.differences || 0} verschillen · verschil ${pctFmt(pat.shadow.deltaPct, true)} (papierbot ${pctFmt(pat.shadow.officialNet4hPct, true)} vs schaduw ${pctFmt(pat.shadow.shadowNet4hPct, true)})${(pat.shadow.variants || []).length ? ` · vaste varianten: ${pat.shadow.variants.map((row) => `${row.label || row.key} (${row.paired?.count || 0} paren, ${row.status || "onbekend"})`).join(" | ")}` : ""}${pat.shadow.wait ? ` · nog ${pat.shadow.wait.remainingPairs ?? 0} paren tot ${pat.shadow.wait.minimumPairs || 10}${Number.isFinite(pat.shadow.wait.estimatedDays) ? ` (±${numFmt(pat.shadow.wait.estimatedDays, 1)} dagen)` : " (wachttijd nog onbekend)"}` : ""}.</li>` : ""}
+      ${pat.drift ? `<li>Drift: ${pat.drift.count || 0} aandachtspunt(en)${(pat.drift.items || [])[0] ? ` · ${esc(pat.drift.items[0].label || pat.drift.items[0].id)}: ${esc(pat.drift.items[0].detail || "")}` : ""}.</li>` : ""}
+      ${pat.reviewDecisions?.length ? `<li>Reviewbesluiten: ${pat.reviewDecisions.slice(0, 3).map((row) => `${esc(row.label || row.groupId)}: ${esc(row.actionLabel || row.action)}`).join("; ")}.</li>` : ""}
       <li>Status: ${g.readyToReview ? "genoeg data voor handmatige beoordeling; er wijzigt nog niets automatisch." : "meer meten nodig; geen officiële regel wijzigt."}</li></ul>
     <small>${esc(g.note || "")}</small>`;
 }
@@ -285,6 +356,36 @@ export function renderInsights(data) {
 }
 
 document.addEventListener("click", async (event) => {
+  const reviewButton = event.target.closest?.("[data-pattern-review]");
+  if (reviewButton) {
+    if (reviewButton.disabled) return;
+    const groupId = reviewButton.dataset.patternReview || "";
+    const choice = reviewButton.dataset.patternAction || "";
+    let snapshot = null;
+    try { snapshot = reviewButton.dataset.patternSnapshot ? JSON.parse(reviewButton.dataset.patternSnapshot) : null; } catch { snapshot = null; }
+    const box = reviewButton.closest(".pattern-review-actions");
+    const status = box?.querySelector(".pattern-review-last") || null;
+    if (!groupId || !choice) return;
+    box?.querySelectorAll(".pattern-review-btn").forEach((button) => { button.disabled = true; });
+    if (status) status.textContent = "Besluit opslaan…";
+    try {
+      const response = await fetch("/api/mode", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ action: "pattern_review", groupId, choice, label: reviewButton.dataset.patternLabel || groupId,
+          version: reviewButton.dataset.patternVersion || "", snapshot }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.action?.ok) {
+        if (status) status.textContent = "Opslaan mislukt" + (data?.error ? `: ${data.error}` : ".");
+        box?.querySelectorAll(".pattern-review-btn").forEach((button) => { button.disabled = false; });
+        return;
+      }
+      if (status) status.textContent = `Laatste besluit: ${data.action.actionLabel || choice} · nu`;
+      if (typeof window !== "undefined" && document.querySelector) document.querySelector("#refresh")?.click();
+    } catch (error) {
+      if (status) status.textContent = "Opslaan mislukt: " + (error?.message || "onbekende fout");
+      box?.querySelectorAll(".pattern-review-btn").forEach((button) => { button.disabled = false; });
+    }
+    return;
+  }
   if (!event.target.closest?.("#ops-test-alert")) return;
   if (opsTest.busy) return;
   opsTest.busy = true; opsTest.text = "Testmelding wordt verstuurd…"; opsTest.tone = "";

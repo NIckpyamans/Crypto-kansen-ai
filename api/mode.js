@@ -16,6 +16,7 @@ import { summarizeLimitOrderTrial } from "../lib/limit-order-trial.js";
 import { summarizeMultiPositionTrial } from "../lib/multi-position-trial.js";
 import { summarizeScaleOutTrial } from "../lib/scale-out-trial.js";
 import { applyWeeklyDecision, normalizeWeeklyReview, weeklyKey } from "../lib/weekly-decisions.js";
+import { addPatternReviewDecision, normalizePatternReviewDecisions, REVIEW_ACTIONS, REVIEW_ACTION_LABELS } from "../lib/pattern-evidence.js";
 
 // Cross-site form posts cannot reach this route: a browser always sends Origin
 // for a JSON POST, and the fetch preflight is required for the content type.
@@ -63,7 +64,7 @@ export default async function handler(request, response) {
   if (!sameOrigin(request)) return response.status(403).json({ error: "cross_origin_blocked" });
   const body = readBody(request);
   const action = ["emergency_exit", "recover_order", "test_alert", "alert_preferences", "notification_feedback", "live_limits",
-    "promote_trial", "paper_protect", "weekly_decision"].includes(body.action) ? body.action : null;
+    "promote_trial", "paper_protect", "weekly_decision", "pattern_review"].includes(body.action) ? body.action : null;
   const mode = body.mode === "live" ? "live" : body.mode === "paper" ? "paper" : null;
   if (!action && !mode) return response.status(400).json({ error: "invalid_mode" });
 
@@ -182,6 +183,27 @@ export default async function handler(request, response) {
       const preflight = await livePreflight();
       return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
         action: { type: "paper_protect", ok: true, position: result.position, reason: result.reason },
+        ownerActions: summarizeOwnerActions(state) });
+    }
+    if (action === "pattern_review") {
+      const groupId = String(body.groupId || "").trim().toLowerCase().slice(0, 120);
+      const choice = String(body.choice || body.reviewAction || "").trim().toLowerCase();
+      if (!/^[a-z0-9:_+\-|.]{2,120}$/.test(groupId) || !REVIEW_ACTIONS.includes(choice)) {
+        return response.status(400).json({ error: "invalid_pattern_review", action });
+      }
+      const reviewDecisions = addPatternReviewDecision(state.patternReviewDecisions, {
+        groupId, label: String(body.label || groupId).slice(0, 80),
+        version: String(body.version || "pattern-rules-v2").slice(0, 40), action: choice,
+        note: body.note, snapshot: body.snapshot, origin, at: now
+      });
+      state.patternReviewDecisions = reviewDecisions;
+      recordOwnerAction(state, { action: "pattern_review", ok: true,
+        detail: `${choice}: ${groupId}`.slice(0, 200), origin }, now);
+      await saveState(state, lock);
+      const preflight = await livePreflight();
+      return response.status(200).json({ ...liveSummary(state, preflight), liveTradingEnabled: tradingMode(state) === "live",
+        action: { type: "pattern_review", ok: true, groupId, choice, actionLabel: REVIEW_ACTION_LABELS[choice],
+          reviewDecisions: normalizePatternReviewDecisions(reviewDecisions) },
         ownerActions: summarizeOwnerActions(state) });
     }
     if (action === "weekly_decision") {

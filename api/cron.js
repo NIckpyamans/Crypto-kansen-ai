@@ -16,7 +16,8 @@ import { collectMarket } from "../lib/market.js";
 import { updateVolatilityBrake } from "../lib/volatility-brake.js";
 import { updateDecisionEvidence } from "../lib/decision-evidence.js";
 import { recordCheck } from "../lib/review.js";
-import { updateResearch } from "../lib/research.js";
+import { updateResearch, refreshSetupStudy } from "../lib/research.js";
+import { hasOpenSetupRows } from "../lib/setup-study.js";
 import { shadowNeedsMarket, shadowTrackedSymbols, updateShadowPortfolios } from "../lib/shadow-portfolios.js";
 import { FOCUS_SYMBOLS, updateFocusResearch } from "../lib/focus-research.js";
 import { limitTrialNeedsMarket, limitTrialTrackedSymbols, updateLimitOrderTrial } from "../lib/limit-order-trial.js";
@@ -267,6 +268,10 @@ export default async function handler(request, response) {
       next.decisionEvidence = updateDecisionEvidence(next.decisionEvidence, { state: next, now: evaluatedAt }).decisionEvidence;
       updateResearch(next, state, market, evaluatedAt);
       updateFocusResearch(next, market, evaluatedAt);
+    } else if (runAnalysis && market.health?.scanMode === "market" && hasOpenSetupRows(next.research?.setupStudy, evaluatedAt)) {
+      // Ook als de analyseronde gelijk blijft: bestaande patronen krijgen op
+      // elke ronde een nieuwe pad- en horizonsample binnen het hertimevenster.
+      if (refreshSetupStudy(next, market, evaluatedAt)) cycle.coldDirty = true;
     }
     const entryAllowed = !sparse && !state.paused && (!state.endsAt || evaluatedAt < state.endsAt) && !state.awaitingScheduler && state.cadence?.ready !== false && market.health?.entryReady !== false;
     // Ook als de analysecadans een ronde overslaat, blijven open proefposities

@@ -458,7 +458,7 @@ function renderDossiers(data) {
 }
 
 
-const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT",   setup_ready: "SNIPER", paper_published: "PAPERBOT", setup_retracted: "SNIPER", pattern_review_ready: "PATRONEN", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE", regie_sell: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER", planner_stale: "PLANNER", open_without_stop: "STOP", live_stopped: "LIVE", recovery_pause: "LIVE", daily_loss_near: "RISK", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT",   setup_ready: "SNIPER", paper_published: "PAPERBOT", setup_retracted: "SNIPER", pattern_review_ready: "PATRONEN", pattern_drift: "PATRONEN", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE", regie_sell: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER", planner_stale: "PLANNER", open_without_stop: "STOP", live_stopped: "LIVE", recovery_pause: "LIVE", daily_loss_near: "RISK", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
 
 // Elke melding krijgt een vast sprongdoel: pagina, sectie en eventueel tabblad.
 function notificationRoute(item) {
@@ -470,7 +470,7 @@ function notificationRoute(item) {
   if (["paper_opened", "open_without_stop", "exit_alert"].includes(kind)) return { view: "overview", section: "#desk-positions" };
   if (["risk_blocked", "risk_cleared", "planner_stale", "recovery_pause", "live_stopped", "daily_loss_near"].includes(kind)) return { view: "overview", section: ".desk-bottom", tab: "risk" };
   if (kind === "chain_broken") return { view: "overview", section: "[data-lazy-section='agents']" };
-  if (kind === "pattern_review_ready") return { view: "overview", section: "[data-lazy-section='insights']" };
+  if (["pattern_review_ready", "pattern_drift"].includes(kind)) return { view: "overview", section: "[data-lazy-section='insights']" };
   return { view: "overview", section: item?.symbol ? "#desk-positions" : "#desk-notify-card" };
 }
 
@@ -1169,6 +1169,12 @@ document.addEventListener("click", (event) => {
   }
   const jump = event.target.closest?.("[data-now-jump]");
   if (jump) { handleNowJump(jump.dataset.nowJump); return; }
+  const opp = event.target.closest?.("[data-opp-symbol]");
+  if (opp) {
+    const symbol = opp.dataset.oppSymbol;
+    if (symbol) { loadDesk({ symbol }); requestAnimationFrame(() => scrollToSelector(".desk-main")); }
+    return;
+  }
   const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .bv-symbol[data-symbol]");
   if (!button) return;
   const symbol = button.dataset.symbol;

@@ -37,12 +37,13 @@ const baseData = {
   consensus: { nextStep: "Volg de paperbot." }
 };
 
-test("het Nu doen-blok vat papierbot, positie, risico, datapoort en volgende stap samen", () => {
+test("het Nu doen-blok vat risico, datapoort en volgende stap samen zonder dubbele positie", () => {
   const html = deskNowHtml(baseData, NOW);
-  assert.equal((html.match(/class="now-row"/g) || []).length, 5);
+  assert.equal((html.match(/class="now-row"/g) || []).length, 3);
   assert.match(html, /NU DOEN/);
   assert.match(html, /1 aandachtspunt/);
-  assert.match(html, /Long SOL\/EUR/);
+  assert.doesNotMatch(html, /Long SOL\/EUR/);
+  assert.doesNotMatch(html, /Open positie/);
   assert.match(html, /Binnen grenzen/);
   assert.match(html, /Groen/);
   assert.match(html, /Prijstrigger nadert/);

@@ -54,7 +54,7 @@ test('uses later fresh bids, subtracts modeled costs, and excludes unobserved ho
   updateSetupStudy(state,{quotes:{BTC:{at:now+HOUR-100,bid:200,ask:201}}},now+HOUR);
   assert.equal(state.observations[0].h1,undefined);
   updateSetupStudy(state,{quotes:{BTC:{at:now+HOUR+100,bid:101,ask:102}}},now+HOUR+100);
-  updateSetupStudy(state,{quotes:{}},now+4*HOUR+600_001);
+  updateSetupStudy(state,{quotes:{}},now+4*HOUR+3*HOUR+31*60000);
   const study=setupStudySummary(state);
   assert.equal(study.baseline[1].count,1);
   assert.ok(Math.abs(study.setups.breakout[1].averageNetPercent - 100*(101*.995/(100*1.005)-1))<1e-10);

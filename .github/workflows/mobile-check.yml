@@ -1,0 +1,60 @@
+name: Mobile production check
+
+# Logt op productie in via het /login-formulier en gebruikt daarna de
+# HttpOnly sessiecookie cka_session (geen Basic-auth).
+# Nodige GitHub-secrets: APP_USER en APP_PASSWORD (het platte wachtwoord dat
+# in Vercel hoort bij APP_PASSWORD_HASH). SESSION_SECRET is niet nodig in GitHub.
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       (github.event.deployment.environment == 'production' || github.event.deployment_status.environment == 'production'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --include=dev
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Check production login secrets
+        env:
+          APP_USER: ${{ secrets.APP_USER }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: |
+          if [ -z "$APP_USER" ] || [ -z "$APP_PASSWORD" ]; then
+            echo "::error::APP_USER en APP_PASSWORD zijn nodig als GitHub-secrets om via /login in te loggen. APP_PASSWORD moet het platte wachtwoord zijn dat in Vercel bij APP_PASSWORD_HASH hoort."
+            exit 1
+          fi
+      - name: Run mobile check against production
+        env:
+          BASE_URL: https://crypto-kansen-ai.vercel.app
+          APP_USER: ${{ secrets.APP_USER }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          MOBILE_REPORT: mobile-report.json
+          MOBILE_ARTIFACTS: mobile-artifacts
+        run: npm run mobile:check
+      - name: Upload mobile report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-check-${{ github.run_id }}
+          path: |
+            mobile-report.json
+            mobile-artifacts
+          if-no-files-found: ignore
+          retention-days: 30

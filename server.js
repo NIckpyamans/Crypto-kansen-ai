@@ -15,7 +15,7 @@ import status from "./api/status.js";
 import strategy from "./api/strategy.js";
 
 const api = { app, bitvavo, context, cron, desk, market, mode, research, review, signal, status, strategy };
-const assets = new Set(["index.html", "app.js", "desk.js", "shadow-ui.js", "bots-ui.js", "insights-ui.js", "desk-extra-ui.js", "extra-ui.js", "next-ui.js", "styles.css", "samenwerking.css"]);
+const assets = new Set(["index.html", "login.html", "app.js", "desk.js", "shadow-ui.js", "bots-ui.js", "insights-ui.js", "desk-extra-ui.js", "extra-ui.js", "next-ui.js", "styles.css", "samenwerking.css"]);
 
 function readBody(request) {
   return new Promise((resolve) => {
@@ -35,6 +35,10 @@ async function handle(request, response) {
   response.json = (data) => { response.setHeader("Content-Type", "application/json; charset=utf-8"); response.end(JSON.stringify(data)); return response; };
   response.send = (body) => { response.end(body); return response; };
 
+  if (path === "/login" || path === "/logout") {
+    request.query = { ...request.query, action: path.slice(1) };
+    return app(request, response);
+  }
   if (path === "/api/preflight") {
     request.query = { ...request.query, action: "preflight" };
     return status(request, response);

@@ -6,7 +6,7 @@ import { renderBotViews } from "./bots-ui.js";
 import { renderInsights } from "./insights-ui.js";
 import { renderDeskExtras } from "./desk-extra-ui.js";
 import { renderExtraUi } from "./extra-ui.js";
-import { renderNextUi } from "./next-ui.js";
+import { renderNextUiTop, renderNextUiMain, renderNextUiAdvice, renderDeskNow } from "./next-ui.js";
 const eur2 = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eurSigned = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctSigned = new Intl.NumberFormat("nl-NL", { signDisplay: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -36,7 +36,7 @@ const initialPrefs = readPrefs();
 const state = { data: null, symbol: initialPrefs.symbol, selectedAgent: initialPrefs.bot, agentTouched: Boolean(initialPrefs.bot),
   tab: initialPrefs.tab, loading: false, lastSuccess: 0, error: null, logFilter: initialPrefs.log,
   trackHorizon: initialPrefs.horizon, selfcheck: null, selfcheckError: null,
-  dossierStatus: "all", dossierGap: "all" };
+  dossierStatus: "all", dossierGap: "all", stale: false, retryCount: 0 };
 function savePrefs() {
   const prefs = { symbol: state.symbol, bot: state.agentTouched ? state.selectedAgent : null, tab: state.tab, horizon: state.trackHorizon, log: state.logFilter };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* geen browseropslag */ }
@@ -448,19 +448,59 @@ function renderDossiers(data) {
 }
 
 
-const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER" };
+const NOTIFY_KINDS = { scout_chance: "SCOUT", risk_cleared: "RISK", risk_blocked: "RISK", exit_alert: "EXIT", chain_broken: "SIGNAL", paper_opened: "PAPERBOT", paper_closed: "PAPERBOT", strong_advice: "REGIE", advice_action: "REGIE", regie_buy: "REGIE", regie_sell: "REGIE", trigger_near: "TRIGGER", trigger_hit: "TRIGGER", dossier_status: "SNIPER", dossier_condition: "SNIPER", dossier_stale: "SNIPER", dossier_size: "SNIPER", planner_stale: "PLANNER", open_without_stop: "STOP", live_stopped: "LIVE", recovery_pause: "LIVE", daily_loss_near: "RISK", daily_digest: "DAG", weekly_report: "WEEK", test_alert: "TEST" };
+
+// Elke melding krijgt een vast sprongdoel: pagina, sectie en eventueel tabblad.
+function notificationRoute(item) {
+  const kind = String(item?.kind || "");
+  if (kind === "scout_chance") return { view: "bots", section: "#bots-overview" };
+  if (kind.startsWith("dossier_")) return { view: "overview", section: "[data-lazy-section='dossiers']" };
+  if (["advice_action", "strong_advice", "regie_buy", "regie_sell", "trigger_near", "trigger_hit"].includes(kind)) return { view: "advice", section: "#advice-overview" };
+  if (["paper_closed", "weekly_report"].includes(kind)) return { view: "history", section: "#trade-rows" };
+  if (["paper_opened", "open_without_stop", "exit_alert"].includes(kind)) return { view: "overview", section: "#desk-positions" };
+  if (["risk_blocked", "risk_cleared", "planner_stale", "recovery_pause", "live_stopped", "daily_loss_near"].includes(kind)) return { view: "overview", section: ".desk-bottom", tab: "risk" };
+  if (kind === "chain_broken") return { view: "overview", section: "[data-lazy-section='agents']" };
+  return { view: "overview", section: item?.symbol ? "#desk-positions" : "#desk-notify-card" };
+}
+
+function notificationItems(data) {
+  return (data?.notifications?.items || []).slice(0, 5);
+}
+
+function getNotificationItem(button) {
+  const items = notificationItems(state.data);
+  const id = button?.dataset?.notifyId || "";
+  if (id) {
+    const exact = items.find((item) => String(item.id || "") === id);
+    if (exact) return exact;
+  }
+  const kind = button?.dataset?.notifyKind || "";
+  const symbol = button?.dataset?.symbol || null;
+  return items.find((item) => item.kind === kind && (item.symbol || null) === (symbol || null)) || null;
+}
+
 function renderNotifications(data) {
   const box = data.notifications || {}, items = box.items || [], target = $("#desk-notifications"), note = $("#desk-notify-note");
   if (!target) return;
   const persistent = Boolean(box.persistent), seen = readStoredNumber(SEEN_KEY);
   const unread = items.filter((item) => (item.at || 0) > seen).length;
   const count = $("#desk-notify-count"), read = $("#desk-notify-read"), enable = $("#desk-notify-enable");
+  const topBadge = $("#desk-unread-badge"), topLink = $("#desk-unread-link");
   if (count) { count.hidden = !unread; count.textContent = `${unread} nieuw`; }
+  if (topBadge) { topBadge.hidden = !unread; topBadge.textContent = unread > 99 ? "99+" : String(unread); }
+  if (topLink) {
+    topLink.classList.toggle("has-unread", unread > 0);
+    topLink.setAttribute("aria-label", unread ? `Meldingen, ${unread} ongelezen` : "Meldingen");
+  }
   if (read) read.hidden = !items.length || !unread;
-  if (note) note.textContent = persistent ? (items.length ? "Alleen belangrijke wijzigingen. Browser-meldingen werken zolang dit dashboard open staat. Voor push op je telefoon stel je NTFY_TOPIC in." : "Nog geen meldingen. De desk meldt alleen belangrijke wijzigingen. Voor push op je telefoon stel je NTFY_TOPIC in.") : "Geen leesbare blijvende opslag: meldingen worden niet bewaard.";
+  if (note) note.textContent = persistent ? (items.length ? "Alleen belangrijke wijzigingen. Tik op een melding om direct naar het juiste onderdeel te gaan. Browser-meldingen werken zolang dit dashboard open staat. Voor push op je telefoon stel je NTFY_TOPIC in." : "Nog geen meldingen. De desk meldt alleen belangrijke wijzigingen. Voor push op je telefoon stel je NTFY_TOPIC in.") : "Geen leesbare blijvende opslag: meldingen worden niet bewaard.";
   if (enable) { if (!("Notification" in window)) enable.hidden = true; else { enable.hidden = false; const p = Notification.permission; enable.disabled = p !== "default"; enable.textContent = p === "granted" ? "Browser-meldingen staan aan" : p === "denied" ? "Browser-meldingen geblokkeerd" : "Browser-meldingen aan"; } }
-  target.innerHTML = items.length ? items.slice(0, 5).map((item) => `<button type="button" class="notify-item ${toneClass(item.tone)}" data-symbol="${escapeHtml(item.symbol || "")}" ${item.symbol ? "" : "disabled"}><span class="notify-kind">${escapeHtml(NOTIFY_KINDS[item.kind] || "DESK")}</span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.text)}</small><time>${fmtShortDate(item.at)}</time></button>`).join("") : `<p class="desk-empty">${persistent ? "Geen meldingen." : "Meldingen zijn niet beschikbaar zonder opslag."}</p>`;
+  target.innerHTML = items.length ? notificationItems(data).map((item) => {
+    const route = notificationRoute(item);
+    return `<button type="button" class="notify-item ${toneClass(item.tone)}" data-notify-id="${escapeHtml(item.id || "")}" data-notify-kind="${escapeHtml(item.kind || "")}" data-notify-view="${escapeHtml(route.view)}" data-notify-section="${escapeHtml(route.section || "")}"${route.tab ? ` data-notify-tab="${escapeHtml(route.tab)}"` : ""} data-symbol="${escapeHtml(item.symbol || "")}"><span class="notify-kind">${escapeHtml(NOTIFY_KINDS[item.kind] || "DESK")}</span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.text)}</small><time>${fmtShortDate(item.at)}</time></button>`;
+  }).join("") : `<p class="desk-empty">${persistent ? "Geen meldingen." : "Meldingen zijn niet beschikbaar zonder opslag."}</p>`;
 }
+
 function maybeBrowserNotify(data) {
   const items = data.notifications?.items || [];
   if (!items.length || !("Notification" in window) || Notification.permission !== "granted") return;
@@ -468,7 +508,12 @@ function maybeBrowserNotify(data) {
   const fresh = items.filter((item) => (item.at || 0) > last).slice(0, 3).reverse();
   if (!fresh.length) return;
   storeNumber(BROWSER_KEY, Math.max(...fresh.map((item) => item.at || 0)));
-  for (const item of fresh) { try { new Notification(item.title, { body: item.text, tag: item.id }); } catch { /* browser blokkeert melding */ } }
+  for (const item of fresh) {
+    try {
+      const note = new Notification(item.title, { body: item.text, tag: item.id });
+      note.onclick = () => { try { window.focus(); } catch { /* geen vensterfocus */ } note.close?.(); openNotificationItem(item); };
+    } catch { /* browser blokkeert melding */ }
+  }
 }
 
 function bookRow(row, side, maxCumulative) {
@@ -660,16 +705,20 @@ function renderFreshness() {
   const at = state.lastSuccess ? fmtClockTime(state.lastSuccess) : null;
   const age = state.lastSuccess ? Date.now() - state.lastSuccess : null;
   const empty = Boolean(state.data) && !(state.data.agents || []).length && !(state.data.markets || []).length;
+  const hasData = Boolean(state.data) && !empty;
   let label = "Gegevens laden…", tone = "loading";
   if (state.error) {
-    label = at ? `Geen verbinding · laatste update ${at}` : "Geen verbinding";
-    tone = "error";
+    label = hasData ? `Verouderd sinds ${at || "—"} · geen verbinding` : "Geen verbinding";
+    tone = hasData ? "stale" : "error";
   } else if (empty) {
     label = "Geen gegevens ontvangen · probeer opnieuw";
     tone = "warn";
   } else if (!state.data) {
     label = "Gegevens laden…";
     tone = "loading";
+  } else if (state.stale) {
+    label = `Verouderd sinds ${at || "—"} · bijwerken…`;
+    tone = "stale";
   } else if (age !== null && age > 60000) {
     label = `Bijgewerkt ${at} · vertraagd`;
     tone = "warn";
@@ -704,11 +753,12 @@ function renderError() {
 
 function renderScanStatus() {
   const target = $("#desk-scan-status");
+  if (!target) return;
   const age = state.lastSuccess ? Date.now() - state.lastSuccess : null;
   let text = "● LIVE", className = "desk-scan-status";
   if (state.error) { text = "● GEEN VERBINDING"; className += " off"; }
   else if (!state.data) { text = "● LADEN"; className += " warn"; }
-  else if (age !== null && age > 60000) { text = "● VERTRAAGD"; className += " warn"; }
+  else if (state.stale || (age !== null && age > 60000)) { text = "● VERTRAAGD"; className += " warn"; }
   target.textContent = text;
   target.className = className;
 }
@@ -766,33 +816,204 @@ function autoRefreshPaused() {
   return Date.now() - lastUserActivity < 45000;
 }
 
+// Laatste bekende stand: bij een wegvallende verbinding of trage start blijft de
+// laatst opgehaalde data zichtbaar met een duidelijke "verouderd"-melding.
+const CACHE_KEY = "crypto-kansen-desk-cache-v1";
+let retryTimer = null;
+function readDeskCache() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+    if (cached && cached.data && typeof cached.data === "object" && isNum(cached.at)) return cached;
+  } catch { /* geen leesbare cache */ }
+  return null;
+}
+function writeDeskCache(data, at) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at, data })); } catch { /* opslag vol of uit */ }
+}
+function hydrateDeskCache() {
+  const cached = readDeskCache();
+  if (!cached) return;
+  state.data = cached.data;
+  state.lastSuccess = cached.at;
+  state.stale = true;
+  const cachedSymbol = cached.data.selected;
+  if (!state.symbol && typeof cachedSymbol === "string" && /^[A-Z0-9]{2,15}$/.test(cachedSymbol)) state.symbol = cachedSymbol;
+  const agents = cached.data.agents || [];
+  if (!state.agentTouched) state.selectedAgent = cached.data.spotlight?.id || agents[0]?.id || null;
+  renderAll();
+}
+function clearRetry() {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+}
+function scheduleRetry() {
+  if (retryTimer) return;
+  const delay = Math.min(60000, 10000 * 2 ** Math.min(3, state.retryCount));
+  state.retryCount += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (!document.hidden && !state.loading) loadDesk({ fresh: false });
+    else scheduleRetry();
+  }, delay);
+}
+
+// Zware secties pas opbouwen als ze in de buurt van het scherm komen.
+const LAZY_RENDERERS = {
+  agents: (data) => renderAgents(data),
+  research: (data) => renderResearch(data),
+  dossiers: (data) => renderDossiers(data),
+  shadow: (data) => renderShadowPortfolios(data),
+  track: (data) => renderTrackRecord(data),
+  lower: (data) => { renderOrderBook(data); renderTrades(data); renderLog(data); },
+  next: (data) => renderNextUiMain(data),
+  insights: (data) => renderInsights(data),
+  system: (data) => renderSystem(data)
+};
+const lazySections = new Map();
+let lazyObserver = null;
+function initLazySections() {
+  for (const node of document.querySelectorAll("#view-overview [data-lazy-section]")) {
+    const key = node.dataset.lazySection;
+    if (!LAZY_RENDERERS[key] || lazySections.has(node)) continue;
+    lazySections.set(node, { key, ready: false, dirty: false });
+  }
+  if (typeof IntersectionObserver === "function" && !lazyObserver) {
+    lazyObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const meta = lazySections.get(entry.target);
+        if (meta && state.data && (meta.dirty || !meta.ready)) renderLazySection(entry.target);
+      }
+    }, { rootMargin: "400px 0px" });
+    for (const node of lazySections.keys()) lazyObserver.observe(node);
+  }
+}
+function renderLazySection(node) {
+  const meta = lazySections.get(node);
+  if (!meta || !state.data) return;
+  LAZY_RENDERERS[meta.key](state.data);
+  meta.ready = true;
+  meta.dirty = false;
+  node.dataset.lazyReady = "true";
+}
+function nearViewport(node) {
+  const rect = node.getBoundingClientRect();
+  if (!rect.width && !rect.height) return false;
+  const height = window.innerHeight || 0;
+  return rect.top <= height + 450 && rect.bottom >= -450;
+}
+function scheduleLazySections() {
+  initLazySections();
+  if (!state.data) return;
+  for (const [node, meta] of lazySections) {
+    if (typeof IntersectionObserver !== "function") { renderLazySection(node); continue; }
+    if (nearViewport(node)) {
+      if (meta.dirty || !meta.ready) renderLazySection(node);
+    } else {
+      meta.dirty = true;
+    }
+  }
+}
+function ensureLazySection(selector) {
+  const node = document.querySelector(selector);
+  if (!node) return;
+  const section = node.matches?.("[data-lazy-section]") ? node : node.closest?.("[data-lazy-section]");
+  if (section && lazySections.has(section) && state.data) renderLazySection(section);
+}
+// Snel voorbijgescrollde secties (veeg naar beneden, End, ankerlink) krijgen alsnog
+// hun inhoud, één voor één, zodat niets leeg achterblijft.
+let sweepTimer = null;
+const sweepQueue = [];
+function drainSweep() {
+  const node = sweepQueue.shift();
+  if (node && node.isConnected) renderLazySection(node);
+  if (sweepQueue.length) setTimeout(drainSweep, 0);
+}
+function sweepSkippedSections() {
+  if (!state.data) return;
+  for (const [node, meta] of lazySections) {
+    if (meta.ready || sweepQueue.includes(node)) continue;
+    if (node.getBoundingClientRect().bottom < 0) sweepQueue.push(node);
+  }
+  if (sweepQueue.length) setTimeout(drainSweep, 0);
+}
+window.addEventListener("scroll", () => {
+  if (!state.data) return;
+  clearTimeout(sweepTimer);
+  sweepTimer = setTimeout(sweepSkippedSections, 160);
+}, { passive: true });
+
+function scrollToSelector(selector) {
+  const node = document.querySelector(selector);
+  if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function handleNowJump(jump) {
+  if (jump === "advice") { window.dispatchEvent(new CustomEvent("desk:view", { detail: "advice" })); return; }
+  if (jump === "risk" || jump === "position-detail") {
+    if (state.data) {
+      state.tab = jump === "risk" ? "risk" : "positions";
+      savePrefs();
+      renderBottom(state.data);
+    }
+    scrollToSelector(".desk-bottom");
+    return;
+  }
+  if (jump === "safety") { scrollToSelector("#extra-safety"); return; }
+  if (jump === "actions") { scrollToSelector(".next-action-card"); return; }
+  if (jump === "notifications") { scrollToSelector("#desk-notify-card"); return; }
+  scrollToSelector("#desk-positions");
+}
+
+async function openNotificationItem(item) {
+  if (!item) return;
+  storeNumber(SEEN_KEY, Math.max(readStoredNumber(SEEN_KEY), item.at || 0));
+  if (state.data) renderNotifications(state.data);
+  const route = notificationRoute(item);
+  const symbol = item.symbol && /^[A-Z0-9]{2,15}$/.test(item.symbol) ? item.symbol : null;
+  if (symbol && symbol !== state.symbol && !state.loading) await loadDesk({ symbol, fresh: false });
+  if (route.view !== "overview") {
+    window.dispatchEvent(new CustomEvent("desk:view", { detail: route.view }));
+  } else if (document.querySelector("#view-overview")?.hidden) {
+    window.dispatchEvent(new CustomEvent("desk:view", { detail: "overview" }));
+  }
+  if (route.view === "overview" && route.tab && state.data) {
+    state.tab = route.tab;
+    savePrefs();
+    renderBottom(state.data);
+  }
+  if (route.section) {
+    ensureLazySection(route.section);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const target = document.querySelector(route.section);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const focus = target?.querySelector?.("summary,button,a[href]");
+    if (focus && typeof focus.focus === "function") {
+      try { focus.focus({ preventScroll: true }); } catch { /* oude browser */ }
+    }
+  }
+}
+
 function renderAll() {
   const data = state.data;
   if (!data) { renderError(); renderScanStatus(); return; }
   const keep = captureViewState();
   renderError();
+  renderDeskNow(data);
   renderHeader(data);
   renderMarkets(data);
   renderChart(data);
   renderChartReadout();
   renderPortfolio(data);
   renderConsensus(data);
-  renderResearch(data);
-  renderDossiers(data);
   renderNotifications(data);
-  renderAgents(data);
-  renderTrackRecord(data);
-  renderShadowPortfolios(data);
-  renderOrderBook(data);
-  renderTrades(data);
-  renderLog(data);
   renderBottom(data);
-  renderSystem(data);
-  renderBotViews(data);
-  renderInsights(data);
   renderDeskExtras(data);
   renderExtraUi(data);
-  renderNextUi(data);
+  renderNextUiTop(data);
+  renderBotViews(data, { onlyVisible: true });
+  const adviceSection = document.querySelector("#view-advice");
+  if (!adviceSection || !adviceSection.hidden) renderNextUiAdvice(data);
+  scheduleLazySections();
   restoreViewState(keep);
   renderScanStatus();
 }
@@ -808,20 +1029,29 @@ function selectAgent(id) {
 async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = false } = {}) {
   if (state.loading) return;
   state.loading = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), selfcheck ? 30000 : 15000);
   try {
     const params = new URLSearchParams();
     if (symbol) params.set("symbol", symbol);
     if (fresh) params.set("fresh", "1");
     if (selfcheck) params.set("selfcheck", "1");
-    const response = await fetch(`/api/desk${params.toString() ? `?${params}` : ""}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const response = await fetch(`/api/desk${params.toString() ? `?${params}` : ""}`, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal });
     let data = null;
     try { data = await response.json(); } catch { /* keep the Dutch fallback below */ }
-    if (!response.ok) throw new Error(data?.message || "De live AI-desk is tijdelijk niet bereikbaar.");
+    if (!response.ok) {
+      if (response.status === 401) throw new Error("Je sessie is verlopen. Log opnieuw in.");
+      throw new Error(data?.message || "De live AI-desk is tijdelijk niet bereikbaar.");
+    }
     state.data = data;
     if (state.chartPick && data.selected !== state.chartPick.symbol) state.chartPick = null;
     state.symbol = data.selected;
     state.error = null;
+    state.stale = false;
+    state.retryCount = 0;
+    clearRetry();
     state.lastSuccess = Date.now();
+    writeDeskCache(data, state.lastSuccess);
     if (selfcheck) { state.selfcheck = data.selfcheck || null; state.selfcheckError = null; }
     const agents = data.agents || [];
     if (state.agentTouched && !agents.some((agent) => agent.id === state.selectedAgent)) state.agentTouched = false;
@@ -830,10 +1060,14 @@ async function loadDesk({ fresh = false, symbol = state.symbol, selfcheck = fals
     savePrefs();
     maybeBrowserNotify(data);
   } catch (error) {
-    state.error = error instanceof TypeError ? "De live AI-desk is tijdelijk niet bereikbaar." : (error?.message || "De live AI-desk is tijdelijk niet bereikbaar.");
+    const timedOut = error?.name === "AbortError";
+    state.error = timedOut ? "De live AI-desk reageert niet op tijd." : (error instanceof TypeError ? "De live AI-desk is tijdelijk niet bereikbaar." : (error?.message || "De live AI-desk is tijdelijk niet bereikbaar."));
+    state.stale = Boolean(state.data);
     renderError();
     renderScanStatus();
+    scheduleRetry();
   } finally {
+    clearTimeout(timeout);
     state.loading = false;
   }
 }
@@ -907,13 +1141,26 @@ $("#desk-log-filter").addEventListener("change", (event) => {
   if (state.data) renderLog(state.data);
 });
 document.addEventListener("click", (event) => {
-  const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .notify-item[data-symbol], .bv-symbol[data-symbol]");
+  const notify = event.target.closest?.(".notify-item");
+  if (notify) {
+    const item = getNotificationItem(notify);
+    if (item) openNotificationItem(item);
+    return;
+  }
+  const jump = event.target.closest?.("[data-now-jump]");
+  if (jump) { handleNowJump(jump.dataset.nowJump); return; }
+  const button = event.target.closest(".sym-link[data-symbol], .research-sym[data-symbol], .bv-symbol[data-symbol]");
   if (!button) return;
   const symbol = button.dataset.symbol;
   if (!symbol) return;
   if (button.matches(".bv-symbol")) window.dispatchEvent(new CustomEvent("desk:view", { detail: "overview" }));
   if (symbol === state.symbol) return;
   loadDesk({ symbol });
+});
+$("#desk-unread-link")?.addEventListener("click", (event) => {
+  event.preventDefault();
+  if (document.querySelector("#view-overview")?.hidden) window.dispatchEvent(new CustomEvent("desk:view", { detail: "overview" }));
+  requestAnimationFrame(() => scrollToSelector("#desk-notify-card"));
 });
 $("#desk-notify-enable").addEventListener("click", async () => {
   if (!("Notification" in window) || Notification.permission !== "default") return;
@@ -956,9 +1203,19 @@ document.querySelectorAll("[data-desk-tab]").forEach((button) => button.addEvent
 $("#refresh").addEventListener("click", () => loadDesk({ fresh: true }));
 $("#desk-retry")?.addEventListener("click", () => loadDesk({ fresh: true }));
 $("#desk-chart")?.addEventListener("click", (event) => pickChartCandle(event.clientX));
-window.addEventListener("desk:render", () => { if (state.data) renderBotViews(state.data); });
+window.addEventListener("desk:render", () => {
+  if (!state.data) return;
+  renderBotViews(state.data, { onlyVisible: true });
+  const adviceSection = document.querySelector("#view-advice");
+  if (!adviceSection || !adviceSection.hidden) renderNextUiAdvice(state.data);
+  scheduleLazySections();
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadDesk({ fresh: true }); });
+window.addEventListener("online", () => {
+  if (state.error || state.stale) { state.retryCount = 0; clearRetry(); loadDesk({ fresh: true }); }
+});
 setInterval(() => { if (!document.hidden && !autoRefreshPaused()) loadDesk({ fresh: false }); }, 20000);
 setInterval(tick, 1000);
+hydrateDeskCache();
 tick();
 loadDesk({ fresh: true });

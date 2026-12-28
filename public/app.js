@@ -616,7 +616,7 @@ function showView(view, persist = false) {
     if (section) section.hidden = activeView !== name;
   }
   if (persist) saveView();
-  if (['bots', 'teams', 'advice'].includes(activeView)) window.dispatchEvent(new Event('desk:render'));
+  window.dispatchEvent(new Event('desk:render'));
 }
 window.addEventListener('desk:view', (event) => showView(event.detail, true));
 window.addEventListener('popstate', () => {

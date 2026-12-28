@@ -549,9 +549,13 @@ function renderAdvice(data) {
         ${(advice.inputs || []).map((row) => `<tr><td data-label="Bot"><b style="color:${esc(row.color)}">${esc(row.name)}</b><br><small>${esc(row.role)}</small></td><td data-label="Bijdrage">${esc(row.contribution)}</td><td data-label="Status">${esc(row.status)}</td><td data-label="Oordeel">${esc(row.verdict)}</td><td data-label="Munt">${row.symbol ? `${esc(row.symbol)}/EUR` : "—"}</td><td data-label="Gezondheid">${row.health ? `${healthBadge(row.health)}${(row.health.issues || []).length ? `<br><small>${esc(row.health.issues.map((issue) => issue.text).join(" "))}</small>` : ""}` : "—"}</td><td class="bv-wrap bv-mobile-wide" data-label="Wat de bot ziet">${esc(row.headline)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 
-export function renderBotViews(data) {
+export function renderBotViews(data, { onlyVisible = false } = {}) {
   if (!data) return;
-  renderBots(data);
-  renderTeams(data);
-  renderAdvice(data);
+  const visible = (id) => {
+    const section = typeof document !== "undefined" && typeof document.querySelector === "function" ? document.querySelector(`#view-${id}`) : null;
+    return !onlyVisible || !section || !section.hidden;
+  };
+  if (visible("bots")) renderBots(data);
+  if (visible("teams")) renderTeams(data);
+  if (visible("advice")) renderAdvice(data);
 }

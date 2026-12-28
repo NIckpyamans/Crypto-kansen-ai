@@ -339,10 +339,169 @@ function weeklyReviewHtml(review) {
   return `${cardHead("Wekelijkse beslisreview · maximaal drie keuzes", review.summary || "", right)}${cards}${done}${note(review.note || "Keuzes worden alleen vastgelegd; er wordt niets automatisch uitgevoerd of aan regels veranderd.")}`;
 }
 
-function renderNextUi(data) {
+const TRUST_TEXT = { ok: "Groen", goed: "Groen", warn: "Let op", waarschuwing: "Let op", block: "Blokkeert", blocked: "Blokkeert" };
+const TRUST_TONE = { ok: "positive", goed: "positive", warn: "warning", waarschuwing: "warning", block: "negative", blocked: "negative" };
+const PLANNER_TEXT = { healthy: "op schema", rebuilding: "herbouwt controles", late: "te laat", stopped: "gestopt", no_delivery: "geen oproepen" };
+
+function durationText(ms) {
+  if (!isNum(ms)) return "";
+  if (ms <= 0) return "verlopen";
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  if (minutes < 60) return `over ${minutes} min`;
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  if (hours < 24) return `over ${hours} u${rest ? ` ${rest} min` : ""}`;
+  return `over ${Math.round(hours)} u`;
+}
+
+function nowJumpButton(jump, label) {
+  return `<button type="button" class="now-jump" data-now-jump="${esc(jump)}">${esc(label)}</button>`;
+}
+
+// Compacte mobiele start: in een oogopslag is duidelijk of er actie nodig is.
+function deskNowHtml(data, now = Date.now()) {
+  if (!data) return "";
+  const portfolio = data.portfolio || {}, center = data.actionCenter || {}, trust = data.dataTrust || {};
+  const counts = center.counts || {}, items = Array.isArray(center.items) ? center.items : [];
+  const critical = Number(counts.critical) || 0, warning = Number(counts.warning) || 0;
+  const lead = items[0] || null;
+  let title = "Geen actie nodig", titleTone = "positive", pill = "Rustig";
+  if (critical) { title = `${critical} kritieke ${critical === 1 ? "melding" : "meldingen"}`; titleTone = "negative"; pill = "Actie"; }
+  else if (warning) { title = `${warning} aandachtspunt${warning === 1 ? "" : "en"}`; titleTone = "warning"; pill = "Let op"; }
+  else if (items.length) { title = `${items.length} informatiepunt${items.length === 1 ? "" : "en"}`; pill = "Info"; }
+
+  const position = portfolio.position || null, pending = portfolio.pending || null;
+  let botValue = "In cash · scant", botTone = "positive", botDetail = `${portfolio.closedTrades ?? 0} afgesloten trades · netto ${eur(portfolio.netPnl)}`;
+  if (position) {
+    botValue = `Long ${position.symbol}/EUR`; botTone = "warning";
+    botDetail = `Instap ${eur(position.entry)} · nu ${position.mark === null || position.mark === undefined ? "—" : eur(position.mark)}${isNum(position.openPnlPct) ? ` · ${pct(position.openPnlPct, true)}` : ""}`;
+  } else if (pending) {
+    botValue = `Koopzone ${pending.symbol}/EUR`; botTone = "warning";
+    botDetail = `Wacht op instap ${eur(pending.entryLow ?? pending.entry)} – ${eur(pending.entry)} · ${durationText((pending.expiresAt || 0) - now) || "geen afloop bekend"}`;
+  }
+
+  let posValue = "Geen open positie", posTone = "positive", posDetail = "De paperbot wacht op een bevestigde setup.", posAction = "";
+  if (position) {
+    posValue = `${position.symbol}/EUR`; posTone = "";
+    posDetail = `Stop ${price(position.stop)} · doel ${price(position.target)}`;
+    posAction = nowJumpButton("positions", "Bekijk positie");
+  } else if (pending) {
+    posValue = `${pending.symbol}/EUR`; posTone = "warning";
+    posDetail = `Koopzone tot ${eur(pending.entry)} · stop ${price(pending.stop)} · doel ${price(pending.target)}`;
+    posAction = nowJumpButton("positions", "Bekijk positie");
+  }
+
+  const gov = data.risk?.governor || {}, rules = gov.rules || {}, checks = gov.checks || {}, planner = data.risk?.planner || {};
+  const checksBad = Object.values(checks).some((value) => value === false);
+  const plannerBad = Boolean(planner.verdict) && planner.verdict !== "healthy";
+  const riskTone = checksBad || plannerBad ? "warning" : "positive";
+  const riskValue = checksBad || plannerBad ? "Aandacht" : "Binnen grenzen";
+  const riskDetail = `Dagverlies ${pct((gov.dailyLoss ?? 0) * 100)} · planner ${PLANNER_TEXT[planner.verdict] || "onbekend"} · harde stop −${num(Math.abs(portfolio.hardStopPct ?? data.risk?.hardStopPct ?? 0), 2)}%`;
+
+  const trustKey = String(trust.status || "onbekend").toLowerCase();
+  const trustValue = TRUST_TEXT[trustKey] || "Onbekend";
+  const trustTone = TRUST_TONE[trustKey] || "";
+  const trustDetail = trust.summary || trust.note || "Geen datapoortstatus ontvangen.";
+
+  let nextValue = "Geen acties nodig", nextTone = "positive", nextDetail = data.consensus?.nextStep || center.summary || "De desk is rustig.", nextAction = "";
+  if (lead) {
+    nextValue = lead.title || "Actie bekijken";
+    nextTone = lead.severity === "critical" ? "negative" : lead.severity === "warning" ? "warning" : "";
+    nextDetail = lead.detail || "";
+    nextAction = nowJumpButton("actions", "Bekijk acties");
+  }
+
+  const row = (label, value, detail, tone, action = "") => `<div class="now-row">
+    <span class="now-label">${esc(label)}</span>
+    <div class="now-main"><strong class="now-value ${tone}">${esc(value)}</strong>${detail ? `<small class="now-detail">${esc(detail)}</small>` : ""}</div>
+    ${action}</div>`;
+
+  return `<div class="now-head"><div><p class="eyebrow">NU DOEN</p><h3 class="now-title ${titleTone}">${esc(title)}</h3></div><span class="now-pill ${titleTone}">${esc(pill)}</span></div>
+    <div class="now-rows">
+      ${row("Papierbot", botValue, botDetail, botTone)}
+      ${row("Open positie", posValue, posDetail, posTone, posAction)}
+      ${row("Risico", riskValue, riskDetail, riskTone, nowJumpButton("risk", "Bekijk risico"))}
+      ${row("Datapoort", trustValue, trustDetail, trustTone, nowJumpButton("safety", "Bekijk datapoort"))}
+      ${row("Eerstvolgende stap", nextValue, nextDetail, nextTone, nextAction)}
+    </div>`;
+}
+
+// Compacte positie- en risicostrook met afstand tot stop en doel, afloop en de
+// volgende paperbotstap. Alleen-lezen; de paperbotregels blijven ongewijzigd.
+function deskPositionsHtml(data, now = Date.now()) {
+  if (!data) return "";
+  const portfolio = data.portfolio || {};
+  const markets = Array.isArray(data.markets) ? data.markets : [];
+  const marketFor = (symbol) => markets.find((market) => market.symbol === symbol) || null;
+  const cards = [];
+  const position = portfolio.position || null, pending = portfolio.pending || null;
+  const distance = (mark, level) => isNum(mark) && isNum(level) && mark > 0 ? ((level - mark) / mark) * 100 : null;
+  const distText = (value, tone = "") => isNum(value) ? ` <small class="pos-dist ${tone}">${pct(value, true)}</small>` : "";
+
+  if (position && position.symbol) {
+    const market = marketFor(position.symbol);
+    const mark = isNum(position.mark) ? position.mark : (market && isNum(market.mid) ? market.mid : (market && isNum(market.price) ? market.price : null));
+    const stopDist = distance(mark, position.stop), targetDist = distance(mark, position.target);
+    const stopHit = isNum(mark) && isNum(position.stop) && mark <= position.stop;
+    const targetHit = isNum(mark) && isNum(position.target) && mark >= position.target;
+    const deadline = isNum(position.openedAt) ? position.openedAt + 72 * 3600000 : null;
+    let nextStep = "Paperbot bewaakt stop en doel.";
+    if (stopHit) nextStep = "Koers op of onder stop: paperbot sluit volgens de vaste regel.";
+    else if (targetHit) nextStep = "Koers op of boven doel: paperbot neemt de fictieve winst.";
+    else if (isNum(deadline) && deadline <= now) nextStep = "Maximale looptijd van 72 uur bereikt; paperbot sluit.";
+    else if (isNum(deadline) && deadline - now < 6 * 3600000) nextStep = `Looptijd bijna om (${durationText(deadline - now)}); daarna sluit de paperbot.`;
+    const pnlValue = isNum(position.openPnlPct) ? position.openPnlPct : (isNum(position.openPnl) ? position.openPnl : null);
+    const pnlTone = pnlValue === null ? "" : pnlValue > 0 ? "positive" : pnlValue < 0 ? "negative" : "";
+    const pnlText = isNum(position.openPnlPct) ? pct(position.openPnlPct, true) : (isNum(position.openPnl) ? eur(position.openPnl) : "—");
+    cards.push(`<article class="pos-card" data-pos-symbol="${esc(position.symbol)}">
+      <div class="pos-head"><div class="pos-title"><strong>${esc(position.symbol)}/EUR</strong><span class="chip">Papier · open</span></div><span class="pos-pnl ${pnlTone}">${esc(pnlText)}</span></div>
+      <dl class="pos-grid">
+        <div><dt>Instap</dt><dd>${eur(position.entry)}</dd></div>
+        <div><dt>Nu</dt><dd>${mark === null ? "—" : eur(mark)}</dd></div>
+        <div><dt>Stop</dt><dd>${price(position.stop)}${distText(stopDist, stopHit ? "negative" : "")}</dd></div>
+        <div><dt>Doel</dt><dd>${price(position.target)}${distText(targetDist, targetHit ? "positive" : "")}</dd></div>
+      </dl>
+      <div class="pos-foot"><span><b>Afloop</b> ${deadline ? `${when(deadline)} (${durationText(deadline - now)})` : "—"}</span><span><b>Volgende stap</b> ${esc(nextStep)}</span></div>
+      <button type="button" class="pos-detail" data-now-jump="position-detail">Bekijk positie</button>
+    </article>`);
+  } else if (pending && pending.symbol) {
+    const market = marketFor(pending.symbol);
+    const mark = market && isNum(market.mid) ? market.mid : (market && isNum(market.price) ? market.price : null);
+    const reference = isNum(mark) ? mark : pending.entry;
+    const stopDist = distance(reference, pending.stop), targetDist = distance(reference, pending.target);
+    const expired = isNum(pending.expiresAt) && pending.expiresAt <= now;
+    const nextStep = expired ? "Koopzone verlopen; de minuutcontrole ruimt deze op." : "Paperbot koopt alleen binnen de koopzone.";
+    cards.push(`<article class="pos-card pos-pending" data-pos-symbol="${esc(pending.symbol)}">
+      <div class="pos-head"><div class="pos-title"><strong>${esc(pending.symbol)}/EUR</strong><span class="chip warning">Koopzone</span></div><span class="pos-pnl ${expired ? "negative" : "warning"}">${expired ? "Verlopen" : "Wacht op instap"}</span></div>
+      <dl class="pos-grid">
+        <div><dt>Koopzone</dt><dd>${eur(pending.entryLow ?? pending.entry)} – ${eur(pending.entry)}</dd></div>
+        <div><dt>Nu</dt><dd>${mark === null ? "—" : eur(mark)}</dd></div>
+        <div><dt>Stop</dt><dd>${price(pending.stop)}${distText(stopDist)}</dd></div>
+        <div><dt>Doel</dt><dd>${price(pending.target)}${distText(targetDist)}</dd></div>
+      </dl>
+      <div class="pos-foot"><span><b>Koopzone verloopt</b> ${isNum(pending.expiresAt) ? `${when(pending.expiresAt)} (${durationText(pending.expiresAt - now)})` : "—"}</span><span><b>Volgende stap</b> ${esc(nextStep)}</span></div>
+      <button type="button" class="pos-detail" data-now-jump="position-detail">Bekijk positie</button>
+    </article>`);
+  }
+
+  return `<div class="pos-headline"><div><p class="eyebrow">OPEN POSITIES</p><h3>${cards.length ? "Papierpositie en risico" : "Geen open posities"}</h3></div><span class="pos-meta">fictief · max 72 uur</span></div>${cards.length ? cards.join("") : '<p class="pos-empty">Geen open papierpositie. De paperbot scant de markt en wacht op een bevestigde setup.</p>'}`;
+}
+
+function renderDeskNow(data, now = Date.now()) {
+  set("#desk-now", deskNowHtml(data, now));
+  set("#desk-positions", deskPositionsHtml(data, now));
+  const nowEl = document.querySelector("#desk-now");
+  if (nowEl) nowEl.dataset.ready = "1";
+}
+
+function renderNextUiTop(data) {
   if (!data) return;
   lastData = data;
   set("#next-action-center", actionCenterHtml(data.actionCenter));
+}
+
+function renderNextUiMain(data) {
+  if (!data) return;
+  lastData = data;
   set("#next-desk-next", [
     `<article class="next-card" id="next-recovery-wizard">${recoveryWizardHtml(data.recoveryWizard)}</article>`,
     `<article class="next-card" id="next-paper-validation">${paperValidationHtml(data.paperValidation)}</article>`,
@@ -357,6 +516,11 @@ function renderNextUi(data) {
     `<article class="next-card" id="next-promotion">${promotionHtml(data.trialPromotion)}</article>`,
     `<article class="next-card" id="next-dry-run">${dryRunHtml(data.liveDryRun)}</article>`
   ].join(""));
+}
+
+function renderNextUiAdvice(data) {
+  if (!data) return;
+  lastData = data;
   set("#advice-next", [
     `<article class="next-card" id="next-coin-time">${coinTimeHtml(data.coinTime)}</article>`,
     `<article class="next-card" id="next-candidate-timeline">${candidateTimelineHtml(data.candidateTimeline)}</article>`,
@@ -366,6 +530,13 @@ function renderNextUi(data) {
     `<article class="next-card" id="next-passports">${passportHtml(data.advicePassports)}</article>`,
     `<article class="next-card" id="next-regime">${regimeHtml(data.adviceRegime)}</article>`
   ].join(""));
+}
+
+function renderNextUi(data) {
+  if (!data) return;
+  renderNextUiTop(data);
+  renderNextUiMain(data);
+  renderNextUiAdvice(data);
 }
 
 document.addEventListener("click", async (event) => {
@@ -425,4 +596,4 @@ document.addEventListener("click", async (event) => {
   const node = document.querySelector(map[target] || "#next-portfolio-risk");
   if (node) { node.scrollIntoView({ behavior: "smooth", block: "start" }); const focus = node.querySelector("summary,button"); if (focus) focus.focus?.(); }
 });
-export { renderNextUi };
+export { renderNextUi, renderNextUiTop, renderNextUiMain, renderNextUiAdvice, renderDeskNow, deskNowHtml, deskPositionsHtml };

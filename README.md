@@ -71,7 +71,19 @@ Eén schakelaar in het dashboard: **Fictief** (standaard) of **Actief**. Actief 
 
 ## Productie-instellingen
 
-Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Stel voor de alarmketen `NTFY_TOPIC` in als Vercel-omgevingsvariabele, Worker-secret en GitHub Secret (optioneel `NTFY_SERVER`); zonder die waarde blijft de externe push uit. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in GitHub.
+Koppel een Upstash Redis-database in Vercel en stel de cron- en loginwaarden daar als afgeschermde omgevingsvariabelen in. Het dashboard leest alleen de status en voert zelf geen papercontrole uit; de minuutplanner voert de controle uit en GitHub Actions roept dezelfde route aan als reserve. Zet dezelfde cronwaarde als GitHub Actions Secret. Stel voor de alarmketen `NTFY_TOPIC` in als Vercel-omgevingsvariabele, Worker-secret en GitHub Secret (optioneel `NTFY_SERVER`); zonder die waarde blijft de externe push uit. Alle schermen en API-routes vereisen eigenaar-authenticatie. Geen geheim staat in de repository.
+
+### Mobiele productiecontrole
+
+De workflow `.github/workflows/mobile-check.yml` start na een geslaagde productie-deploy en op verzoek. De controle logt in via het formulier op `/login` en gebruikt daarna de `HttpOnly` sessiecookie `cka_session`. Basic-auth wordt niet gebruikt.
+
+GitHub-secrets voor deze workflow:
+
+- `APP_USER`: dezelfde gebruikersnaam als `APP_USER` in Vercel.
+- `APP_PASSWORD`: het platte wachtwoord van de eigenaar. De controle vult hiermee het `/login`-formulier in. In Vercel staat alleen `APP_PASSWORD_HASH` (sha256 van `crypto-kansen-ai:` plus het wachtwoord).
+- `SESSION_SECRET` is niet nodig in GitHub: de server in Vercel maakt en controleert de sessiecookie, met `SESSION_SECRET` of anders een sleutel die is afgeleid van `APP_USER` en `APP_PASSWORD_HASH`.
+
+Lokaal draaien kan met `BASE_URL=http://127.0.0.1:3000 APP_USER=... APP_PASSWORD=... npm run mobile:check`. Zonder `APP_USER` en `APP_PASSWORD` werkt de controle alleen tegen een lokaal open dashboard.
 
 Na de eerste geslaagde croncontrole begint de proefweek. Stort nog geen geld en maak nog geen handels-API-sleutel aan.
 

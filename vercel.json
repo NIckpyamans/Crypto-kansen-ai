@@ -4,6 +4,8 @@
   "routes": [
     { "src": "/", "dest": "/api/app?asset=index.html" },
     { "src": "/index.html", "dest": "/api/app?asset=index.html" },
+    { "src": "/login", "dest": "/api/app?action=login", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
+    { "src": "/logout", "dest": "/api/app?action=logout", "headers": { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
     { "src": "/app.js", "dest": "/api/app?asset=app.js" },
     { "src": "/desk.js", "dest": "/api/app?asset=desk.js" },
     { "src": "/shadow-ui.js", "dest": "/api/app?asset=shadow-ui.js" },

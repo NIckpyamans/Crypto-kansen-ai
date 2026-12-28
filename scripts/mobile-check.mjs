@@ -17,14 +17,7 @@
 // schermafbeeldingen van mislukte controles.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
-let chromium = null;
-try {
-  ({ chromium } = await import("playwright"));
-} catch {
-  console.error("Playwright ontbreekt. Installeer met: npm ci && npx playwright install chromium");
-  process.exit(2);
-}
+import { pathToFileURL } from "node:url";
 
 const BASE_URL = (process.env.BASE_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const MAIN_WIDTH = Number(process.env.MOBILE_WIDTH) || 390;
@@ -247,101 +240,119 @@ async function warmOverview(page) {
   await page.waitForTimeout(250);
 }
 
-async function loginWithForm(page) {
+export async function loginWithForm(page, options = {}) {
+  const baseUrl = (options.baseUrl ?? BASE_URL).replace(/\/$/, "");
+  const user = options.user ?? USER;
+  const password = options.password ?? PASSWORD;
+  const timeout = options.timeout ?? TIMEOUT;
   const next = encodeURIComponent("/?view=advice");
-  const response = await page.goto(`${BASE_URL}/login?next=${next}`, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
+  const response = await page.goto(`${baseUrl}/login?next=${next}`, { waitUntil: "domcontentloaded", timeout });
   if (!response || !response.ok()) {
-    throw new Error(`Kon ${BASE_URL}/login niet laden (status ${response ? response.status() : "geen"}).`);
+    throw new Error(`Kon ${baseUrl}/login niet laden (status ${response ? response.status() : "geen"}).`);
   }
   const form = page.locator('form[action="/login"]');
   if (!(await form.count())) throw new Error("Het inlogformulier op /login ontbreekt.");
-  await page.fill('#username', USER);
-  await page.fill('#password', PASSWORD);
+  await page.fill("#username", user);
+  await page.fill("#password", password);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: TIMEOUT }),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout }),
     form.locator('button[type="submit"]').click()
   ]);
   if (new URL(page.url()).pathname.startsWith("/login")) {
     const errorText = ((await page.locator(".login-error").textContent().catch(() => "")) || "").trim();
     throw new Error(`Inloggen via /login mislukt${errorText ? `: ${errorText}` : ""}. Controleer de logininstellingen en de GitHub-secrets APP_USER en APP_PASSWORD.`);
   }
-  const cookies = await page.context().cookies(BASE_URL);
+  const cookies = await page.context().cookies(baseUrl);
   const session = cookies.find((cookie) => cookie.name === "cka_session" && cookie.value);
   if (!session || !session.httpOnly) {
     throw new Error("Inloggen via /login zette geen HttpOnly sessiecookie cka_session.");
   }
 }
 
-if (Boolean(USER) !== Boolean(PASSWORD)) {
-  console.error("Stel APP_USER en APP_PASSWORD samen in voor login via /login.");
-  process.exit(2);
-}
+export async function main() {
+  let chromium = null;
+  try {
+    ({ chromium } = await import("playwright"));
+  } catch {
+    console.error("Playwright ontbreekt. Installeer met: npm ci && npx playwright install chromium");
+    process.exit(2);
+  }
 
-const browser = await chromium.launch({ headless: true });
-try {
-  const context = await browser.newContext({
-    viewport: { width: MAIN_WIDTH, height: MAIN_HEIGHT }
-  });
-  const page = await context.newPage();
-  if (USER && PASSWORD) await loginWithForm(page);
-  const report = [];
-  for (const run of RUNS) {
-    await page.setViewportSize({ width: run.width, height: run.height });
-    const response = await page.goto(`${BASE_URL}/?view=${run.view}`, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
-    if (!response || !response.ok()) {
-      throw new Error(`Kon ${BASE_URL}/?view=${run.view} niet laden (status ${response ? response.status() : "geen"}).`);
-    }
-    if (new URL(page.url()).pathname.startsWith("/login")) {
-      throw new Error("De app vraagt om inloggen. Stel APP_USER en APP_PASSWORD in voor login via /login.");
-    }
-    await page.waitForSelector(READY[run.view], { timeout: TIMEOUT }).catch(() => {});
-    await page.waitForTimeout(1400);
-    if (run.view === "overview") await warmOverview(page);
-    const result = await page.evaluate(inspectPage, run.view);
-    const failures = failuresFor(result);
-    report.push({ ...result, width: run.width, failures });
-    if (failures.length && ARTIFACTS_DIR) {
-      try {
-        mkdirSync(ARTIFACTS_DIR, { recursive: true });
-        await page.screenshot({ path: join(ARTIFACTS_DIR, `${run.view}-${run.width}.png`) });
-      } catch (error) {
-        console.error(`Schermafbeelding mislukt voor ${run.view} @ ${run.width}px: ${error?.message || error}`);
+  if (Boolean(USER) !== Boolean(PASSWORD)) {
+    console.error("Stel APP_USER en APP_PASSWORD samen in voor login via /login.");
+    process.exit(2);
+  }
+
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({
+      viewport: { width: MAIN_WIDTH, height: MAIN_HEIGHT }
+    });
+    const page = await context.newPage();
+    if (USER && PASSWORD) await loginWithForm(page);
+    const report = [];
+    for (const run of RUNS) {
+      await page.setViewportSize({ width: run.width, height: run.height });
+      const response = await page.goto(`${BASE_URL}/?view=${run.view}`, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
+      if (!response || !response.ok()) {
+        throw new Error(`Kon ${BASE_URL}/?view=${run.view} niet laden (status ${response ? response.status() : "geen"}).`);
+      }
+      if (new URL(page.url()).pathname.startsWith("/login")) {
+        throw new Error("De app vraagt om inloggen. Stel APP_USER en APP_PASSWORD in voor login via /login.");
+      }
+      await page.waitForSelector(READY[run.view], { timeout: TIMEOUT }).catch(() => {});
+      await page.waitForTimeout(1400);
+      if (run.view === "overview") await warmOverview(page);
+      const result = await page.evaluate(inspectPage, run.view);
+      const failures = failuresFor(result);
+      report.push({ ...result, width: run.width, failures });
+      if (failures.length && ARTIFACTS_DIR) {
+        try {
+          mkdirSync(ARTIFACTS_DIR, { recursive: true });
+          await page.screenshot({ path: join(ARTIFACTS_DIR, `${run.view}-${run.width}.png`) });
+        } catch (error) {
+          console.error(`Schermafbeelding mislukt voor ${run.view} @ ${run.width}px: ${error?.message || error}`);
+        }
       }
     }
-  }
-  const failures = report.filter((row) => row.failures.length);
-  const output = {
-    baseUrl: BASE_URL,
-    checks: report.length,
-    widths: [...new Set(report.map((row) => row.width))],
-    passed: report.length - failures.length,
-    failed: failures.length,
-    views: report
-  };
-  const text = JSON.stringify(output, null, 2);
-  console.log(text);
-  if (REPORT_PATH) {
-    try {
-      writeFileSync(REPORT_PATH, `${text}\n`);
-    } catch (error) {
-      console.error(`Rapport opslaan mislukt: ${error?.message || error}`);
-      process.exitCode = 1;
+    const failures = report.filter((row) => row.failures.length);
+    const output = {
+      baseUrl: BASE_URL,
+      checks: report.length,
+      widths: [...new Set(report.map((row) => row.width))],
+      passed: report.length - failures.length,
+      failed: failures.length,
+      views: report
+    };
+    const text = JSON.stringify(output, null, 2);
+    console.log(text);
+    if (REPORT_PATH) {
+      try {
+        writeFileSync(REPORT_PATH, `${text}\n`);
+      } catch (error) {
+        console.error(`Rapport opslaan mislukt: ${error?.message || error}`);
+        process.exitCode = 1;
+      }
     }
+    if (failures.length) {
+      console.error(`Mobiele controle mislukt voor ${failures.length} van ${report.length} controles:`);
+      for (const row of failures) console.error(`- ${row.view} @ ${row.width}px: ${row.failures.join(" | ")}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`Mobiele controle geslaagd voor ${report.length} controles.`);
+    }
+  } catch (error) {
+    if (REPORT_PATH) {
+      try {
+        writeFileSync(REPORT_PATH, `${JSON.stringify({ baseUrl: BASE_URL, error: String(error?.message || error) }, null, 2)}\n`);
+      } catch { /* rapport opslaan mislukt; oorspronkelijke fout blijft zichtbaar */ }
+    }
+    throw error;
+  } finally {
+    await browser.close();
   }
-  if (failures.length) {
-    console.error(`Mobiele controle mislukt voor ${failures.length} van ${report.length} controles:`);
-    for (const row of failures) console.error(`- ${row.view} @ ${row.width}px: ${row.failures.join(" | ")}`);
-    process.exitCode = 1;
-  } else {
-    console.log(`Mobiele controle geslaagd voor ${report.length} controles.`);
-  }
-} catch (error) {
-  if (REPORT_PATH) {
-    try {
-      writeFileSync(REPORT_PATH, `${JSON.stringify({ baseUrl: BASE_URL, error: String(error?.message || error) }, null, 2)}\n`);
-    } catch { /* rapport opslaan mislukt; oorspronkelijke fout blijft zichtbaar */ }
-  }
-  throw error;
-} finally {
-  await browser.close();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
 }
